@@ -1,0 +1,1 @@
+def bad : (d : D) -> (i : I) -> Unit := fun d i => (fun (_ : D) => unit) (dJoin d i)

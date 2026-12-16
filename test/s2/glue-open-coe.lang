@@ -1,0 +1,13 @@
+def lift : (A B : Type 0) -> (e : Equiv A B) -> (x : A) -> (i : I) -> ua A B e @ i :=
+  fun A B e x i => coe (fun j => ua A B e @ j) i0 i x
+def back : (A B : Type 0) -> (e : Equiv A B) -> (y : B) -> (i : I) -> ua A B e @ i :=
+  fun A B e y i => coe (fun j => ua A B e @ j) i1 i y
+law def partial : (A B : Type 0) -> (e : Equiv A B) -> (x : A) -> (y : B) ->
+  Path (Prod (Prod A B) (Prod A B))
+    (pair (pair (lift A B e x i0) (lift A B e x i1))
+          (pair (back A B e y i0) (back A B e y i1)))
+    (pair (pair x (witness e x)) (pair (witness (witness (payload e y))) y)) :=
+  fun A B e x y => refl
+law def openPath : (A B : Type 0) -> (e : Equiv A B) -> (x : A) ->
+  PathP (fun i => ua A B e @ i) x (witness e x) :=
+  fun A B e x i => lift A B e x i

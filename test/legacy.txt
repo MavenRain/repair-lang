@@ -1,0 +1,14 @@
+examples/algebra.lang REFUSE_TRAP
+examples/entries.lang REFUSE_TRAP
+examples/equality.lang NAME_UNKNOWN
+examples/formers.lang REFUSE_NAME
+examples/functions.lang REFUSE_TRAP
+examples/inventory.lang NAME_UNKNOWN
+examples/laws.lang NAME_UNKNOWN
+examples/monad.lang REFUSE_TRAP
+examples/sigma.lang NAME_UNKNOWN
+test/ir/closure.lang REFUSE_TRAP
+test/ir/lazy.lang REFUSE_TRAP
+test/ir/proof-trap.lang NAME_UNKNOWN
+test/ir/spine.lang REFUSE_TRAP
+test/ir/tree.lang NAME_UNKNOWN

@@ -1,0 +1,29 @@
+-- A scalar fragment with a checked stack bound and no dynamic allocation.
+def keep : Nat -> Nat := fun n => n
+def predecessor : Nat -> Nat := fun n => natSub n 1
+def subtract : Nat -> Nat -> Nat := fun x y => natSub x y
+def choose : Flag -> Nat -> Nat -> Nat := fun f x y => flagIf f x y
+def cheaper : Nat -> Nat -> Flag := fun x y => natLe x y
+def same : Nat -> Nat -> Flag := fun x y => natEq x y
+def largest : Nat := natAdd 18446744073709551614 1 fits
+def product : Nat := natMul 4294967295 4294967297 fits
+def halve : Nat -> Nat := fun x => natDiv x 2
+def parity : Nat -> Nat := fun x => natMod x 2
+def eight : Nat -> Nat := fun x => fold predecessor x 8
+def bounded : Nat -> Nat := fun n =>
+  option n (fun (w : AddFits n 1) => natAdd n 1 w) (addFits n 1)
+def doubled : Nat -> Nat := fun n =>
+  option n (fun (w : MulFits n 2) => natMul n 2 w) (mulFits n 2)
+def quotientOr : Nat -> Nat -> Nat -> Nat := fun x y alt =>
+  option alt (fun (d : NonZero Nat) => natDiv x d) (nonZero y)
+def remainderOr : Nat -> Nat -> Nat -> Nat := fun x y alt =>
+  option alt (fun (d : NonZero Nat) => natMod x d) (nonZero y)
+
+def lawEntries : Path (Prod (Prod Nat Nat) (Prod Nat Nat))
+  (pair (pair (bounded largest) (doubled largest))
+    (pair (quotientOr 42 0 7) (remainderOr 23 7 0)))
+  (pair (pair largest largest) (pair 7 2)) := refl
+
+law def subtractEdges : Path (Prod Nat (Prod Nat Nat))
+  (pair (subtract 1 2) (pair (subtract largest 1) (subtract largest largest)))
+  (pair 0 (pair 18446744073709551614 0)) := refl

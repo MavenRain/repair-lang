@@ -1,0 +1,1 @@
+def bad : Path (Trunc1 Nat) (trunc1 Nat 0) (trunc1 Nat 1) := refl

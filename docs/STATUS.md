@@ -2,7 +2,7 @@
 
 S1 recorded [14 decisions](PLAN.md#12-s1-rulings), specified the
 [repair language](../SPEC.md) and checked the host, interval and
-storage assumptions. Only the arithmetic kit runs in this compiler.
+storage assumptions. S2 added the [kernel and bounded Wasm target](KERNEL.md).
 [Validation](VALIDATION.md) gives the checkers and the limits of each
 result.
 
@@ -20,13 +20,16 @@ the site automatically, generate a patch or replay a search.
 
 ## What runs today
 
-- The [kit](../README.md#try-the-sample) checks and evaluates sample
-  programs and lowers eligible entries to Wasm. Overflow can still
-  trap. The gate counts matching traps as agreement.
-- Errand checked path examples and fillings. It also accepts equality
-  reversal and lacks a separate directed sort. Vigil checked the
-  two-sort examples, including mixed substitution. Neither check
-  establishes a repair-lang kernel.
+- This checkout checks `Path` and `PathP`, fills open boxes and
+  computes transport. Equality has two endpoints, meet and join.
+  Inversion uses a filling. Directed reversal swaps two independent
+  observations. It gives no proof that an edit can be undone.
+- The [prelude](../domain/domain.lang) constructs univalence. The
+  [truncation laws](../test/s2/elimination.lang) check the dependent
+  eliminator at a point and along a path.
+- The [sample](../README.md#try-the-sample) uses a checked fit test.
+  Only bounded scalar entries reach Wasm. Each command checks the
+  emitted bytes. The original overflow inputs are now refusals.
 - TinyCC built SQLite. Two connections saw complete revisions, and
   an explicit single-file snapshot preserved the commit. A live
   main-file copy missed it. The checked definition store is still
@@ -34,10 +37,9 @@ the site automatically, generate a patch or replay a search.
 
 ## Next slices
 
-S2 ports the Errand kernel and checker. Equality uses a Dedekind
-interval with inversion by filling. Directed steps use twisted pairs.
-The compiler must refuse a program when it cannot prove safety.
-S3 checks the allowed quotients, including the base data.
+S3 must give the base data their allowed finite observational
+quotient presentations, check the formers and add twisted finite
+monoids. The provisional kernel carriers do not establish R3.
 
 S4 builds the SQLite store before the typed comparison domain in S5
 (M0) and automated Rust repair in S6 (M1). S7 compares the three

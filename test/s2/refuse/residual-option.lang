@@ -1,0 +1,6 @@
+-- Closing the flag computes, but a residual option needs more than a word.
+def chooseOption : Flag -> Option Nat := fun f => flagIf f (some 3) none
+def residualOption : Flag -> Nat := fun f =>
+  option 7 (fun (x : Nat) => x) (chooseOption f)
+law def closedOptions : Path (Prod Nat Nat)
+  (pair (residualOption flagYes) (residualOption flagNo)) (pair 3 7) := refl

@@ -1,0 +1,20 @@
+def joined : (A : Type 0) -> (i j : I) -> Type 0 :=
+  fun A i j => Glue A (is0 i \/ is0 j)
+    (fun (_ : I) => [ is0 i -> pack A (idEquiv A), is0 j -> pack A (idEquiv A) ])
+def together : (A : Type 0) -> (i j : I) -> Type 0 :=
+  fun A i j => Glue A (is0 j \/ is0 i)
+    (fun (_ : I) => [ is0 j -> pack A (idEquiv A), is0 i -> pack A (idEquiv A) ])
+
+def along : (A : Type 0) -> (i : I) -> A -> joined A i i1 :=
+  fun A i x => coe (fun j => joined A i j) i0 i1 x
+def again : (A : Type 0) -> (i : I) -> A -> together A i i1 :=
+  fun A i x => coe (fun j => together A i j) i0 i1 x
+
+law def stable : (A : Type 0) -> (x : A) -> (i : I) ->
+  Path (Prod (joined A i i1) A)
+    (pair (along A i x) (unglue (along A i x)))
+    (pair (again A i x) (unglue (again A i x))) :=
+  fun A x i => refl
+law def alongEnds : (A : Type 0) -> (x : A) ->
+  Path (Prod A A) (pair (along A i0 x) (along A i1 x)) (pair x x) :=
+  fun A x => refl

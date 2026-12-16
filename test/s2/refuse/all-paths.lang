@@ -1,0 +1,3 @@
+-- Endpoints do not determine a path.
+law def allPaths : (A : Type 0) -> (x y : A) -> (p q : Path A x y) ->
+  Path (Path A x y) p q := fun A x y p q => refl

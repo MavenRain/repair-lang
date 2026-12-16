@@ -26,6 +26,37 @@ static int domain(const char *text, const char *want) {
   return passed;
 }
 
+static int ival_face_contract(void) {
+  Arena arena;
+  Diag diag;
+  Machine m;
+  const Value *i1;
+  const Value *d0;
+  const Value *lo;
+  const Value *hi;
+  const Value *d_after;
+  int ok;
+  memset(&m, 0, sizeof m);
+  arena_init(&arena, (size_t)1 << 20);
+  diag_init(&diag);
+  m.arena = &arena;
+  m.diag = &diag;
+  m.fuel = EVAL_FUEL_STEPS;
+  i1 = val_ivar(&m, 1u);
+  d0 = val_dvar(&m, 0u);
+  lo = ival_face(&m, i1, 1u, 0);
+  hi = ival_face(&m, i1, 1u, 1);
+  d_after = ival_face(&m, d0->args[0], 1u, 0);
+  ok = !diag.set && lo != NULL && hi != NULL && d_after != NULL &&
+       ival_is_end(lo, 0) && ival_is_end(hi, 1) &&
+       conv_values(&m, 2u, d_after, d0->args[0]) &&
+       conv_values(&m, 2u, ival_face(&m, d0->args[1], 1u, 1), d0->args[1]);
+  if (!ok)
+    fprintf(stderr, "FAIL ival_face_contract\n");
+  arena_release(&arena);
+  return ok;
+}
+
 int main(void) {
   int ok = 1;
   ok &= domain("family F := makeF (field : Nat) (field : Flag)", "REFUSE_NAME");
@@ -43,8 +74,19 @@ int main(void) {
   ok &= domain("family U := makeU (decode : Type 0)\nfamily W := makeW (wrapped : U)\ndef bad : Type 0 := W", "TYPE_MISMATCH");
   ok &= domain("family Box (A : Type 1) := box (unbox : A)\ndef bad : Type 0 := Box (Type 0)", "TYPE_MISMATCH");
   ok &= domain("family U := makeU (decode : Type 0)\ndef good : Type 1 := U", NULL);
-  ok &= domain("def eta : (p : Prod Nat Nat) -> Eq (Prod Nat Nat) (pair (first p) (second p)) p := fun p => refl", NULL);
-  ok &= domain("def eta : (p : Sigma (n : Nat) (Eq Nat n n)) -> Eq (Sigma (n : Nat) (Eq Nat n n)) (pack (witness p) (payload p)) p := fun p => refl", NULL);
+  ok &= domain("def eta : (p : Prod Nat Nat) -> Path (Prod Nat Nat) (pair (first p) (second p)) p := fun p => refl", NULL);
+  ok &= domain("def eta : (p : Sigma (n : Nat) (Path Nat n n)) -> Path (Sigma (n : Nat) (Path Nat n n)) (pack (witness p) (payload p)) p := fun p => refl", NULL);
+  /* S2-1: grouped binders in family parameters and constructor fields must not self-capture. */
+  ok &= domain("def Small : Type 1 := Type 0\n"
+               "family Both (Small x : Small) := mkSmall (a : Small) | mkX (b : x)\n"
+               "def useBoth : Both Nat Flag := mkX Nat Flag flagYes", NULL);
+  ok &= domain("family FinPair (n : Nat) := mkFinPair (n secondVal : Fin n)\n"
+               "def getSecond : (n : Nat) -> FinPair n -> Fin n := fun n p => fold (fun a b => b) p", NULL);
+  /* F4: grouped function fields on domain families work in both fold and elim. */
+  ok &= domain("family Tree := leaf | node (f : (a b : Nat) -> Tree)\n"
+               "def count : Tree -> Nat := fun t => fold 0 (fun g => g 0 0) t\n"
+               "def countElim : Tree -> Nat := fun t => elim (fun (_ : Tree) => Nat) 0 (fun f ih => ih 0 0) t", NULL);
+  ok &= ival_face_contract();
   if (ok) puts("domain regressions: passed");
   return ok ? 0 : 1;
 }

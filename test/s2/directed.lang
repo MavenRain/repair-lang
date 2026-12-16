@@ -1,0 +1,45 @@
+-- An observer consumes a dimension. It cannot manufacture an edit inverse.
+def mixedFirst : (A : Type 0) -> ((i : I) -> (d : D) -> A) -> (i j : I) -> (d e : D) -> A :=
+  fun A observe i j d e => (fun (x : I) => (fun (y : D) => observe x (reverse y)) (dJoin d e)) (i /\ j)
+
+def mixedSecond : (A : Type 0) -> ((i : I) -> (d : D) -> A) -> (i j : I) -> (d e : D) -> A :=
+  fun A observe i j d e => (fun (y : D) => (fun (x : I) => observe x y) (j /\ i)) (dMeet (reverse d) (reverse e))
+
+def lawDirectedEnds : (A : Type 0) -> (o : (d : D) -> A) ->
+  Path (Prod (Prod A A) (Prod (Prod A A) (Prod A A)))
+    (pair (pair (o (reverse d0)) (o (reverse d1)))
+      (pair (pair (o (reverse neither)) (o (reverse both)))
+            (pair (o (dMeet neither both)) (o (dJoin neither both)))))
+    (pair (pair (o d1) (o d0)) (pair (pair (o neither) (o both)) (pair (o d0) (o d1)))) :=
+  fun A o => refl
+
+def lawTwice : (A : Type 0) -> (o : (d : D) -> A) -> (d : D) ->
+  Path A (o (reverse (reverse d))) (o d) := fun A o d => refl
+
+def lawTwist : (A : Type 0) -> (o : (d : D) -> A) -> (d e : D) ->
+  Path (Prod A A) (pair (o (reverse (dJoin d e))) (o (reverse (dMeet e d))))
+    (pair (o (dMeet (reverse d) (reverse e))) (o (dJoin (reverse d) (reverse e)))) :=
+  fun A o d e => refl
+
+def lawMixed : (A : Type 0) -> (o : (i : I) -> (d : D) -> A) ->
+  (i j : I) -> (d e : D) -> Path (Prod A A)
+    (pair (mixedFirst A o i j d e) (mixedSecond A o i j d e))
+    (pair (o (i /\ j) (dMeet (reverse d) (reverse e))) (o (i /\ j) (reverse (dJoin d e)))) :=
+  fun A o i j d e => refl
+
+def lawShadow : (A : Type 0) -> (o : (d e : D) -> A) -> (d e : D) ->
+  Path A ((fun (e d : D) => o e (reverse d)) d e) (o d (reverse e)) := fun A o d e => refl
+
+def lid : (A : Type 0) -> (x y : A) -> Path A x y -> (d : D) -> A :=
+  fun A x y p d => hcomp A (dir0 d \/ dir1 d)
+    (fun (j : I) => [ dir0 d -> x, dir1 d -> p @ j ]) x
+
+def lawFaces : (A : Type 0) -> (x y : A) -> (p : Path A x y) ->
+  Path (Prod A A) (pair (lid A x y p d0) (lid A x y p d1)) (pair x y) :=
+  fun A x y p => refl
+
+def lawNoCancellation : (A : Type 0) -> (act : (d : D) -> A -> A) -> (u v : D) -> (tail : A) ->
+  Path (Prod A A)
+    (pair ((fun (d e : D) => act d (act e tail)) u v)
+      ((fun (d : D) => act d (act (reverse d) tail)) u))
+    (pair (act u (act v tail)) (act u (act (reverse u) tail))) := fun A act u v tail => refl

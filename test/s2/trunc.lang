@@ -1,0 +1,21 @@
+def contract : (A : Type 0) -> isProp (Trunc1 A) := fun A x y i => squash1 A x y i
+
+def eliminate : (A B : Type 0) -> isProp B -> (A -> B) -> Trunc1 A -> B :=
+  fun A B prop f t => fold f prop t
+
+def lawTruncate : (A B : Type 0) -> (prop : isProp B) -> (f : A -> B) -> (x y : A) -> (i : I) ->
+  Path (Prod B (Prod B B))
+    (pair (eliminate A B prop f (trunc1 A x))
+      (pair (eliminate A B prop f (squash1 A (trunc1 A x) (trunc1 A y) i))
+            (eliminate A B prop f (trunc1 A y))))
+    (pair (f x) (pair (prop (f x) (f y) @ i) (f y))) := fun A B prop f x y i => refl
+
+def lawLocal : (A : Type 0) -> (x y : Trunc1 A) ->
+  Path (Prod (Trunc1 A) (Trunc1 A)) (pair (contract A x y @ i0) (contract A x y @ i1))
+    (pair x y) := fun A x y => refl
+
+def lawTruncTransport : (A B : Type 0) -> (e : Equiv A B) -> (x y : A) -> (i : I) ->
+  Path (Trunc1 B)
+    (transp (fun k => Trunc1 (ua A B e @ k)) i0 (squash1 A (trunc1 A x) (trunc1 A y) i))
+    (squash1 B (trunc1 B (witness e x)) (trunc1 B (witness e y)) i) :=
+  fun A B e x y i => refl

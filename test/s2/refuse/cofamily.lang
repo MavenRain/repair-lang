@@ -1,0 +1,1 @@
+cofamily Secret := reveal (value : Nat)

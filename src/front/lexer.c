@@ -1,3 +1,4 @@
+#include <stdint.h>
 #include <string.h>
 
 #include "front/lexer.h"
@@ -22,6 +23,8 @@ static const struct {
   {"rec", TOK_KW_REC},
   {"fun", TOK_KW_FUN},
   {"family", TOK_KW_FAMILY},
+  {"cofamily", TOK_KW_COFAMILY},
+  {"law", TOK_KW_LAW},
   {"axiom", TOK_KW_AXIOM},
   {"Type", TOK_KW_TYPE},
   {"Sigma", TOK_KW_SIGMA},
@@ -40,6 +43,14 @@ const char *tok_kind_name(TokKind kind) {
     case TOK_FATARROW: return "'=>'";
     case TOK_STAR: return "'*'";
     case TOK_BAR: return "'|'";
+    case TOK_AT: return "'@'";
+    case TOK_MEET: return "'/\\'";
+    case TOK_JOIN: return "'\\/'";
+    case TOK_COMMA: return "','";
+    case TOK_LBRACKET: return "'['";
+    case TOK_RBRACKET: return "']'";
+    case TOK_KW_COFAMILY: return "'cofamily'";
+    case TOK_KW_LAW: return "'law'";
     case TOK_KW_DEF: return "'def'";
     case TOK_KW_REC: return "'rec'";
     case TOK_KW_FUN: return "'fun'";
@@ -80,7 +91,7 @@ static Token *push(Lexer *lx, TokKind kind, size_t start, int line, int col) {
   Token *tok = &lx->out[lx->count];
   lx->count++;
   tok->kind = kind;
-  tok->text = lx->text + start;
+  tok->text = lx->text == NULL ? NULL : lx->text + start;
   tok->len = lx->pos - start;
   tok->nat = 0;
   tok->line = line;
@@ -128,7 +139,7 @@ static int lex_nat(Lexer *lx) {
   while (is_digit(peek(lx, 0))) {
     uint64_t digit = (uint64_t)(peek(lx, 0) - '0');
     overflow |= value > (UINT64_MAX - digit) / 10u;
-    value = value * 10u + digit;
+    if (!overflow) value = value * 10u + digit;
     advance(lx, 1);
   }
   if (overflow) {
@@ -154,6 +165,15 @@ static int lex_symbol(Lexer *lx) {
     case ')': kind = TOK_RPAREN; break;
     case '*': kind = TOK_STAR; break;
     case '|': kind = TOK_BAR; break;
+    case '@': kind = TOK_AT; break;
+    case '/': if (next == '\\') { width = 2; kind = TOK_MEET; } break;
+    case '\\': if (next == '/') { width = 2; kind = TOK_JOIN; } break;
+    case ',': kind = TOK_COMMA; break;
+    case '[': kind = TOK_LBRACKET; break;
+    case ']': kind = TOK_RBRACKET; break;
+    case '~':
+      return diag_fail(lx->diag, "DIM_KIND", NULL,
+                       "%s:%d:%d: equality has no reversal, invert paths by filling", lx->source, line, col);
     case ':':
       kind = next == '=' ? TOK_DEFINE : TOK_COLON;
       width = next == '=' ? 2 : 1;
@@ -177,6 +197,8 @@ static int lex_symbol(Lexer *lx) {
 }
 
 int lex_source(Arena *arena, const char *source, const char *text, size_t len, TokenList *out, Diag *diag) {
+  if (text == NULL && len > 0) return diag_fail(diag, "IO", NULL, "%s: null source buffer", source);
+  if (len >= SIZE_MAX / sizeof(Token)) return diag_fail(diag, "OOM", NULL, "%s: no memory for the tokens", source);
   /* Each token takes at least one byte, and one EOF token follows. */
   Token *tokens = arena_alloc(arena, (len + 1) * sizeof(Token));
   if (tokens == NULL) return diag_fail(diag, "OOM", NULL, "%s: no memory for the tokens", source);

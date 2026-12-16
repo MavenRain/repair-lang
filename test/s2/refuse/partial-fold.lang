@@ -1,0 +1,1 @@
+def run : (Nat -> Nat) -> Nat -> Nat -> Nat := fold

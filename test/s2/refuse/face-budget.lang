@@ -1,0 +1,10 @@
+-- A finite binder cannot turn exhaustion into a case failure.
+def forget : Nat -> Path Nat 0 0 := fun u => refl
+law def tooMany : (a b c d e h i j k l m n p q r s t u : I) ->
+  (x : Fin 2) -> Path Nat 0 0 :=
+  fun a b c d e h i j k l m n p q r s t u x =>
+    forget (hcomp Nat
+      (is1 ((a \/ b) /\ (c \/ d) /\ (e \/ h) /\ (i \/ j) /\ (k \/ l) /\
+            (m \/ n) /\ (p \/ q) /\ (r \/ s) /\ (t \/ u)))
+      (fun v => [ is1 ((a \/ b) /\ (c \/ d) /\ (e \/ h) /\ (i \/ j) /\ (k \/ l) /\
+                        (m \/ n) /\ (p \/ q) /\ (r \/ s) /\ (t \/ u)) -> 0 ]) 0)

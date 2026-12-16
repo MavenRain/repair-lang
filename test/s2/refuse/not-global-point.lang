@@ -1,0 +1,2 @@
+def wrong : (A : Type 0) -> (x y : A) -> Path A x y :=
+  fun A x y i => squash1 A (trunc1 A x) (trunc1 A y) i

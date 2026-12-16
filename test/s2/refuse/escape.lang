@@ -1,0 +1,2 @@
+def bad : (p : Path Unit unit unit) -> Prod (Path Unit unit unit) Unit :=
+  fun p => pair (fun (i : I) => p @ i) (p @ i)

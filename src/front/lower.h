@@ -1,5 +1,5 @@
 /* The lowering from checked values to the IR, and the `langc ir` dump.
-   SHARED by the tcc kits. */
+   Specialize scalar entries and refuse any unbounded residual. */
 #ifndef LANG_FRONT_LOWER_H
 #define LANG_FRONT_LOWER_H
 
@@ -11,6 +11,6 @@
 int lower_program(Machine *m, IrProgram *prog);
 /* Writes PROG as text: a `func` line for each entry, then one statement on
    each line. */
-void ir_print(const IrProgram *prog, FILE *out);
+int ir_print(const IrProgram *prog, FILE *out);
 
 #endif

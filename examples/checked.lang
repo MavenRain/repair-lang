@@ -1,0 +1,15 @@
+-- A successful test provides evidence for exactly these prices.
+-- An explicit quote failure is different from a checker refusal.
+def quote : Nat -> Nat -> Option Nat :=
+  fun a b => option none (fun (ok : AddFits a b) => some (natAdd a b ok)) (addFits a b)
+
+-- The caller supplies the price to use if the sum does not fit.
+def priceOr : Nat -> Nat -> Nat -> Nat :=
+  fun a b fallback => option fallback (fun (ok : AddFits a b) => natAdd a b ok) (addFits a b)
+
+law def lawQuote : Path (Prod (Option Nat) (Option Nat))
+  (pair (quote 19 23) (quote 18446744073709551615 1)) (pair (some 42) none) := refl
+
+law def lawPrice : (fallback : Nat) -> Path (Prod Nat Nat)
+  (pair (priceOr 19 23 fallback) (priceOr 18446744073709551615 1 fallback))
+  (pair 42 fallback) := fun fallback => refl

@@ -1,0 +1,1 @@
+def bad : (x y : Nat) -> AddFits x 1 -> Nat := fun x y w => natAdd x y w

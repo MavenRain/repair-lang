@@ -1,0 +1,1 @@
+def loop : Nat -> Nat := fun n => loop n

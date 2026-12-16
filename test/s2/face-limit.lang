@@ -1,0 +1,9 @@
+-- Eight independent binary choices give 256 irredundant clauses.
+law def lastFace : (A : Type 0) -> (f : (i : I) -> A) ->
+  (a b c d e h i j k l m n p q r s : I) ->
+  Path A
+    (f ((a \/ b) /\ (c \/ d) /\ (e \/ h) /\ (i \/ j) /\
+        (k \/ l) /\ (m \/ n) /\ (p \/ q) /\ (r \/ s)))
+    (f ((s \/ r) /\ (q \/ p) /\ (n \/ m) /\ (l \/ k) /\
+        (j \/ i) /\ (h \/ e) /\ (d \/ c) /\ (b \/ a))) :=
+  fun A f a b c d e h i j k l m n p q r s => refl

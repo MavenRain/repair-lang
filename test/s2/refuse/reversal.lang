@@ -1,0 +1,2 @@
+def bad : (A : Type 0) -> (a b : A) -> (p : Path A a b) -> Path A b a :=
+  fun A a b p i => p @ ~i

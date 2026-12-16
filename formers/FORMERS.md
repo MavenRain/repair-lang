@@ -1,5 +1,8 @@
 # Type formers
 
+This is the historical host kit. See the [S2 kernel guide](../docs/KERNEL.md)
+for the current syntax, tests and Wasm limits.
+
 This file specifies the type formers of each language that starts from this
 template. The specification does not depend on a host. A language has these
 formers and no others. A language adds its core types and core operations

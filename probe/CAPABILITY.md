@@ -1,10 +1,10 @@
 # S1 host, interval and store probes
 
-TinyCC built the arithmetic kit and SQLite. The kit emitted valid
-Wasm and still trapped on overflow. The chosen kernel needs changes
-to Errand's interval, and portable copies of the store need an
-explicit snapshot. Sections 11 and 12 give the checks behind those
-decisions.
+These are historical measurements. TinyCC built the arithmetic kit
+and SQLite. The kit emitted valid Wasm and still trapped on overflow.
+Sections 11 and 12 explain the interval changes and the need for a
+portable snapshot. See [S2 validation](../docs/VALIDATION.md) for
+the port, real scope refusals and current safety checks.
 
 S1 ran on 2026-12-15 on AArch64 Darwin. TinyCC 0.9.28rc, revision
 `2026-09-04 mob@0fb54300`, built a fresh driver from the S0 kit at
@@ -13,7 +13,8 @@ and validated the module. Node v23.10.0 ran its exports.
 
 The separate S1 evidence bundle contains the commands and hashes in
 `s1/C-PROBES.md` and the probe sources and logs in `s1/c-probes/`.
-The kit commands in section 1 can run directly from this repository.
+The commands below describe that revision. The current compiler
+rejects the unguarded addition in `examples/entries.lang`.
 Other work ran concurrently. Wall times include contention and guard
 overhead.
 
@@ -32,7 +33,7 @@ at 63.0 MiB. The store and copy probes ran separately.
 
 ## 1. Commands
 
-Run `make build` first. These commands exercise the arithmetic kit.
+S1 ran `make build` before these commands on the arithmetic kit.
 
 | Job | Command from the kit root | Observed result |
 |---|---|---|
@@ -106,8 +107,8 @@ removed its Wasm writer and `test/notraptool.c` in favor of C99
 (`src/c99.c`, `src/native.c`) and changed `src/ir.h` and `src/target.h`
 (`target_write` dropped `TargetPart`; `IR_OP_MUL_CARRY`, `IR_OP_OR` and
 `IR_STMT_TRAP` were removed; `IR_OP_DIV`, `IR_OP_MOD` and `heap_words`
-were added). S2 must adapt or rewrite `src/wasm.c` and add a Wasm
-no-trap scanner for the ported IR and target interface.
+were added). S2 addressed this with a new `src/wasm.c` and the
+independent byte scanner in `src/notrap.c`. S7 still owes imports.
 
 ## 6. Cost
 
@@ -154,7 +155,7 @@ source at `@` with `LEX_CHAR` before checking any cubical law.
 ## 10. Axioms
 
 A file without an axiom checked with `ok`. `axiom assumed : Nat`
-was refused with exit 1 and `REFUSE_AXIOM`. The current driver has
+was refused with exit 1 and `REFUSE_AXIOM`. The seed driver had
 no axiom-list command. Refusal does not supply a dependency report.
 
 ## 11. Ruled interval and the Errand boundary
@@ -187,18 +188,17 @@ Vigil uses `hcom` with endpoint faces for inverse and composition.
 Errand supplies `hcomp`, transport and composition. Its tested fillers
 use `~i` in face syntax, and its evaluator uses internal `ival_neg`
 inside `transp` and `Glue` as well as De Morgan `~i` faces in `ua`,
-`isoToEquiv` and `Trunc1`. S2 must audit and replace those internal
-`ival_neg` dependencies and provide filling without equality reversal.
+`isoToEquiv` and `Trunc1`. S2 replaced those internal `ival_neg`
+dependencies with explicit endpoints and filling.
 Directed endpoint tests retain `neither` and `both`. The mixed test
 substitutes equality meet and a directed join through nested I-then-D
 binders, and the expanded twisted result through D-then-I binders. It
 checks the results at an arbitrary observer with all input dimensions
 open. The `NAME_UNKNOWN` scope control (`refuse-vigil-scope.lang`)
 referenced an identifier `i` that was never bound anywhere in the file,
-so it tested undeclared-name lookup rather than binder escape; S2 must
-add real binder-escape controls (referencing an inner bound `i : I`
-after its scope closes and rejecting a dimension returned or used as
-data). The checks cover these examples only.
+so it tested undeclared-name lookup. S2 added controls that use
+an inner bound `i : I` after its scope closes and reject dimensions
+returned or used as data. The S1 checks cover these examples only.
 
 The initial laws were refused before their helper definitions existed.
 The logs retain those failures and the later checks. The first matrix
@@ -208,10 +208,9 @@ one child. Its log is retained. Raising that budget made the earlier
 sources and retains all original assertions and quantifiers.
 
 Vigil is a reference checker for the missing rules. Its acceptance
-does not discharge a repair-lang kernel obligation. S2 must adapt
-the existing Errand interval and Kan operations to the ruled equality
-discipline, add the separate directed sort with scope and substitution
-rules, and test that equality reversal is absent.
+does not discharge a repair-lang kernel obligation. The
+[local tests](../test/s2/) exercise the adapted Kan operations,
+directed scope and substitution, and the refusal of equality reversal.
 Glue, univalence, local truncation, transport (`transp`/`coe`),
 dependent composition (the probes exercised only homogeneous
 `hcomp`/`hcom` at a fixed type `A`), finite observational quotients and

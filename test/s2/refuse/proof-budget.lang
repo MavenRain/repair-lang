@@ -1,0 +1,2 @@
+law def hidden : Path Nat 0 0 :=
+  flagIf (natEq (fold (fun (x : Nat) => x) 0 4097) 0) refl refl

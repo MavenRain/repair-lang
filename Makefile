@@ -1,15 +1,18 @@
-# Builds the tcc-wasm kit with TinyCC. See README.md.
+# Build the repair kernel and the bounded scalar Wasm target with TinyCC.
 TCC ?= tcc
 CC ?= cc
 CFLAGS = -std=c99 -Wall -Werror -Isrc
 CLANG_FLAGS = -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only -Isrc
 FRONT = src/front/base.c src/front/lexer.c src/front/parser.c src/front/front.c src/front/eval.c src/front/check.c src/front/lower.c
-TARGET = src/wasm.c
-SRC = src/main.c $(FRONT) $(TARGET)
+TARGET = src/wasm.c src/notrap.c
+DRIVER = src/driver.c $(FRONT) $(TARGET)
+SRC = src/main.c $(DRIVER)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
-HEADERS = $(wildcard src/*.h src/front/*.h)
+HEADERS = $(wildcard src/*.h src/front/*.h src/front/*.inc)
+GUEST_FILES = examples/checked.lang examples/universes.lang $(wildcard test/s2/*.lang) -- $(wildcard test/s2/refuse/*.lang)
+SANITIZE = $(CFLAGS) -Wextra -Wswitch-enum -O1 -fsanitize=undefined -fno-sanitize-recover=undefined
 
-.PHONY: build check check-clang clean
+.PHONY: build check check-guests check-wasm check-resources check-dashes check-clang check-sanitize clean
 
 build: build/langc build/fronttool
 
@@ -24,14 +27,99 @@ build/fronttool: $(FRONT_TOOL) $(HEADERS)
 	mkdir -p build
 	$(TCC) $(CFLAGS) -o build/fronttool $(FRONT_TOOL)
 
+build/guesttool: test/guesttool.c $(DRIVER) $(HEADERS) build/domain.c
+	$(TCC) $(CFLAGS) -o $@ test/guesttool.c $(DRIVER) build/domain.c
+
+build/vectors: test/vectors.c $(FRONT) $(TARGET) $(HEADERS) build/domain.c
+	$(TCC) $(CFLAGS) -o $@ test/vectors.c $(FRONT) $(TARGET) build/domain.c
+
+build/resourcetool: test/resourcetool.c $(FRONT) $(HEADERS) build/domain.c
+	$(TCC) $(CFLAGS) -o $@ test/resourcetool.c $(FRONT) build/domain.c
+
+check-resources: build/resourcetool
+	build/resourcetool
+
+build/notraptool: test/notraptool.c $(TARGET) src/notrap.h src/target.h src/ir.h
+	mkdir -p build
+	$(TCC) $(CFLAGS) -o $@ test/notraptool.c $(TARGET)
+
+build/dashtool: test/dashtool.c
+	mkdir -p build
+	$(TCC) $(CFLAGS) -o $@ test/dashtool.c
+
+check-dashes: build/dashtool
+	build/dashtool
+
 check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) $(SRC) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
+	$(CC) $(CLANG_FLAGS) test/guesttool.c test/notraptool.c test/vectors.c test/resourcetool.c test/dashtool.c
 
-check: build/langc build/fronttool check-clang
-	sh test/gate.sh
-	sh test/review.sh
+check-guests: build/guesttool
+	@build/guesttool $(GUEST_FILES)
+
+# Optional second implementation of the C checks for a host with UBSan.
+check-sanitize: build/domain.c
+	$(CC) $(SANITIZE) -o build/guest-sanitize test/guesttool.c $(DRIVER) build/domain.c
+	@build/guest-sanitize $(GUEST_FILES)
+	$(CC) $(SANITIZE) -o build/front-sanitize $(FRONT_TOOL)
+	build/front-sanitize
+	$(CC) $(SANITIZE) -o build/scan-sanitize test/notraptool.c $(TARGET)
+	build/scan-sanitize
+	$(CC) $(SANITIZE) -o build/resource-sanitize test/resourcetool.c $(FRONT) build/domain.c
+	build/resource-sanitize
+	$(CC) $(SANITIZE) -o build/dash-sanitize test/dashtool.c
+	build/dash-sanitize
+	$(CC) $(SANITIZE) -o build/vector-sanitize test/vectors.c $(FRONT) $(TARGET) build/domain.c
+	build/vector-sanitize
+	cmp build/word.eval build/word.want
+	cmp build/ops.eval build/ops.want
+
+check-wasm: build/langc build/vectors
+	build/vectors
+	cmp build/word.eval build/word.want
+	cmp build/ops.eval build/ops.want
+	build/langc check examples/checked.lang > build/cli-check.got
+	build/langc eval examples/checked.lang priceOr 19 23 0 > build/cli-eval.got
+	build/langc ir examples/checked.lang > /dev/null
+	build/langc abi examples/checked.lang > /dev/null
+	build/langc build examples/checked.lang -o build/checked.wasm
+	build/langc build examples/checked.lang -o build/checked-rt.wasm --runtime
+	build/langc build test/s2/word.lang -o build/word.wasm
+	build/langc build test/s2/checked-ops.lang -o build/ops.wasm
+	build/langc build test/s2/residual-bounds.lang -o build/limits.wasm
+	build/langc build test/s2/limits.lang -o build/s2-limits.wasm
+	build/langc build test/s2/safety.lang -o build/safety.wasm
+	build/langc build examples/universes.lang -o build/universes.wasm
+	wasm-validate build/checked.wasm
+	wasm-objdump -x build/checked.wasm > /dev/null
+	wasm-validate build/checked-rt.wasm
+	wasm-objdump -x build/checked-rt.wasm > /dev/null
+	wasm-validate build/word.wasm
+	wasm-objdump -x build/word.wasm > /dev/null
+	wasm-validate build/ops.wasm
+	wasm-objdump -x build/ops.wasm > /dev/null
+	wasm-validate build/limits.wasm
+	wasm-objdump -x build/limits.wasm > /dev/null
+	wasm-validate build/s2-limits.wasm
+	wasm-objdump -x build/s2-limits.wasm > /dev/null
+	wasm-validate build/safety.wasm
+	wasm-objdump -x build/safety.wasm > /dev/null
+	wasm-validate build/universes.wasm
+	wasm-objdump -x build/universes.wasm > /dev/null
+	node test/run-wasm.mjs build/word.wasm - < build/word.calls > build/word.got
+	node test/run-wasm.mjs build/ops.wasm - < build/ops.calls > build/ops.got
+	cmp build/word.got build/word.want
+	cmp build/ops.got build/ops.want
+	node test/run-wasm.mjs build/word.wasm - < test/raw-flag.calls > build/raw-flag.got
+	cmp build/raw-flag.got test/raw-flag.want
+	node test/run-wasm.mjs build/limits.wasm - < test/limits.calls > build/limits.got
+	cmp build/limits.got test/limits.want
+	node test/runner-test.mjs
+
+check: build/langc build/fronttool build/notraptool check-clang check-dashes check-guests check-wasm check-resources
 	build/fronttool
+	build/notraptool
 
 clean:
 	rm -rf build

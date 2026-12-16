@@ -1,0 +1,8 @@
+-- A formal box in the local quotient computes through the recursor.
+law def lawFoldBox : (A B : Type 0) -> (prop : isProp B) -> (f : A -> B) ->
+  (x y : A) -> (i : I) ->
+  Path B
+    (fold f prop (hcomp (Trunc1 A) (is0 i)
+      (fun j => [ is0 i -> squash1 A (trunc1 A x) (trunc1 A y) j ]) (trunc1 A x)))
+    (hcomp B (is0 i) (fun j => [ is0 i -> prop (f x) (f y) @ j ]) (f x)) :=
+  fun A B prop f x y i => refl

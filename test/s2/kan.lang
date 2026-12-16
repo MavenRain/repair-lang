@@ -1,0 +1,33 @@
+-- Dependent application computes in the exact fiber, including in an open box.
+def lawFamily : (F : (i : I) -> Type 0) -> (x : F i0) -> (y : F i1) ->
+  (p : PathP (fun i => F i) x y) -> (s : I) ->
+  Path (Prod (Prod (F i0) (F i1)) (F s))
+    (pair (pair (p @ i0) (p @ i1)) (coe (fun i => F i) s s (p @ s)))
+    (pair (pair x y) (p @ s)) := fun F x y p s => refl
+
+def lawConstant : (A : Type 0) -> (x : A) -> (r s : I) ->
+  Path (Prod A A) (pair (coe (fun i => A) r s x) (transp (fun i => A) i0 x)) (pair x x) :=
+  fun A x r s => refl
+
+def through : (F : (i : I) -> Type 0) -> (x : F i0) -> (y : F i1) ->
+  PathP (fun i => F i) x y -> (k : I) -> F i1 :=
+  fun F x y p k => comp (fun i => F i) (is1 k) (fun j => [ is1 k -> p @ j ]) x
+
+def lawComposition : (F : (i : I) -> Type 0) -> (x : F i0) -> (y : F i1) ->
+  (p : PathP (fun i => F i) x y) ->
+  Path (Prod (F i1) (F i1))
+    (pair (through F x y p i1) (through F x y p i0))
+    (pair y (coe (fun i => F i) i0 i1 x)) := fun F x y p => refl
+
+def lawCap : (A : Type 0) -> (a b : A) -> (p : Path A a b) -> (r : I) ->
+  Path (Prod A A)
+    (pair (hfill A i0 r (is1 i1) (fun j => [ is1 i1 -> p @ j ]) a)
+          (hfill A r r (is1 r) (fun j => [ is1 r -> p @ j ]) (p @ r)))
+    (pair (p @ r) (p @ r)) := fun A a b p r => refl
+
+def lawOnFace : (F : (i : I) -> Type 0) -> (x : F i0) ->
+  PathP (fun k => F k) x (coe (fun i => F i) i0 i1 x) :=
+  fun F x k => transp (fun i => F (k /\ i)) (is0 k) x
+
+def lawJ : (A : Type 0) -> (x : A) -> (P : (y : A) -> Path A x y -> Type 0) -> (d : P x refl) ->
+  Path (P x refl) (J A x P d x refl) d := fun A x P d => refl

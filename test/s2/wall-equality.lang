@@ -1,0 +1,16 @@
+-- A tube is observed only on its key. Restrict both a captured
+-- path application and a position inside the wall.
+def slide : (A : Type 0) -> (x y : A) -> Path A x y -> (i : I) -> A :=
+  fun A x y p i => hcomp A (is0 i) (fun j => [ is0 i -> p @ (i \/ j) ]) x
+def hold : (A : Type 0) -> (i : I) -> A -> A :=
+  fun A i z => hcomp A (is0 i) (fun j => [ is0 i -> z ]) z
+def useFirst : (A : Type 0) -> (x y : A) -> Path A x y -> (i : I) -> A :=
+  fun A x y p i => hcomp A (is0 i) (fun j => [ is0 i -> p @ i ]) (p @ i)
+
+law def lawRestricted : (A : Type 0) -> (x y : A) -> (p : Path A x y) -> (i : I) ->
+  Path (Prod (Prod A A) A)
+    (pair (pair (slide A x y p i) (hold A i (p @ i))) (useFirst A x y p i))
+    (pair (pair (hcomp A (is0 i) (fun j => [ is0 i -> p @ j ]) x)
+                (hcomp A (is0 i) (fun j => [ is0 i -> x ]) (p @ i)))
+          (hcomp A (is0 i) (fun j => [ is0 i -> x ]) (p @ i))) :=
+  fun A x y p i => refl

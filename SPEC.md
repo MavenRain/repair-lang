@@ -1,7 +1,8 @@
 # repair-lang specification
 
-S1 contract, 2026-12-15. The [validation record](docs/VALIDATION.md)
-distinguishes the checked probes from the language specified here.
+S1 fixed the contract on 2026-12-15. S2 implements the kernel and
+a bounded execution profile. The [validation record](docs/VALIDATION.md)
+separates checks in this checkout from the S1 reference probes.
 
 ## 1. Purpose and authority
 
@@ -14,9 +15,9 @@ The [design][contract] defines the core types and operations. The
 [adoption brief](design/ADOPTION.md) defines the agent-facing compiler
 interface, discovery and funding criteria. The
 [S1 rulings](docs/PLAN.md#12-s1-rulings) fix the implementation
-choices. TinyCC builds the compiler. Port the Errand kernel, checker
-and syntax with the changes in section 3, keeping the repair domain
-separate from Errand's shared scripting domain.
+choices. TinyCC builds the compiler. S2 ports the Errand kernel,
+checker and syntax with the changes in section 3. The checked
+[prelude](domain/README.md) excludes Errand's scripting domain.
 
 Under the [architecture][arch], Errand handles files, processes,
 network calls and other effects. The repair language checks edits,
@@ -34,7 +35,9 @@ The checker must reject guest data-type declarations (both inductive
 `family` and coinductive `cofamily`), axioms, general recursion, raw
 target fragments and definitions that shadow core types, core
 operations, domain names, reserved prelude names or prior top-level
-definitions. See the [kit rules](formers/FORMERS.md#2-programs-and-refusal-rules).
+definitions. A `law def` must conclude in a checked `Path` or `PathP`,
+possibly under dependent function binders. Ordinary definitions
+with path types also require proofs.
 
 Accept a program only if every function is total. Recursion must be
 structural or bounded by a checked value. Require bounds on stack,
@@ -43,11 +46,26 @@ lossy conversions, out-of-range access and every reachable Wasm trap.
 If the checker cannot establish a bound or discharge a safety
 condition, it must refuse compilation.
 
+In S2, `Nat` is an unsigned 64-bit word. A closed `fits` proof checks
+the actual operands. A dynamic addition or product needs a witness
+from its matching `addFits` or `mulFits` test. Division and remainder
+need a `NonZero Nat`. Subtraction stops at zero. A finite index is
+strictly below its bound. Natural iteration takes a checked closed
+count at most 4096. List and family folds recurse on structure.
+
+A guest definition with only scalar arguments and a scalar result
+is a Wasm entry. The two scalar types are `Nat` and `Flag`. Lowering
+must reduce away other data and recursion. Only bounded local
+assignments, two-arm branches and a final result can remain. Every
+command checks the [module profile](docs/KERNEL.md#the-wasm-boundary)
+before success. A failed safety check cannot open the build output.
+
 A valid program may still receive a stale revision, a tool refusal,
 failed extraction, unsupported semantics or an exhausted budget.
 Represent each as a distinct outcome and handle it explicitly.
 A failure in a candidate under repair is evidence about that candidate.
-It must never trap the repair program.
+It must never trap the repair program. S2 supplies the pure type
+`Outcome A`. A checker refusal produces no value of this type.
 
 ## 3. Type formers and equality
 
@@ -66,19 +84,12 @@ dependent sums below denote precise observations subject to the same
 formation rules. S3 must check positive and negative examples for
 each former and rule out other formation routes.
 
-The target Dedekind kernel retains Glue, univalence, computational paths
-and local truncation. Errand's C kernel currently uses a free De Morgan
-interval (`~i` and internal `ival_neg`) inside `transp` and `Glue`, and
-defines `ua`, `isoToEquiv` and `Trunc1` with De Morgan `~i` faces (with
-kernel `fold`/`elim` on `Trunc1` and closed-value `uaBeta`). Porting
-Errand in S2 therefore requires auditing and replacing internal
-`ival_neg` in `transp` and `Glue` with reversal-free Dedekind coercion
-and composition rules (not only square filling for path inversion),
-rewriting De Morgan `~i` faces across `hcomp`, `Glue`, `ua`, `Trunc1`
-and HITs to Dedekind endpoint faces, verifying full univalence and a
-computing local truncation eliminator under the Dedekind interval, and
-rejecting equality reversal with a negative refusal test. Use two sorts
-of dimension.
+S2 implements the Dedekind kernel. The [prelude](domain/domain.lang)
+constructs `ua` with Glue and proves univalence by contracting every
+fiber of the map from equality paths of small types to equivalences.
+`Trunc1 A` has a point and a squash path. Both `fold` and dependent
+`elim` compute on those constructors. The path rule is local to
+this family. S2 uses the following two dimension sorts.
 
 - **Equality (`I`).** The Dedekind interval has endpoints 0 and 1, meet
   and join, with the laws of a bounded distributive lattice. It has no
@@ -96,7 +107,8 @@ of dimension.
   entire twisted pair before projecting either side. Enforce strict sort
   separation between `I` and `D`, rejecting mixed operations while
   preserving both sorts under mixed `I`-then-`D` and `D`-then-`I`
-  substitution. Concrete surface spellings remain open under O4.
+  substitution. Write `d0`, `d1`, `neither`, `both`, `dMeet`, `dJoin`
+  and `reverse`. Use `dir0` and `dir1` for the two endpoint faces.
 - **Twisted finite monoids.** A twisted finite monoid presents a finite
   carrier through an admitted former from this section, with associative
   multiplication, an identity element and a twist involution relating
@@ -109,12 +121,16 @@ only for a checked family with `a0 : A_0` and `a1 : A_1`. A change
 of representation needs a justified relation. A directed transformation
 does not give an equality path between programs.
 
-The [kit matrix](formers/tcc-wasm.md) describes the starting compiler.
-F6 and F9 can refuse a runtime tree or closure. F10 documents dependent
-functions over `Type 0` and `Nat`. F12 and F13 provide `Eq`. The
-cubical rules remain due in S2. F15 permits families in the domain
-file with partial coverage. A future lowering must still refuse a
-tree or closure it cannot represent safely.
+Write `i0`, `i1`, `meet` and `join`. Faces `is0 i` and `is1 i`
+restrict equality positions. A system covers its declared face,
+agrees on every overlap and meets its cap. Transport takes a family
+and checks constancy on its specified face. Equality of endpoint
+types alone cannot erase transport around a loop.
+
+The [kit matrix](formers/tcc-wasm.md) describes the historical seed.
+The [current profile](docs/KERNEL.md) checks a closed prelude and
+provides provisional carriers. S3 still owes the data presentations
+in this section, including every base type.
 
 ## 4. Structures and typed grammar data
 
@@ -139,9 +155,9 @@ its budget.
 
 ## 5. Core types
 
-These are contract signatures. Base surface syntax is ported from Errand
-(ruling 2); concrete surface forms for repair-domain extensions and
-universe levels remain open under O4. Fix a target language `L`. The
+These are contract signatures. S2 fixes the kernel syntax and its
+two universe levels. The repair-specific forms and their levels
+remain open under O4. Fix a target language `L`. The
 design writes `T` for a target type. Write `Ty L` for the domain of that
 index. The first table lists the eight base contract types from the
 [language contract][contract]. The second table names derived and
@@ -340,7 +356,8 @@ while missing a committed update in its write-ahead log.
 
 ### Compilation targets
 
-Emit three Wasm modules. Search enumerates candidates. Apply-and-check
+S2 emits a standalone scalar module. S7 must emit three Wasm
+modules. Search enumerates candidates. Apply-and-check
 handles application and checks. Replay reproduces the run. Each module
 must declare its host imports and have no reachable trap.
 
@@ -383,11 +400,12 @@ and one paid endpoint with the price in the 402 response.
 
 ## 8. Host, validation and current evidence
 
-TinyCC builds this checkout's `build/langc`. See [PIN](PIN) and
-the [host probe](probe/CAPABILITY.md). The arithmetic sample can
-trap on overflow. Its gate compares results, including matching
-traps. The [S1 results](docs/VALIDATION.md) document separate checks
-with the kit, the sibling checkers and the external Rust driver.
+TinyCC builds this checkout's `build/langc`. See [PIN](PIN) and the
+[S1 probe](probe/CAPABILITY.md). The original sample could trap on
+overflow. S2 refuses those inputs and checks the guarded version
+against an independent calculation. The [validation notes](docs/VALIDATION.md)
+list the checker, Wasm and resource tests. S1 tried the six Rust
+operators by hand at a supplied site. M0 and M1 remain open.
 
 For [M0][m0], require a checked example expressing all six operators.
 Refuse an incompatible operand type, an out-of-scope variable and
@@ -413,16 +431,11 @@ maximum u32 value. Exclude the planted case from benchmark scores.
 The [14 decisions of 2026-12-15](docs/PLAN.md#12-s1-rulings) settle
 the S1 questions. The remaining choices have explicit checks.
 
-- O1. S2 must check both dimension sorts (including mixed-sort and
-  twisted-interval checks), refuse equality reversal with a negative
-  test, audit and replace internal `ival_neg` in `transp` and `Glue`,
-  rewrite De Morgan `~i` faces across `hcomp`, `Glue`, `ua`, `Trunc1`
-  and HITs to Dedekind endpoint faces, verify full univalence and a
-  computing local truncation eliminator under the Dedekind interval,
-  establish the safety conditions in section 2, and adapt or rewrite
-  `src/wasm.c` (with a Wasm no-trap scanner) for Errand's R1 IR and
-  target interface (Errand `4c93b48` removed `src/wasm.c` and
-  `test/notraptool.c`).
+- O1. S2 checks the two sorts, mixed substitutions, filled inversion,
+  Glue, univalence and local truncation here. The port replaces
+  Errand's internal `ival_neg` with endpoint faces and positional
+  transport. The Wasm writer and byte scanner enforce section 2
+  for the bounded profile. Every later extension must preserve it.
 - O2. S3 must exhibit observer sets and computing eliminators for
   every admitted data type, including base data, and check positive and
   negative examples for each admitted former and for twisted finite
@@ -431,10 +444,9 @@ the S1 questions. The remaining choices have explicit checks.
   S8 and S9 proof hash benchmarks, and validate complete snapshots and
   atomic updates of checked definitions, including rejection when an
   obligation fails.
-- O4. Base surface syntax is ported from Errand (ruling 2); fix
-  concrete surface forms for repair-domain extensions and universe
-  levels with checked examples. Fix the target encodings by comparing
-  the outputs on shared fixtures.
+- O4. The kernel uses `Type 0` and `Type 1`. Fix the additional
+  repair-domain forms and their levels with checked examples. Fix
+  the target encodings by comparing outputs on shared fixtures.
 - O5. Measure proving and verification costs before choosing hash
   functions for commitments and proofs. The proposed USD 0.01 to 0.20
   price range stays provisional until S16 decides prices and endpoints.

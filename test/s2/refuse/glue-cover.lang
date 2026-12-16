@@ -1,0 +1,2 @@
+def bad : (i : I) -> Type 0 := fun i =>
+  Glue Unit (is0 i) (fun (_ : I) => [ is1 i -> pack Unit (idEquiv Unit) ])

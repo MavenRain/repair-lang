@@ -1,0 +1,1 @@
+def bad : Outcome Nat -> Nat := fun result => fold (fun (x : Nat) => x) 0 1 2 3 result

@@ -1,0 +1,11 @@
+-- Open observations preserve the fiber and both full path objects.
+def Boundary : (A : Type 0) -> Type 0 := fun (A : Type 0) => Prod A A
+def Segment : (A : Type 0) -> A -> A -> Type 0 := fun (A : Type 0) (a b : A) => Prod (Path A a b) (Path A a b)
+def EndView : (A : Type 0) -> A -> A -> Type 0 := fun (A : Type 0) (a b : A) => Prod (Boundary A) (Prod (Segment A a b) (Prod (Path A a a) (Path A b b)))
+def MeetView : (A : Type 0) -> (a b : A) -> Path A a b -> Type 0 := fun (A : Type 0) (a b : A) (p : Path A a b) => PathP (fun (j : I) => Path A a (p @ j)) (fun (i : I) => a) p
+def JoinView : (A : Type 0) -> (a b : A) -> Path A a b -> Type 0 := fun (A : Type 0) (a b : A) (p : Path A a b) => PathP (fun (j : I) => Path A (p @ j) b) p (fun (i : I) => b)
+def ends : (A : Type 0) -> (a b : A) -> Path A a b -> Boundary A := fun (A : Type 0) (a b : A) (p : Path A a b) => pair (p @ i0) (p @ i1)
+def bounds : (A : Type 0) -> (a b : A) -> Path A a b -> Segment A a b := fun (A : Type 0) (a b : A) (p : Path A a b) => pair (fun (i : I) => p @ (i /\ i1)) (fun (i : I) => p @ (i \/ i0))
+def constants : (A : Type 0) -> (a b : A) -> Path A a b -> Prod (Path A a a) (Path A b b) := fun (A : Type 0) (a b : A) (p : Path A a b) => pair (fun (i : I) => p @ (i /\ i0)) (fun (i : I) => p @ (i \/ i1))
+def lawEndpoints : (A : Type 0) -> (a b : A) -> (p : Path A a b) -> Path (EndView A a b) (pair (ends A a b p) (pair (bounds A a b p) (constants A a b p))) (pair (pair a b) (pair (pair p p) (pair (fun (i : I) => a) (fun (i : I) => b)))) := fun (A : Type 0) (a b : A) (p : Path A a b) => refl
+def lawCommutativity : (A : Type 0) -> (a b : A) -> (p : Path A a b) -> Path (Prod (MeetView A a b p) (JoinView A a b p)) (pair (fun (j i : I) => p @ (i /\ j)) (fun (j i : I) => p @ (i \/ j))) (pair (fun (j i : I) => p @ (j /\ i)) (fun (j i : I) => p @ (j \/ i))) := fun (A : Type 0) (a b : A) (p : Path A a b) => refl

@@ -1,0 +1,14 @@
+def top : (A B : Type 0) -> Path (Type 0) A B -> (i : I) -> Type 0 :=
+  fun A B p i => hcomp (Type 0) (is1 i) (fun j => [ is1 i -> p @ j ]) A
+
+-- An open type composition computes by gluing the lid back to the cap.
+law def openTop : (A B : Type 0) -> (p : Path (Type 0) A B) -> (i : I) ->
+  Path (Type 0) (top A B p i)
+    (Glue A (is1 i) (fun (_ : I) => [
+      is1 i -> pack B (equivAlong (fun j => p @ j) i1 i0) ])) :=
+  fun A B p i => refl
+
+law def topEnds : (A B : Type 0) -> (p : Path (Type 0) A B) ->
+  Path (Sigma (X : Type 0) (Type 0))
+    (pack (top A B p i0) (top A B p i1)) (pack A B) :=
+  fun A B p => refl

@@ -1,0 +1,17 @@
+-- Check the whole certificate in the larger universe.
+def uaCert : (A B : Type 0) -> (e : Equiv A B) ->
+  Sigma (c : Sigma (p : Path (Type 0) A B) (Path (Equiv A B) (pathToEquiv A B p) e))
+    ((z : Sigma (p : Path (Type 0) A B) (Path (Equiv A B) (pathToEquiv A B p) e)) ->
+      Path (Sigma (p : Path (Type 0) A B) (Path (Equiv A B) (pathToEquiv A B p) e)) c z) :=
+  fun A B e => payload (univalence A B) e
+
+def lawCenter : (A B : Type 0) -> (e : Equiv A B) ->
+  Path (Sigma (p : Path (Type 0) A B) (Path (Equiv A B) (pathToEquiv A B p) e))
+    (witness (uaCert A B e)) (pack (ua A B e) (uaSection A B e)) :=
+  fun A B e => refl
+
+def lawAllFibers : (A B : Type 0) -> (e : Equiv A B) ->
+  (z : Sigma (p : Path (Type 0) A B) (Path (Equiv A B) (pathToEquiv A B p) e)) ->
+  Path (Sigma (p : Path (Type 0) A B) (Path (Equiv A B) (pathToEquiv A B p) e))
+    (pack (ua A B e) (uaSection A B e)) z :=
+  fun A B e z => payload (uaCert A B e) z

@@ -1,0 +1,18 @@
+def movePath : (A B : Type 0) -> (p : Path (Type 0) A B) -> (x y : A) -> Path A x y ->
+  Path B (coe (fun i => p @ i) i0 i1 x) (coe (fun i => p @ i) i0 i1 y) :=
+  fun A B p x y q => coe (fun j => Path (p @ j)
+    (coe (fun i => p @ i) i0 j x) (coe (fun i => p @ i) i0 j y)) i0 i1 q
+
+law def lawMovedEnds : (A B : Type 0) -> (p : Path (Type 0) A B) -> (x y : A) -> (q : Path A x y) ->
+  Path (Prod B B)
+    (pair (movePath A B p x y q @ i0) (movePath A B p x y q @ i1))
+    (pair (transport A B p x) (transport A B p y)) := fun A B p x y q => refl
+
+law def lawMovePair : (A B : Type 0) -> (e : Equiv A B) -> (x : A) ->
+  Path (Sigma (u : B) B)
+    (coe (fun i => Sigma (u : ua A B e @ i) (ua A B e @ i)) i0 i1 (pack x x))
+    (pack (witness e x) (witness e x)) := fun A B e x => refl
+
+law def lawContravariant : (A B C : Type 0) -> (p : Path (Type 0) A B) -> (f : A -> C) -> (y : B) ->
+  Path C ((coe (fun i => (p @ i) -> C) i0 i1 f) y)
+    (f (coe (fun i => p @ i) i1 i0 y)) := fun A B C p f y => refl

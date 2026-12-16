@@ -1,0 +1,5 @@
+-- Unrelated clock words are ordinary closed data here.
+def epoch : Fin 2 := 0
+def timestamp : Fin 2 := 1
+def clock : Prod (Fin 2) (Fin 2) := pair epoch timestamp
+law def staticLabels : Path (Prod (Fin 2) (Fin 2)) clock (pair 0 1) := refl

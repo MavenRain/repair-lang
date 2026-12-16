@@ -1,0 +1,20 @@
+-- Reindex the same open box in each binder order. Faces use both coordinates.
+def openLid : (A : Type 0) -> (x y : A) -> Path A x y ->
+  (d e : D) -> (i j : I) -> A :=
+  fun A x y p d e i j => hfill A i0 (i \/ j) (dir1 (reverse (dJoin d e)) /\ is0 i)
+    (fun t => [ dir1 (reverse (dJoin d e)) /\ is0 i -> p @ t ]) x
+
+def expanded : (A : Type 0) -> (x y : A) -> Path A x y ->
+  (u v w : D) -> (a b j : I) -> A :=
+  fun A x y p u v w a b j => hfill A i0 ((a \/ j) /\ (b \/ j))
+    (dir1 u /\ dir1 v /\ dir0 w /\ (is0 a \/ is0 b))
+    (fun t => [ dir1 u /\ dir1 v /\ dir0 w /\ is0 a -> p @ t,
+                dir1 u /\ dir1 v /\ dir0 w /\ is0 b -> p @ t ]) x
+
+def lawOpen : (A : Type 0) -> (x y : A) -> (p : Path A x y) ->
+  (u v w : D) -> (a b j : I) ->
+  Path (Prod A A)
+    (pair ((fun (d : D) (i : I) => openLid A x y p (reverse d) w i j) (dMeet u v) (a /\ b))
+          ((fun (i : I) (d : D) => openLid A x y p (reverse d) w i j) (a /\ b) (dMeet u v)))
+    (pair (expanded A x y p u v w a b j) (expanded A x y p u v w a b j)) :=
+  fun A x y p u v w a b j => refl

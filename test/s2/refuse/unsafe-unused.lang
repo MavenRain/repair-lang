@@ -1,0 +1,1 @@
+def bad : Unit := (fun (x : Nat) => unit) (natAdd 18446744073709551615 1 fits)

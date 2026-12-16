@@ -1,0 +1,7 @@
+def pointwiseD : (A : Type 0) -> (f : (d : D) -> A) -> (d : D) ->
+  Path A (f (reverse d)) (f (reverse d)) := fun A f d => refl
+def extD : (A : Type 0) -> (f : (d : D) -> A) ->
+  Path ((d : D) -> A) (fun d => f (reverse d)) (fun d => f (reverse d)) :=
+  fun A f => funExt (pointwiseD A f)
+law def evaluateD : (A : Type 0) -> (f : (d : D) -> A) -> (i : I) -> (d : D) ->
+  Path A ((extD A f @ i) d) (f (reverse d)) := fun A f i d => refl

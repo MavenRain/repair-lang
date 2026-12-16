@@ -1,4 +1,4 @@
-/* The syntax tree. SHARED by the tcc kits. Terms and types share one syntax. */
+/* Terms and types share one syntax. */
 #ifndef LANG_FRONT_AST_H
 #define LANG_FRONT_AST_H
 
@@ -12,7 +12,12 @@ typedef enum {
   TERM_LAM,   /* fun (name : left) => right; left is NULL for a bare binder */
   TERM_PI,    /* (name : left) -> right; name is NULL for left -> right */
   TERM_SIGMA, /* Sigma (name : left) right, or (name : left) * right */
-  TERM_UNIV   /* Type nat */
+  TERM_UNIV,  /* Type nat */
+  TERM_PAPP,  /* path @ dimension */
+  TERM_IMEET,
+  TERM_IJOIN,
+  TERM_SYSTEM, /* branch and tail, both NULL for [] */
+  TERM_BRANCH  /* face and term */
 } TermKind;
 
 typedef struct Term Term;
@@ -21,6 +26,8 @@ struct Term {
   int line;
   int col;
   const char *name;
+  const char *const *names;
+  size_t name_count;
   uint64_t nat;
   const Term *left;
   const Term *right;
@@ -30,6 +37,7 @@ struct Term {
 typedef struct {
   const char *name;
   const Term *type;
+  size_t group_count;
   int line;
   int col;
 } Field;
@@ -38,6 +46,8 @@ typedef struct {
   const char *name;
   const Field *fields;
   size_t field_count;
+  const Term *result;
+  const Term *boundary;
   int line;
   int col;
 } Ctor;
@@ -48,7 +58,7 @@ typedef enum {
   DECL_FAMILY  /* family name params := ctor | ... */
 } DeclKind;
 
-/* A family is legal only in the domain file (rule R1). */
+/* Only the embedded prelude can declare a family. */
 typedef enum {
   ORIGIN_DOMAIN,
   ORIGIN_PROGRAM
@@ -58,6 +68,7 @@ typedef struct {
   DeclKind kind;
   Origin origin;
   int is_rec;
+  int is_law;
   int line;
   int col;
   const char *name;
@@ -65,6 +76,7 @@ typedef struct {
   const Term *body;
   const Field *params;
   size_t param_count;
+  const Term *index;
   const Ctor *ctors;
   size_t ctor_count;
 } Decl;

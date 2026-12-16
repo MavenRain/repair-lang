@@ -1,0 +1,3 @@
+def unknownCount : Nat -> Nat := fun x => x
+def run : (Nat -> Nat) -> Nat -> Nat -> Nat :=
+  fun step start count => fold step start (unknownCount count)

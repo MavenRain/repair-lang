@@ -1,0 +1,2 @@
+def bad : Equiv Nat Nat := isoToEquiv Nat Nat (fun x => 0) (fun y => y)
+  (fun y => refl) (fun x => refl)

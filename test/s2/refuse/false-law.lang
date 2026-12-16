@@ -1,0 +1,1 @@
+law def wrong : Flag -> Flag := fun f => f

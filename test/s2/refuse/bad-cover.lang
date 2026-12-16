@@ -1,0 +1,2 @@
+def bad : (i : I) -> Unit :=
+  fun i => hcomp Unit (is0 i \/ is1 i) (fun (j : I) => [ is0 i -> unit ]) unit

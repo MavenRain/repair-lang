@@ -1,0 +1,1 @@
+def bad : Nat := natMod 2 0

@@ -1,0 +1,2 @@
+def unused : Fin 4 -> Path (Fin 4) 3 3 := fun k => refl
+law def hidden : Path (Fin 4) 3 3 := unused 4

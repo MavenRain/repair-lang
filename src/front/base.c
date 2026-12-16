@@ -23,7 +23,8 @@ void arena_init(Arena *arena, size_t limit_bytes) {
 
 static int arena_grow(Arena *arena, size_t need) {
   size_t size = need > ARENA_CHUNK_BYTES ? need : ARENA_CHUNK_BYTES;
-  if (size > arena->limit_bytes - arena->used_bytes) return 0;
+  if (size > SIZE_MAX - sizeof(ArenaChunk) || arena->used_bytes > arena->limit_bytes ||
+      size > arena->limit_bytes - arena->used_bytes) return 0;
   ArenaChunk *chunk = calloc(1, sizeof(ArenaChunk) + size);
   if (chunk == NULL) return 0;
   chunk->next = arena->head;
@@ -34,8 +35,9 @@ static int arena_grow(Arena *arena, size_t need) {
 }
 
 void *arena_alloc(Arena *arena, size_t size) {
-  size_t need = (size + 15u) & ~(size_t)15u;
-  if (need < size) return NULL;
+  size_t need;
+  if (size > SIZE_MAX - 15u) return NULL;
+  need = (size + 15u) & ~(size_t)15u;
   int fits = arena->head != NULL && arena->head->size - arena->head->used >= need;
   if (!fits && !arena_grow(arena, need)) return NULL;
   void *block = arena->head->data + arena->head->used;
@@ -44,6 +46,7 @@ void *arena_alloc(Arena *arena, size_t size) {
 }
 
 char *arena_strndup(Arena *arena, const char *text, size_t len) {
+  if (len == SIZE_MAX || (text == NULL && len > 0)) return NULL;
   char *copy = arena_alloc(arena, len + 1);
   if (copy == NULL) return NULL;
   if (len > 0) memcpy(copy, text, len);

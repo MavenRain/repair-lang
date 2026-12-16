@@ -1,0 +1,8 @@
+def flip : Prod Nat Nat -> Prod Nat Nat := fun p => pair (second p) (first p)
+def swap : Equiv (Prod Nat Nat) (Prod Nat Nat) :=
+  isoToEquiv (Prod Nat Nat) (Prod Nat Nat) flip flip (fun y => refl) (fun x => refl)
+def full : Glue (Prod Nat Nat) i1 (fun (_ : I) => [ i1 -> pack (Prod Nat Nat) swap ]) :=
+  glue (fun (_ : I) => [ i1 -> pair 3 8 ]) (pair 8 3)
+law def image : Path (Prod (Prod Nat Nat) (Prod Nat Nat))
+  (pair full (unglue full))
+  (pair (pair 3 8) (pair 8 3)) := refl

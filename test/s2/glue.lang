@@ -1,0 +1,35 @@
+def line : (A B : Type 0) -> Equiv A B -> (i : I) -> Type 0 :=
+  fun A B e i => Glue B (is0 i) (fun (_ : I) => [ is0 i -> pack A e ])
+
+def element : (A B : Type 0) -> (e : Equiv A B) -> (i : I) -> A -> line A B e i :=
+  fun A B e i x => glue (fun (_ : I) => [ is0 i -> x ]) (witness e x)
+
+def lawGlue : (A B : Type 0) -> (e : Equiv A B) -> (x : A) -> (i : I) ->
+  Path (Prod (Prod A B) (Prod B B))
+    (pair (pair (element A B e i0 x) (element A B e i1 x))
+      (pair (unglue (element A B e i x)) (transport A B (ua A B e) x)))
+    (pair (pair x (witness e x)) (pair (witness e x) (witness e x))) :=
+  fun A B e x i => refl
+
+def lawUa : (A B : Type 0) -> (e : Equiv A B) -> (i : I) ->
+  Path (Type 0) (ua A B e @ i) (line A B e i) := fun A B e i => refl
+
+def lawArrow : (A B C : Type 0) -> (e : Equiv A B) -> (f : C -> A) -> (x : C) ->
+  Path B ((transp (fun i => C -> (ua A B e @ i)) i0 f) x) (witness e (f x)) :=
+  fun A B C e f x => refl
+
+def lawPair : (A B : Type 0) -> (e : Equiv A B) -> (x : A) ->
+  Path (Prod B B) (transp (fun i => Prod (ua A B e @ i) (ua A B e @ i)) i0 (pair x x))
+    (pair (witness e x) (witness e x)) := fun A B e x => refl
+
+def flip : Prod Nat Unit -> Prod Unit Nat := fun x => pair (second x) (first x)
+def unflip : Prod Unit Nat -> Prod Nat Unit := fun y => pair (second y) (first y)
+def swapEquiv : Equiv (Prod Nat Unit) (Prod Unit Nat) :=
+  isoToEquiv (Prod Nat Unit) (Prod Unit Nat) flip unflip (fun y => refl) (fun x => refl)
+def swapPath : Path (Type 0) (Prod Nat Unit) (Prod Unit Nat) :=
+  ua (Prod Nat Unit) (Prod Unit Nat) swapEquiv
+
+def lawSwap : Path (Prod (Prod Unit Nat) (Prod Nat Unit))
+  (pair (transport (Prod Nat Unit) (Prod Unit Nat) swapPath (pair 7 unit))
+        (coe (fun i => swapPath @ i) i1 i0 (pair unit 9)))
+  (pair (pair unit 7) (pair 9 unit)) := refl

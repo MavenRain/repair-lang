@@ -1,0 +1,21 @@
+-- Each failure goes to its own arm. This is a pure observation.
+def handle : (A B : Type 0) -> (A -> B) -> B -> B -> B -> B -> B -> Outcome A -> B :=
+  fun A B ok stale refused failed unsupported exhausted r =>
+    fold ok stale refused failed unsupported exhausted r
+
+def observe : (A : Type 0) -> Outcome A -> Outcome A :=
+  fun A => handle A (Outcome A) (fun a => succeeded A a)
+    (staleRevision A) (toolRefusal A) (extractionFailed A)
+    (unsupportedSemantics A) (budgetExhausted A)
+
+def lawFailure : (A : Type 0) -> Path
+  (Prod (Outcome A) (Prod (Prod (Outcome A) (Outcome A)) (Prod (Outcome A) (Outcome A))))
+  (pair (observe A (staleRevision A))
+    (pair (pair (observe A (toolRefusal A)) (observe A (extractionFailed A)))
+      (pair (observe A (unsupportedSemantics A)) (observe A (budgetExhausted A)))))
+  (pair (staleRevision A)
+    (pair (pair (toolRefusal A) (extractionFailed A))
+      (pair (unsupportedSemantics A) (budgetExhausted A)))) := fun A => refl
+
+def lawSuccess : (A : Type 0) -> (x : A) ->
+  Path (Outcome A) (observe A (succeeded A x)) (succeeded A x) := fun A x => refl

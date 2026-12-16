@@ -1,0 +1,3 @@
+def emptyPart : Glue Nat i0 (fun (_ : I) => []) :=
+  glue (fun (_ : I) => []) 19
+law def atBase : Path (Prod Nat Nat) (pair emptyPart (unglue emptyPart)) (pair 19 19) := refl

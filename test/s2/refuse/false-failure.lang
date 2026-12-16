@@ -1,0 +1,1 @@
+def bad : Path (Outcome Unit) (toolRefusal Unit) (budgetExhausted Unit) := refl

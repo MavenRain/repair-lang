@@ -1,0 +1,2 @@
+def partial : Outcome Nat -> Nat :=
+  fun result => elim (fun (_ : Outcome Nat) => Nat) (fun (x : Nat) => x) 0 1 2 3 result

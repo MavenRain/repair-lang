@@ -1,0 +1,5 @@
+def point : (A : Type 0) -> (f : (d : D) -> A) -> (d : D) ->
+  Path A (f (reverse d)) (f (reverse d)) := fun A f d => refl
+def wrongEnd : (A : Type 0) -> (f : (d : D) -> A) ->
+  Path ((d : D) -> A) (fun d => f d) (fun d => f (reverse d)) :=
+  fun A f => funExt (point A f)

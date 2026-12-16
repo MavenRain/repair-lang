@@ -1,4 +1,4 @@
-/* Tokens of the DSL. SHARED by the tcc kits. */
+/* Tokens of the repair language. */
 #ifndef LANG_FRONT_LEXER_H
 #define LANG_FRONT_LEXER_H
 
@@ -16,6 +16,14 @@ typedef enum {
   TOK_FATARROW, /* => */
   TOK_STAR,
   TOK_BAR,
+  TOK_AT,
+  TOK_MEET,
+  TOK_JOIN,
+  TOK_COMMA,
+  TOK_LBRACKET,
+  TOK_RBRACKET,
+  TOK_KW_COFAMILY,
+  TOK_KW_LAW,
   TOK_KW_DEF,
   TOK_KW_REC,
   TOK_KW_FUN,

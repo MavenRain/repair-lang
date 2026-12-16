@@ -1,0 +1,2 @@
+def bad : (A : Type 0) -> (a b : A) -> Path A a b -> Path A b a :=
+  fun A a b p i => hcomp A (is0 i) (fun (j : I) => [ is0 i -> p @ j ]) b

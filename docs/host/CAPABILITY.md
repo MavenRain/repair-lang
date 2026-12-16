@@ -1,5 +1,8 @@
 # TinyCC Wasm host capability
 
+This is the historical host kit. See the [S2 kernel guide](../KERNEL.md)
+for the current syntax, tests and Wasm limits.
+
 This file holds host facts only. Put the facts of your domain in the
 `probe/CAPABILITY.md` of your language. Paths are relative to the host
 kit, or to the root of a generated language. The numbers were measured

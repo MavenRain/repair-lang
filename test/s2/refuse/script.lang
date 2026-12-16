@@ -1,0 +1,1 @@
+def bad : Script Unit := scriptPure Unit unit

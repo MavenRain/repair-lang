@@ -1,0 +1,7 @@
+def pointwiseI : (A : Type 0) -> (f : (i : I) -> A) -> (i : I) -> (j : I) ->
+  Path A (f (join j i)) (f (join i j)) := fun A f i j => refl
+def extI : (A : Type 0) -> (f : (i : I) -> A) -> (i : I) ->
+  Path ((j : I) -> A) (fun j => f (join j i)) (fun j => f (join i j)) :=
+  fun A f i => funExt (pointwiseI A f i)
+law def evaluateI : (A : Type 0) -> (f : (i : I) -> A) -> (i j k : I) ->
+  Path A ((extI A f i @ k) j) (f (join j i)) := fun A f i j k => refl

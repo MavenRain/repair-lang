@@ -1,0 +1,1 @@
+def bad : Path Unit unit unit := fun (d : D) => unit

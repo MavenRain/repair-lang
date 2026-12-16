@@ -1,0 +1,3 @@
+def bad : (A : Type 0) -> (a b : A) -> (i : I) ->
+  Glue A (is0 i) (fun (_ : I) => [ is0 i -> pack A (idEquiv A) ]) :=
+  fun A a b i => glue (fun (_ : I) => [ is0 i -> a ]) b

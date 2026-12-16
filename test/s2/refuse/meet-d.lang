@@ -1,0 +1,1 @@
+def bad : (d : D) -> Path Unit unit unit := fun d i => (fun (_ : I) => unit) (meet d i)

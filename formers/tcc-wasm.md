@@ -1,5 +1,8 @@
 # TinyCC Wasm realization
 
+This is the historical host kit. See the [S2 kernel guide](../docs/KERNEL.md)
+for the current syntax, tests and Wasm limits.
+
 Paths below are relative to this host kit, or to the root of a generated
 language. The template's `formers/FORMERS.md` gives the host-neutral laws.
 `src/front/check.c` lines are rows of the builtin table. `src/front/lower.c`

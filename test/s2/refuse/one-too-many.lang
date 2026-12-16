@@ -1,0 +1,1 @@
+def over : Nat := fold (fun (n : Nat) => natSub n 1) 4097 4097

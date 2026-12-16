@@ -1,21 +1,200 @@
--- Sample domain. Replace it with your design. See domain/README.md.
--- Each family, constructor, field and def name here becomes a core name
--- (rule R4). Only this file can declare a family (rule R1).
-family Color := red | green | blue
-family Item := makeItem (itemColor : Color) (itemPrice : Nat) (itemCount : Nat)
-family Stack := bottom | push (top : Nat) (rest : Stack)
--- A tree: a fold over a tree that exists at run time is a HOST-LIMIT.
-family Tree := tip | fork (forkLeft : Tree) (forkRight : Tree)
--- An indexed family (former F15): `Lot 3` is a lot of size 3.
-family Lot (size : Nat) := makeLot (lotPrice : Nat)
+def transport : (X : Type 0) -> (Y : Type 0) -> Path (Type 0) X Y -> X -> Y :=
+  fun (X : Type 0) => fun (Y : Type 0) => fun (p : Path (Type 0) X Y) => fun (a : X) => transp (fun (i : I) => p @ i) i0 a
+def subst : (A : Type 0) -> (B : A -> Type 0) -> (x : A) -> (y : A) -> Path A x y -> B x -> B y :=
+  fun (A : Type 0) => fun (B : A -> Type 0) => fun (x : A) => fun (y : A) => fun (p : Path A x y) => fun (b : B x) =>
+    transp (fun (i : I) => B (p @ i)) i0 b
+def J : (A : Type 0) -> (x : A) -> (P : (y : A) -> Path A x y -> Type 0) -> P x refl -> (y : A) -> (p : Path A x y) -> P y p :=
+  fun (A : Type 0) => fun (x : A) => fun (P : (y : A) -> Path A x y -> Type 0) => fun (d : P x refl) => fun (y : A) => fun (p : Path A x y) =>
+    transp (fun (i : I) => P (p @ i) (fun (j : I) => p @ (i /\ j))) i0 d
+def isContr : (A : Type 0) -> Type 0 :=
+  fun (A : Type 0) => Sigma (c : A) ((x : A) -> Path A c x)
+def fiber : (A : Type 0) -> (B : Type 0) -> (f : A -> B) -> (y : B) -> Type 0 :=
+  fun (A : Type 0) => fun (B : Type 0) => fun (f : A -> B) => fun (y : B) => Sigma (x : A) (Path B (f x) y)
+def isEquiv : (A : Type 0) -> (B : Type 0) -> (f : A -> B) -> Type 0 :=
+  fun (A : Type 0) => fun (B : Type 0) => fun (f : A -> B) => (y : B) -> isContr (fiber A B f y)
+def Equiv : (A : Type 0) -> (B : Type 0) -> Type 0 :=
+  fun (A : Type 0) => fun (B : Type 0) => Sigma (f : A -> B) (isEquiv A B f)
 
-def lineTotal : (item : Item) -> Nat :=
-  fun (item : Item) => natMul (itemPrice item) (itemCount item)
-def isRed : (color : Color) -> Flag :=
-  fun (color : Color) => fold flagYes flagNo flagNo color
-def total : (items : List Item) -> Nat :=
-  fun (items : List Item) => fold (fun (item : Item) (acc : Nat) => natAdd (lineTotal item) acc) 0 items
-def redTotal : (items : List Item) -> Nat :=
-  fun (items : List Item) => total (filter (fun (item : Item) => isRed (itemColor item)) items)
-def depth : (s : Stack) -> Nat :=
-  fun (s : Stack) => fold 0 (fun (top : Nat) (rest : Nat) => natAdd rest 1) s
+def trans : (A : Type 0) -> (x y z : A) -> Path A x y -> Path A y z -> Path A x z :=
+  fun A x y z p q i =>
+    hcomp A (is0 i \/ is1 i) (fun j => [ is0 i -> x, is1 i -> q @ j ]) (p @ i)
+
+def isProp : Type 0 -> Type 0 := fun A => (x y : A) -> Path A x y
+def isSet : Type 0 -> Type 0 := fun A => (x y : A) -> isProp (Path A x y)
+
+-- Truncation is local to the values injected here.
+family Trunc1 (A : Type 0) := trunc1 (truncOf : A)
+  | squash1 (squashFrom : Trunc1 A) (squashTo : Trunc1 A) (i : I)
+      [ is0 i -> squashFrom, is1 i -> squashTo ]
+
+-- Pure observations of the outcomes returned by an external driver.
+family Outcome (A : Type 0) := succeeded (successValue : A)
+  | staleRevision | toolRefusal | extractionFailed | unsupportedSemantics | budgetExhausted
+
+def ua : (A B : Type 0) -> Equiv A B -> Path (Type 0) A B :=
+  fun A B e i => Glue B (is0 i) (fun (_ : I) => [ is0 i -> pack A e ])
+
+-- An inverse and its two homotopies contract every fiber. Each leg
+-- runs from the point of a fiber to g y. The bridge joins the legs
+-- over their common far end. Its near edge joins the two points.
+def isoLeg : (A B : Type 0) -> (f : A -> B) -> (g : B -> A) ->
+  ((x : A) -> Path A (g (f x)) x) -> (y : B) -> fiber A B f y -> (j m : I) -> A :=
+  fun A B f g t y z j m =>
+    hfill A i0 m (is0 j \/ is1 j)
+      (fun k => [ is0 j -> t (witness z) @ k, is1 j -> g y ]) (g (payload z @ j))
+
+def isoBridge : (A B : Type 0) -> (f : A -> B) -> (g : B -> A) ->
+  ((x : A) -> Path A (g (f x)) x) -> (y : B) -> (u v : fiber A B f y) -> (i j : I) -> A :=
+  fun A B f g t y u v i j =>
+    hfill A i1 j (is0 i \/ is1 i)
+      (fun k => [ is0 i -> isoLeg A B f g t y u k i1,
+                  is1 i -> isoLeg A B f g t y v k i1 ]) (g y)
+
+def isoLift : (A B : Type 0) -> (f : A -> B) -> (g : B -> A) ->
+  ((x : A) -> Path A (g (f x)) x) -> (y : B) -> (u v : fiber A B f y) -> (i j : I) -> A :=
+  fun A B f g t y u v i j =>
+    hfill A i1 i0 (is0 i \/ is1 i \/ is0 j \/ is1 j)
+      (fun m => [ is0 i -> isoLeg A B f g t y u j m,
+                  is1 i -> isoLeg A B f g t y v j m,
+                  is0 j -> t (isoBridge A B f g t y u v i i0) @ m,
+                  is1 j -> g y ]) (isoBridge A B f g t y u v i j)
+
+def joinFiber : (A B : Type 0) -> (f : A -> B) -> (g : B -> A) ->
+  ((y : B) -> Path B (f (g y)) y) -> ((x : A) -> Path A (g (f x)) x) ->
+  (y : B) -> (u v : fiber A B f y) -> Path (fiber A B f y) u v :=
+  fun A B f g s t y u v i =>
+    pack (isoBridge A B f g t y u v i i0)
+      (fun j => hcomp B (is0 i \/ is1 i \/ is0 j \/ is1 j)
+        (fun m => [ is0 i -> s (payload u @ j) @ m,
+                    is1 i -> s (payload v @ j) @ m,
+                    is0 j -> s (f (isoBridge A B f g t y u v i i0)) @ m,
+                    is1 j -> s y @ m ]) (f (isoLift A B f g t y u v i j)))
+
+def isoToEquiv : (A B : Type 0) -> (f : A -> B) -> (g : B -> A) ->
+  ((y : B) -> Path B (f (g y)) y) -> ((x : A) -> Path A (g (f x)) x) -> Equiv A B :=
+  fun A B f g s t =>
+    pack f (fun y => pack (pack (g y) (s y))
+      (joinFiber A B f g s t y (pack (g y) (s y))))
+
+def idEquiv : (A : Type 0) -> Equiv A A :=
+  fun A => isoToEquiv A A (fun x => x) (fun x => x) (fun y => refl) (fun x => refl)
+
+-- The two composites of position-indexed transport cancel by filling.
+def trip : (F : (i : I) -> Type 0) -> (r s : I) -> F r -> F r :=
+  fun F r s x => coe (fun i => F i) s r (coe (fun i => F i) r s x)
+
+def cancelTrip : (F : (i : I) -> Type 0) -> (r s : I) -> (x : F r) ->
+  Path (F r) (trip F r s x) x :=
+  fun F r s x i => hcomp (F r) (is0 i \/ is1 i)
+    (fun j => [ is0 i -> trip F r (s /\ j) x, is1 i -> trip F r (r /\ j) x ]) (trip F r i0 x)
+
+def equivAlong : (F : (i : I) -> Type 0) -> (r s : I) -> Equiv (F r) (F s) :=
+  fun F r s => isoToEquiv (F r) (F s)
+    (fun x => coe (fun i => F i) r s x) (fun y => coe (fun i => F i) s r y)
+    (cancelTrip F s r) (cancelTrip F r s)
+
+def pathToEquiv : (A B : Type 0) -> Path (Type 0) A B -> Equiv A B :=
+  fun A B p => equivAlong (fun j => p @ j) i0 i1
+
+-- Two proofs that the same fiber is contractible are connected.
+def contractibleProp : (T : Type 0) -> isProp (isContr T) :=
+  fun T c d k => pack (payload c (witness d) @ k)
+    (fun z i => hcomp T (is0 k \/ is1 k \/ is0 i \/ is1 i)
+      (fun j => [ is0 k -> payload c (payload c z @ i) @ j,
+                  is1 k -> payload c (payload d z @ i) @ j,
+                  is0 i -> payload c (payload c (witness d) @ k) @ j,
+                  is1 i -> payload c z @ j ]) (witness c))
+
+def sameMap : (A B : Type 0) -> (f : A -> B) -> (c d : isEquiv A B f) ->
+  Path (Equiv A B) (pack f c) (pack f d) :=
+  fun A B f c d i =>
+    pack f (fun y => contractibleProp (fiber A B f y) (c y) (d y) @ i)
+
+def uaSection : (A B : Type 0) -> (e : Equiv A B) ->
+  Path (Equiv A B) (pathToEquiv A B (ua A B e)) e :=
+  fun A B e => sameMap A B (witness e)
+    (payload (pathToEquiv A B (ua A B e))) (payload e)
+
+-- Fix the codomain. Every equivalence lifts to a path ending at the
+-- identity. Paths with those endpoints are unique up to a square.
+def uaPoint : (B : Type 0) -> Sigma (X : Type 0) (Equiv X B) :=
+  fun B => pack B (idEquiv B)
+
+def uaLift : (A B : Type 0) -> (p : Path (Type 0) A B) -> (e : Equiv A B) ->
+  Path (Equiv A B) (pathToEquiv A B p) e ->
+  Path (Sigma (X : Type 0) (Equiv X B)) (pack A e) (uaPoint B) :=
+  fun A B p e left i =>
+    pack (p @ i)
+      (hcomp (Equiv (p @ i) B) (is0 i \/ is1 i)
+        (fun j => [ is0 i -> left @ j,
+                    is1 i -> sameMap B B (fun x => x)
+                      (payload (equivAlong (fun k => p @ k) i1 i1)) (payload (idEquiv B)) @ j ])
+        (equivAlong (fun j => p @ j) i i1))
+
+def uaShrink : (B : Type 0) -> (t : Sigma (X : Type 0) (Equiv X B)) ->
+  Path (Sigma (X : Type 0) (Equiv X B)) t (uaPoint B) :=
+  fun B t => uaLift (witness t) B (ua (witness t) B (payload t))
+    (payload t) (uaSection (witness t) B (payload t))
+
+def uniqueLift : (B : Type 0) -> (x y : Sigma (X : Type 0) (Equiv X B)) ->
+  (p q : Path (Sigma (X : Type 0) (Equiv X B)) x y) ->
+  Path (Path (Sigma (X : Type 0) (Equiv X B)) x y) p q :=
+  fun B x y p q k i =>
+    hfill (Sigma (X : Type 0) (Equiv X B)) i1 i0 (is0 k \/ is1 k \/ is0 i \/ is1 i)
+      (fun j => [ is0 k -> uaShrink B (p @ i) @ j, is1 k -> uaShrink B (q @ i) @ j,
+                  is0 i -> uaShrink B x @ j, is1 i -> uaShrink B y @ j ]) (uaPoint B)
+
+def uaRetraction : (A B : Type 0) -> (p : Path (Type 0) A B) ->
+  Path (Path (Type 0) A B) (ua A B (pathToEquiv A B p)) p :=
+  fun A B p k i =>
+    witness (uniqueLift B (pack A (pathToEquiv A B p)) (uaPoint B)
+      (uaShrink B (pack A (pathToEquiv A B p)))
+      (uaLift A B p (pathToEquiv A B p) refl) @ k @ i)
+
+-- The source of pathToEquiv lives in Type 1. These squares use
+-- that exact universe for the source and Type 0 for the target.
+def largeFiber : (X : Type 1) -> (Y : Type 0) -> (X -> Y) -> Y -> Type 1 :=
+  fun X Y f y => Sigma (x : X) (Path Y (f x) y)
+
+def largeLeg : (X : Type 1) -> (Y : Type 0) -> (f : X -> Y) -> (g : Y -> X) ->
+  ((x : X) -> Path X (g (f x)) x) -> (y : Y) -> largeFiber X Y f y -> (j m : I) -> X :=
+  fun X Y f g t y z j m =>
+    hfill X i0 m (is0 j \/ is1 j)
+      (fun k => [ is0 j -> t (witness z) @ k, is1 j -> g y ]) (g (payload z @ j))
+
+def largeBridge : (X : Type 1) -> (Y : Type 0) -> (f : X -> Y) -> (g : Y -> X) ->
+  ((x : X) -> Path X (g (f x)) x) -> (y : Y) -> (u v : largeFiber X Y f y) -> (i j : I) -> X :=
+  fun X Y f g t y u v i j =>
+    hfill X i1 j (is0 i \/ is1 i)
+      (fun k => [ is0 i -> largeLeg X Y f g t y u k i1,
+                  is1 i -> largeLeg X Y f g t y v k i1 ]) (g y)
+
+def largeLift : (X : Type 1) -> (Y : Type 0) -> (f : X -> Y) -> (g : Y -> X) ->
+  ((x : X) -> Path X (g (f x)) x) -> (y : Y) -> (u v : largeFiber X Y f y) -> (i j : I) -> X :=
+  fun X Y f g t y u v i j =>
+    hfill X i1 i0 (is0 i \/ is1 i \/ is0 j \/ is1 j)
+      (fun m => [ is0 i -> largeLeg X Y f g t y u j m,
+                  is1 i -> largeLeg X Y f g t y v j m,
+                  is0 j -> t (largeBridge X Y f g t y u v i i0) @ m,
+                  is1 j -> g y ]) (largeBridge X Y f g t y u v i j)
+
+def joinLargeFiber : (X : Type 1) -> (Y : Type 0) -> (f : X -> Y) -> (g : Y -> X) ->
+  ((y : Y) -> Path Y (f (g y)) y) -> ((x : X) -> Path X (g (f x)) x) ->
+  (y : Y) -> (u v : largeFiber X Y f y) -> Path (largeFiber X Y f y) u v :=
+  fun X Y f g s t y u v i =>
+    pack (largeBridge X Y f g t y u v i i0)
+      (fun j => hcomp Y (is0 i \/ is1 i \/ is0 j \/ is1 j)
+        (fun m => [ is0 i -> s (payload u @ j) @ m,
+                    is1 i -> s (payload v @ j) @ m,
+                    is0 j -> s (f (largeBridge X Y f g t y u v i i0)) @ m,
+                    is1 j -> s y @ m ]) (f (largeLift X Y f g t y u v i j)))
+
+def univalence : (A B : Type 0) ->
+  Sigma (f : Path (Type 0) A B -> Equiv A B)
+    ((e : Equiv A B) -> Sigma (c : largeFiber (Path (Type 0) A B) (Equiv A B) f e)
+       ((z : largeFiber (Path (Type 0) A B) (Equiv A B) f e) ->
+         Path (largeFiber (Path (Type 0) A B) (Equiv A B) f e) c z)) :=
+  fun A B => pack (pathToEquiv A B)
+    (fun e => pack (pack (ua A B e) (uaSection A B e))
+      (joinLargeFiber (Path (Type 0) A B) (Equiv A B) (pathToEquiv A B) (ua A B)
+        (uaSection A B) (uaRetraction A B) e (pack (ua A B e) (uaSection A B e))))

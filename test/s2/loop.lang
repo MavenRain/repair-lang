@@ -1,0 +1,10 @@
+def swapPair : (A : Type 0) -> Prod A A -> Prod A A := fun A x => pair (second x) (first x)
+def twist : (A : Type 0) -> Path (Type 0) (Prod A A) (Prod A A) :=
+  fun A => ua (Prod A A) (Prod A A)
+    (isoToEquiv (Prod A A) (Prod A A) (swapPair A) (swapPair A) (fun p => refl) (fun p => refl))
+
+def lawTwist : (A : Type 0) -> (x y : A) ->
+  Path (Prod (Prod A A) (Prod A A))
+    (pair (coe (fun i => twist A @ i) i0 i1 (pair x y))
+          (coe (fun i => twist A @ i) i1 i0 (pair x y)))
+    (pair (pair y x) (pair y x)) := fun A x y => refl

@@ -1,0 +1,16 @@
+def dependentRec : (A : Type 0) -> (P : Trunc1 A -> Type 0) ->
+  ((a : A) -> P (trunc1 A a)) ->
+  ((x : Trunc1 A) -> (u : P x) -> (y : Trunc1 A) -> (v : P y) -> PathP (fun i => P (squash1 A x y i)) u v) ->
+  (z : Trunc1 A) -> P z :=
+  fun A P point glueCase z => elim P point glueCase z
+
+law def dependentBeta : (A : Type 0) -> (P : Trunc1 A -> Type 0) ->
+  (f : (a : A) -> P (trunc1 A a)) ->
+  (s : (x : Trunc1 A) -> (u : P x) -> (y : Trunc1 A) -> (v : P y) ->
+    PathP (fun i => P (squash1 A x y i)) u v) ->
+  (a b : A) -> (i : I) ->
+  Path (Prod (P (trunc1 A a)) (P (squash1 A (trunc1 A a) (trunc1 A b) i)))
+    (pair (dependentRec A P f s (trunc1 A a))
+      (dependentRec A P f s (squash1 A (trunc1 A a) (trunc1 A b) i)))
+    (pair (f a) (s (trunc1 A a) (f a) (trunc1 A b) (f b) @ i)) :=
+  fun A P f s a b i => refl

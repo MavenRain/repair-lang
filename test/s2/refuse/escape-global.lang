@@ -1,0 +1,2 @@
+def inside : (i : I) -> Unit := fun i => unit
+def outside : Unit := inside i

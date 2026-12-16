@@ -1,0 +1,2 @@
+def bad : (F : (i : I) -> Type 0) -> (x : F i0) -> Type 0 :=
+  fun F x => PathP (fun (i : I) => F i) x x

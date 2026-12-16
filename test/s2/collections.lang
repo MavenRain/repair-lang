@@ -1,0 +1,24 @@
+-- These are kernel carriers until the finite observations in S3.
+def costs : List Nat := cons 0 (cons 2 (cons 3 nil))
+def positive : Nat -> Flag := fun n => natLe 1 n
+def predecessor : Nat -> Nat := fun n => natSub n 1
+def repeatCost : Nat -> List Nat := fun n => cons n (cons n nil)
+def maybeCost : Nat -> Option Nat := fun n => flagIf (positive n) (some n) none
+def selected : List Nat := filter positive costs
+def paid : Option Nat := bind (some 2) maybeCost
+def fault : Sum Unit Nat := inl unit
+def bypass : Sum Unit (Option Nat) := map maybeCost fault
+
+law def observeLists : Path (Prod (Prod (List Nat) (List Nat)) (Prod (List Nat) Nat))
+  (pair (pair selected (map predecessor costs))
+        (pair (bind selected repeatCost) (fold (fun x y => natSub x y) 0 selected)))
+  (pair (pair (cons 2 (cons 3 nil)) (cons 0 (cons 1 (cons 2 nil))))
+        (pair (cons 2 (cons 2 (cons 3 (cons 3 nil)))) 0)) := refl
+law def observeChoice : Path (Prod (Prod (Option Nat) (Option Nat)) (Sum Unit (Option Nat)))
+  (pair (pair paid (filter positive (some 0))) bypass)
+  (pair (pair (some 2) none) (inl unit)) := refl
+
+law def monadRight : (A : Type 0) -> (x : A) ->
+  Path (Prod (Option A) (List A))
+    (pair (bind (some x) (fun y => some y)) (bind (cons x nil) (fun y => cons y nil)))
+    (pair (some x) (cons x nil)) := fun A x => refl

@@ -1,0 +1,1 @@
+def disguise : Type 0 := D

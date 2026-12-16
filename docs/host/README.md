@@ -1,5 +1,8 @@
 # TinyCC Wasm host kit
 
+This is the historical host kit. See the [S2 kernel guide](../KERNEL.md)
+for the current syntax, tests and Wasm limits.
+
 This kit compiles a small typed language to a WebAssembly MVP module.
 One C99 program, `build/langc`, holds the parser, the checker, the
 evaluator, the lowering to a first-order IR and the Wasm writer.

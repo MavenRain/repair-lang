@@ -1,31 +1,30 @@
-# Working on repair-lang at S1
+# Working on repair-lang at S2
 
-The bundled compiler still runs the arithmetic sample in [domain](domain/). Start with
-[when to use repair-lang](README.md#when-to-use-repair-lang).
+Start with [when to use repair-lang](README.md#when-to-use-repair-lang).
 Keep the two files in [design](design/) byte for byte. Use plain
 English and ASCII hyphens in the other files.
 
-## Kit commands
+## Commands
 
 Work from the repository root. Use this checkout's `build/langc`.
 A bare `langc` may run a different language. See [PIN](PIN) for
-versions and the [kit guide](docs/host/README.md) for background.
+versions and the [kernel guide](docs/KERNEL.md) for the syntax and limits.
 
 | Command | Expected result |
 |---|---|
 | `make build` | TinyCC builds `build/langc` and `build/fronttool`. |
-| `build/langc check examples/entries.lang` | The checker prints `ok`. |
-| `build/langc eval examples/entries.lang addPrice 19 23` | The evaluator prints `42`. |
-| `build/langc build examples/entries.lang -o build/entries.wasm` | The compiler writes a Wasm module. |
-| `node test/run-wasm.mjs build/entries.wasm addPrice 19 23` | The Wasm export prints `42`. |
-| `make check` | The full kit gate exits with status 0. Run it before handoff. |
+| `build/langc check examples/checked.lang` | The checker prints `ok`. |
+| `build/langc eval examples/checked.lang priceOr 19 23 0` | The evaluator prints `42`. |
+| `build/langc build examples/checked.lang -o build/checked.wasm` | The compiler writes a Wasm module. |
+| `node test/run-wasm.mjs build/checked.wasm priceOr 19 23 0` | The Wasm export prints `42`. |
+| `build/langc check test/s2/refuse/carry.lang` | The compiler refuses the addition with `REFUSE_TRAP`. |
+| `make check` | The full gate exits with status 0. Run it before handoff. |
 
-Keep the trap cases in the comparison. Report any mismatch with the
-input, expected result and actual result. A matching overflow trap
-shows why the safety work is still needed. The examples under
-`examples/` belong to the kit. The [Rust fixture](test/fixtures/m1/README.md)
-uses the external proof driver. Freeze the claims and harness before
-search. Change only disposable copies of the planted input.
+Retain the kit overflow inputs as refusal tests. A trap or a mismatch
+with the independent calculation fails the gate. Report the input,
+expected result and actual result. The [Rust fixture](test/fixtures/m1/README.md)
+uses the external proof driver. Keep the claims and harness frozen.
+Change only disposable copies of the planted input.
 
 ## Rules for changes
 
@@ -39,7 +38,8 @@ search. Change only disposable copies of the planted input.
 ## Planned slices
 
 Follow the [S1 rulings](docs/PLAN.md#12-s1-rulings) and [contract](SPEC.md).
-M0 to M6 are the design milestones. S2 and later are planned work.
+M0 to M6 are the design milestones. S1 and S2 have
+[validation notes](docs/VALIDATION.md). S3 and later are planned work.
 
 | Slice | Planned work |
 |---|---|

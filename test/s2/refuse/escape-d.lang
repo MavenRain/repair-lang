@@ -1,0 +1,2 @@
+def bad : (o : (d : D) -> Unit) -> Prod ((j : D) -> Unit) Unit :=
+  fun o => pair (fun (d : D) => o d) (o d)

@@ -1,0 +1,3 @@
+def bad : (A B : Type 0) -> (e : Equiv A B) -> (i : I) -> (x : A) -> (y : B) ->
+  Glue B (is0 i) (fun (_ : I) => [ is0 i -> pack A e ]) :=
+  fun A B e i x y => glue (fun (_ : I) => [ is0 i -> x ]) y

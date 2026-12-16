@@ -1,0 +1,3 @@
+-- There is no primitive flip of the varying line.
+def swapEnds : (F : (i : I) -> Type 0) -> (x : F i0) -> (y : F i1) ->
+  (p : PathP (fun i => F i) x y) -> F i1 := fun F x y p => sym p @ i0

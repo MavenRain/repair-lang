@@ -1,0 +1,26 @@
+-- The inverse and composite come from different open squares.
+def filledInverse : (A : Type 0) -> (a b : A) -> Path A a b -> Path A b a :=
+  fun A a b p i =>
+    hcomp A (is0 i \/ is1 i) (fun (j : I) => [ is0 i -> p @ j, is1 i -> a ]) a
+
+def filledComposite : (A : Type 0) -> (a b c : A) -> Path A a b -> Path A b c -> Path A a c :=
+  fun A a b c p q i =>
+    hcomp A (is0 i \/ is1 i) (fun (j : I) => [ is0 i -> a, is1 i -> q @ j ]) (p @ i)
+
+def lawFill : (A : Type 0) -> (a b : A) -> (p : Path A a b) ->
+  Path (Prod (Prod A A) (Path A b a))
+    (pair (pair (filledInverse A a b p @ i0) (filledInverse A a b p @ i1)) (sym p))
+    (pair (pair b a) (filledInverse A a b p)) :=
+  fun A a b p => refl
+
+def lawComposition : (A : Type 0) -> (a b c : A) -> (p : Path A a b) -> (q : Path A b c) ->
+  Path (Prod (Prod A A) (Path A a c))
+    (pair (pair (filledComposite A a b c p q @ i0) (filledComposite A a b c p q @ i1)) (trans A a b c p q))
+    (pair (pair a c) (filledComposite A a b c p q)) :=
+  fun A a b c p q => refl
+
+def lawReturn : (A : Type 0) -> (a b : A) -> (p : Path A a b) ->
+  Path (Prod A A)
+    (pair (filledComposite A a b a p (filledInverse A a b p) @ i0)
+          (filledComposite A a b a p (filledInverse A a b p) @ i1))
+    (pair a a) := fun A a b p => refl

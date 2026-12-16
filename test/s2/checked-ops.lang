@@ -1,0 +1,23 @@
+-- Each dynamic operation is confined to the matching success arm.
+def addOr : Nat -> Nat -> Nat -> Nat := fun a b fallback =>
+  option fallback (fun (w : AddFits a b) => natAdd a b w) (addFits a b)
+def mulOr : Nat -> Nat -> Nat -> Nat := fun a b fallback =>
+  option fallback (fun (w : MulFits a b) => natMul a b w) (mulFits a b)
+def mixed : Nat -> Nat -> Nat := fun x y =>
+  option 42 (fun (n : NonZero Nat) =>
+    addOr (natDiv x n) (natMod x n) 7) (nonZero y)
+def chooseSafe : Flag -> Nat -> Nat -> Nat := fun f x y =>
+  flagIf f (addOr x y 0) (mulOr x y 1)
+def highBit : Nat := 9223372036854775808
+def last : Nat := 18446744073709551615
+law def edgeResults : Path (Prod (Prod Nat Nat) (Prod Nat Nat))
+  (pair (pair (chooseSafe flagYes last 1) (chooseSafe flagNo highBit 2))
+        (pair (mixed last 0) (mixed last last)))
+  (pair (pair 0 1) (pair 42 1)) := refl
+law def edgeProducts : Path (Prod (Prod Nat Nat) (Prod Nat Nat))
+  (pair (pair (addOr highBit 9223372036854775807 3) (mulOr 0 last 5))
+        (pair (mulOr 4294967295 4294967297 7) (mulOr last 1 7)))
+  (pair (pair last 0) (pair last last)) := refl
+
+def zeroBy : Nat -> Nat := fun x => mulOr 0 x 3
+law def zeroByTop : Path Nat (zeroBy last) 0 := refl

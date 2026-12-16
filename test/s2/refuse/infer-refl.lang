@@ -1,0 +1,2 @@
+law def hidden : Path (Fin 4) 3 3 :=
+  (fun (k : Fin 4) => refl) 4

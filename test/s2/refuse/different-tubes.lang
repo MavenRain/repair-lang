@@ -1,0 +1,4 @@
+def wrong : (A : Type 0) -> (x y : A) -> (p : Path A x y) -> (i : I) ->
+  Path A (hcomp A (is0 i) (fun j => [ is0 i -> p @ j ]) x)
+         (hcomp A (is0 i) (fun j => [ is0 i -> x ]) x) :=
+  fun A x y p i => refl

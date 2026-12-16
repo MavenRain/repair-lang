@@ -1,0 +1,5 @@
+def samePoint : (A : Type 0) -> (f : (i : I) -> A) -> (i j : I) ->
+  Path A (f (meet i j)) (f (meet j i)) := fun A f i j => refl
+def wrongEnd : (A : Type 0) -> (f : (i : I) -> A) -> (i : I) ->
+  Path ((j : I) -> A) (fun j => f i0) (fun j => f i0) :=
+  fun A f i => funExt (samePoint A f i)

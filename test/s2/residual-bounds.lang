@@ -1,0 +1,14 @@
+-- 127 operations above a parameter need 128 lowering frames.
+def lineLimit : Nat -> Nat := fun x => fold (fun (n : Nat) => natSub n 1) x 127
+
+-- Each residual subtraction has two copies of the previous expression.
+-- Including the argument, the complete binary tree uses 4096 locals.
+def treeLimit : Nat -> Nat := fun x => fold (fun (n : Nat) => natSub n n) x 12
+
+-- The condition stays open. The Wasm function has 64 nested ifs.
+def branchLimit : Flag -> Nat := fun f => fold (fun (n : Nat) => flagIf f 7 n) 3 64
+
+law def limits : Path (Prod (Prod Nat Nat) (Prod Nat Nat))
+  (pair (pair (lineLimit 129) (treeLimit 66))
+        (pair (branchLimit flagYes) (branchLimit flagNo)))
+  (pair (pair 2 0) (pair 7 3)) := refl

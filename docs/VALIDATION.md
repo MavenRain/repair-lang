@@ -1,5 +1,49 @@
 # Validation
 
+## S2 kernel and scalar target
+
+Run `make check` at the repository root. TinyCC builds the driver,
+the embedded [prelude](../domain/domain.lang) and the C tests. Clang
+checks the C sources with warnings as errors. `make check-sanitize`
+also runs the C checks with Clang's undefined behavior sanitizer.
+
+| Check | Coverage |
+|---|---|
+| [Guests](../test/s2/) and two examples | 34 accepted files |
+| [S2 refusals](../test/s2/refuse/expect.txt) | 112 expected diagnostics checked in both `check` and `build` |
+| Previous tests | 9 parser, 19 checker and 14 legacy refusals |
+| [Word arithmetic](../test/s2/word.lang) | 5,686 calls across 15 exports |
+| [Checked operations](../test/s2/checked-ops.lang) | 3,950 calls across 7 exports |
+| Wasm | Seven guest modules (eight images including `--runtime`) validated with `wasm-validate` and `wasm-objdump -x`, plus runner checks |
+| [Arena, lexer and fuel](../test/resourcetool.c) | Refusal below the working budget, stable cost at eight arena offsets, lexer bounds and DAG quote fuel cap |
+| [Dash gate](../test/dashtool.c) | Repository scan refusing U+2013 and U+2014 |
+
+The guest tests cover both dimension sorts, substitution in both
+orders, filling, dependent paths and transport, open Glue, a
+nontrivial loop in the universe, the fibers of univalence and local
+truncation. The [guide](KERNEL.md) explains the computations. The
+negative cases include escaped names, wrong sorts, a false equation,
+inconsistent walls and caps, a false equivalence and invalid uses of
+truncation. A rejection must give the expected diagnostic. The C
+driver tests check that rejected builds preserve an existing output.
+
+The [arithmetic oracle](../test/vectors.c) computes expected words
+independently. Both the evaluator and the generated Wasm must match
+those words. For example, subtraction of 2 from 1 gives 0. The
+overflow of the largest word plus 1 is a compile-time refusal.
+A checked addition can instead take an explicit fallback. Raw Wasm
+flags and maximum resource cases have separate expected outputs.
+
+[Scanner tests](../test/notraptool.c) exercise malformed encodings,
+truncated modules, type and index errors, stack and control limits,
+unreachable instructions in a branch and unsafe divisors. Writer
+tests reject unsupported statements and nonzero heap use. The
+scanner covers the closed scalar instruction set. It does not
+certify foreign imports or arbitrary Wasm. No search, repair replay
+or SQLite kernel ran as part of this gate.
+
+## S1 record
+
 S1 ran on 2026-12-15 on AArch64 Darwin with the [pinned kit tools](../PIN).
 All timings and memory figures are observations from this host.
 
@@ -19,9 +63,9 @@ regressions passed.
 | Evaluator versus Wasm | 813 cases, 0 mismatches |
 | Gate | 0 failures |
 
-Matching overflow traps count as agreement. The kit does not yet
-establish run-time safety. Its lexer refuses the Errand interval source
-at `@` (`LEX_CHAR`) before checking any cubical law.
+Matching overflow traps counted as agreement at S1. The kit lexer
+refused the Errand interval source at `@` (`LEX_CHAR`) before checking
+any cubical law. These observations describe the seed.
 The [host report](../probe/CAPABILITY.md) records the separate TinyCC
 build, 64-bit arithmetic, memory limits and Wasm measurements.
 
@@ -91,10 +135,9 @@ Vigil `2bf102b` checked the two sorts, a bundled lattice law, explicit
 inverse and composition squares, and directed reversal. Substitution
 under both orders of equality and directed binders passed. The negative
 controls caught a wrong dimension sort, a bad cap, an unbound dimension
-name and a false lattice equation. Repeat these reference checks in the
-repair-lang port, add real binder-escape controls (referencing a bound
-dimension after its scope closes) and test that the new checker refuses
-equality reversal.
+name and a false lattice equation. S2 checks the observations in
+repair-lang. The new controls also use bound dimensions after their
+scope closes and try to reverse an equality position.
 
 ## SQLite
 

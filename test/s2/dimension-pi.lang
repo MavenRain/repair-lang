@@ -1,0 +1,11 @@
+def turn : (A : Type 0) -> ((d : D) -> A) -> (d : D) -> A :=
+  fun A f d => f (reverse d)
+law def moveTurn : (A B : Type 0) -> (p : Path (Type 0) A B) -> (f : (d : D) -> A) ->
+  Path ((d : D) -> B)
+    (coe (fun i => (d : D) -> p @ i) i0 i1 (turn A f))
+    (fun d => transport A B p (f (reverse d))) := fun A B p f => refl
+law def fillTurn : (A : Type 0) -> (f : (d : D) -> A) -> (i : I) ->
+  Path ((d : D) -> A)
+    (hcomp ((d : D) -> A) (is1 i) (fun j => [ is1 i -> turn A f ]) (turn A f))
+    (fun d => hcomp A (is1 i) (fun j => [ is1 i -> f (reverse d) ]) (f (reverse d))) :=
+  fun A f i => refl

@@ -1,0 +1,2 @@
+def wrong : Glue Nat i1 (fun (_ : I) => [ i1 -> pack Nat (idEquiv Nat) ]) :=
+  glue (fun (_ : I) => [ i1 -> 7 ]) 9

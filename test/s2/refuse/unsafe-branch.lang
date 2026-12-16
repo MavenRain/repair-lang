@@ -1,0 +1,1 @@
+def bad : Nat := flagIf flagYes 1 (natMul 18446744073709551615 3 fits)

@@ -1,0 +1,33 @@
+-- The seed interface uses Nat for a host word. Require the exact fit.
+def maximum : Nat := 18446744073709551615
+def topSum : Nat := natAdd 18446744073709551614 1 fits
+def topProduct : Nat := natMul 4294967295 4294967297 fits
+def topQuotient : Nat := natDiv maximum 4294967297
+def topRemainder : Nat := natMod maximum 4294967297
+def lawBounds : Path (Prod (Prod Nat Nat) (Prod Nat Nat))
+  (pair (pair topSum topProduct) (pair topQuotient topRemainder))
+  (pair (pair maximum maximum) (pair 4294967295 0)) := refl
+
+def lawEvidence : Path (Prod (Option (AddFits maximum 1)) (Option (MulFits maximum 2)))
+  (pair (addFits maximum 1) (mulFits maximum 2)) (pair none none) := refl
+
+def safePlus : Nat -> Nat -> Option Nat :=
+  fun x y => option none (fun (ok : AddFits x y) => some (natAdd x y ok)) (addFits x y)
+def safeProduct : Nat -> Nat -> Option Nat :=
+  fun x y => option none (fun (ok : MulFits x y) => some (natMul x y ok)) (mulFits x y)
+def safeQuotient : Nat -> Nat -> Option Nat :=
+  fun x y => option none (fun (nz : NonZero Nat) => some (natDiv x nz)) (nonZero y)
+def lawChecked : Path (Prod (Prod (Option Nat) (Option Nat)) (Prod (Option Nat) (Option Nat)))
+  (pair (pair (safePlus maximum 1) (safeProduct maximum 1))
+        (pair (safeQuotient maximum 0) (safeQuotient maximum 1)))
+  (pair (pair none (some maximum)) (pair none (some maximum))) := refl
+
+def narrow : Fin 256 := 255
+def lookup : (Fin 256 -> Nat) -> Fin 256 -> Nat := fun f n => f n
+def lawIndex : Path (Prod Nat Nat)
+  (pair (lookup (fun k => finValue 256 k) narrow) (lookup (fun k => finValue 256 k) 0))
+  (pair 255 0) := refl
+
+def decrease : Nat -> Nat := fun n => natSub n 1
+def countdown : Nat -> Nat := fun n => fold decrease n 8
+def lawBudget : Path (Prod Nat Nat) (pair (countdown 7) (countdown 10)) (pair 0 2) := refl

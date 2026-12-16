@@ -1,0 +1,1 @@
+def bad : (A : Type 0) -> (o : (d : D) -> A) -> Path A (o d1) (o both) := fun A o => refl

@@ -1,0 +1,2 @@
+def bad : (A : Type 0) -> (observe : (i : I) -> A) -> (i j : I) ->
+  Path A (observe (meet i j)) (observe (join i j)) := fun A observe i j => refl

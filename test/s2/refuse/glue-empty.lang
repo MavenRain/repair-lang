@@ -1,0 +1,2 @@
+def wrong : Glue Nat i0 (fun (_ : I) => []) :=
+  glue (fun (_ : I) => []) flagNo

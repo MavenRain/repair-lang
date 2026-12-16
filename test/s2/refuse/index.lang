@@ -1,0 +1,1 @@
+def bad : (Fin 5 -> Nat) -> Nat := fun f => f 5

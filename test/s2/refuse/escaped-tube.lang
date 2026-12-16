@@ -1,0 +1,2 @@
+def bad : (A : Type 0) -> (a : A) -> A :=
+  fun A a => hcomp A (is0 i0) (fun (j : I) => [ is0 i0 -> a ]) ((fun (i : I) => a) j)

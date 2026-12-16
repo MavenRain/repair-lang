@@ -1,0 +1,2 @@
+def wrong : (d : D) -> Path (Type 0) Unit Nat :=
+  fun d i => hcomp (Type 0) (is0 d) (fun j => [ is0 d -> Unit ]) Nat

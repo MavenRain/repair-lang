@@ -1,9 +1,10 @@
 # repair-lang plan
 
-S1 sets the contract and records the decisions of 2026-12-15.
-The arithmetic kit runs. The [probes](VALIDATION.md) exercise the
-host, reference checkers, database and Rust fixture separately.
-The repair compiler and search remain future work.
+S1 set the contract and recorded the decisions of 2026-12-15.
+S2 checks the [kernel](KERNEL.md) and emits bounded scalar Wasm.
+The [validation notes](VALIDATION.md) separate these checks from
+the reference checkers, database probe and Rust fixture. The first
+repair domain and search remain due at M0 and M1.
 
 Words used here:
 
@@ -60,35 +61,32 @@ Reversal exchanges the two observations. A `Transformation P Q`
 describes a directed step. Swapping observations gives no proof that
 the edit can be undone. Mixed substitution must preserve both sorts.
 
-### 2.2 The kernel to reuse
+### 2.2 Kernel and target port
 
-Port the Errand kernel, checker and surface syntax from `4c93b48`. Its
-equality interval has De Morgan reversal (`~i`), and its evaluator uses
-internal `ival_neg` inside `transp` and `Glue`. Errand already defines
-`ua`, `isoToEquiv` and `Trunc1` (with kernel `fold`/`elim` on `Trunc1`
-and closed-value `uaBeta`), all relying on De Morgan `~i` faces. S2
-must audit and replace internal `ival_neg` uses, rewrite De Morgan `~i`
-faces across `hcomp`, `Glue`, `ua`, `Trunc1` and HITs to Dedekind
-endpoint faces, verify full univalence and a computing local truncation
-eliminator under the Dedekind interval, test filled inverses, reject
-equality reversal with a negative test, and add the directed dimension
-sort for twisted steps. Vigil provides a reference for checking both
-dimension sorts.
+S2 ports the pure kernel, checker and syntax from Errand `4c93b48`.
+Vigil `2bf102b` supplied reference examples for the two sorts.
+In Errand, `ival_neg` reversed equality positions in transport,
+Glue and derived paths. In this port, endpoint tests build faces.
+Fillers and transport take explicit start and end positions.
+The checker verifies coverage, overlaps, caps and both ends of a
+path. Reversal is available only on directed observations.
 
-Errand `4c93b48` removed its Wasm writer (`src/wasm.c`) and
-`test/notraptool.c` in favor of C99 (`src/c99.c`, `src/native.c`) and
-changed `src/ir.h` and `src/target.h` (`target_write` dropped
-`TargetPart`; `IR_OP_MUL_CARRY`, `IR_OP_OR` and `IR_STMT_TRAP` were
-removed; `IR_OP_DIV`, `IR_OP_MOD` and `heap_words` were added). S2 must
-therefore adapt or rewrite `src/wasm.c` and add a Wasm no-trap scanner
-for the ported IR and target interface so `make check` stays green. The
-[S1 probes](VALIDATION.md) distinguish the reference checks from the
-repair-lang checker.
+The prelude builds `ua`, its computation rule, both inverse laws and
+a contraction of every fiber of `pathToEquiv`. The eliminator for
+`Trunc1` computes at points and over the squash path in its exact
+family. These claims have [local tests](VALIDATION.md).
+
+The pinned Errand version had removed the Wasm writer and its
+scanner test. S2 adapts the total IR and target interface, specializes
+closed computations and emits only bounded scalar entries. The new
+byte scanner rejects anything outside that profile, including calls,
+loops, memory operations, imports and unguarded division.
 
 ### 2.3 Type formers and indexed types
 
-The kernel supplies a closed set of indexed repair types. A program
-cannot add an inductive family. Every data type must use a first-class
+The contract requires a closed set of indexed repair types. S2
+already refuses guest inductive and coinductive families. Every
+data type must use a first-class
 finite observational quotient of a cell monad or its dual. This
 includes naturals, lists, byte strings and syntax trees, even when an
 adapter supplies them. An eliminator must respect agreement under all
@@ -103,10 +101,11 @@ focuses a program at a site in its scope.
 
 ### 2.4 Safety and outside tools
 
-Every repair-lang program must be total. The checker bounds search
-by checked budget values. Errand owns effects. Treat failed extraction,
+Every repair-lang program must be total. S2 admits structural folds
+and closed iteration budgets. Search must carry its own checked
+budget. Errand owns effects. The prelude separates failed extraction,
 unsupported semantics, exhausted budgets, stale revisions and tool
-refusals as distinct typed outcomes. Preserve open obligations.
+refusals as typed outcomes. Preserve open obligations.
 
 ### 2.5 Execution and privacy
 
@@ -124,14 +123,12 @@ functions for commitments and proofs.
 
 ### 2.6 The two compilation targets
 
-Wasm has a separate module for each of search, apply-and-check, and
-replay. Each module declares its host imports and must have no
-reachable trap. The seed `src/wasm.c` lacks `SECTION_IMPORT` (required
-for S7 host imports) and emits `OP_UNREACHABLE` traps not only for
-`IR_STMT_TRAP` (lazy Nat overflow) but also on `memory.grow` failure,
-`Flag` arguments larger than 1 (asserted as `trap` by `test/gate.sh`),
-switch defaults and trailing entry exit. S2 and S7 must remove or
-statically preclude every such trap under R1.
+S7 requires separate Wasm modules for search, apply-and-check and
+replay. Each must declare its host imports and exclude reachable traps.
+S2 supports one standalone module. The writer has no trap instruction,
+allocator, switch default or trailing exit trap. Scalar flags have
+a total decoding on arbitrary host words. S7 must also check the
+new imports, representations, resources and external outcomes.
 
 The generated Errand verification program must pass the Errand
 checker and replay the entire search, including all candidates, the
@@ -223,6 +220,8 @@ Kernel primitives kept outside user data formation:
   dependent function and universe formers, and the closed
   kernel-defined repair types from section 2.3.
 
+The present kernel carriers, including `Nat`, `Fin`, `List`, `Option`,
+`Prod`, sums and `Outcome`, are provisional. They confer no exception.
 S3 must exhibit finite observational quotient presentations, observer
 sets and computing eliminators for every admitted data type including
 base data, show positive and negative examples for each admitted data
@@ -243,7 +242,11 @@ The compiler must refuse a program when it cannot show all of these:
 - Every failure of an outside tool is a value (section 2.4).
 - The emitted Wasm has no reachable trap.
 
-The kit sample traps on overflow. S1 still does not meet R1; S2 enforces it.
+The seed could trap on the maximum word plus one. S2 keeps that
+input and rejects it before emitting code. The [bounded profile](KERNEL.md#the-wasm-boundary)
+checks arithmetic evidence, control flow, resource limits and the
+actual module bytes. Maintain these checks for every new former,
+entry representation and import.
 
 ## 6. Database and transactions (R7, R8)
 
@@ -270,8 +273,9 @@ The kit sample traps on overflow. S1 still does not meet R1; S2 enforces it.
 
 ## 7. Targets (R2, R5)
 
-TinyCC builds the compiler. The compiler emits three Wasm modules and
-an Errand verification program for the whole search (section 2.6).
+TinyCC builds the compiler. Following the scalar target in S2, S7
+must emit three Wasm modules and an Errand verification program for
+the whole search (section 2.6).
 The design lists a
 machine-readable plan, a source diff and an evidence trace as the
 first outputs of a run. They are data that a program returns. They
@@ -301,7 +305,7 @@ to 0.20 per use is provisional. Measure use before larger work.
 | Slice | Work | Covers |
 |---|---|---|
 | S1 | Rulings, specification, host probe, store probe, interval probe, planted M1 Rust fixture copy with provenance and manual six-candidate check | all |
-| S2 | Kernel with the ruled interval; rewrite Errand `ival_neg` and De Morgan faces; adapt `src/wasm.c` and add a Wasm no-trap scanner for Errand's R1 IR/target interface; refuse unsafe programs | R1, R2, R3 |
+| S2 | Dedekind kernel, directed steps, checked safety bounds, scalar Wasm writer and independent no-trap scanner | R1, R2, kernel part of R3 |
 | S3 | Cell monads, duals, finite observational quotients (including base data), twisted finite monoids | R3 |
 | S4 | SQLite store with versioned content hash, checked transactions, single-file snapshots and queries | R2, R7, R8 |
 | S5 | M0. Minimal repair domain, six operators, laws, three negative fixtures and Rust adapter boundary | R4 |
@@ -336,7 +340,8 @@ Risks:
 - The supplied-site probe leaves automatic location, diff generation
   and replay to M1 (section 2.7).
 - The planted M1 case is not a benchmark result.
-- The kit test scripts use ripgrep and awk.
+- The original kit scripts refer to the seed interface. Use `make check`
+  for the active tests.
 
 Release checks for every slice:
 

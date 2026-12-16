@@ -1,0 +1,1 @@
+def over : Flag -> Nat := fun f => fold (fun (n : Nat) => flagIf f 7 n) 3 65

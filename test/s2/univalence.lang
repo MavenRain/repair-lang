@@ -1,0 +1,13 @@
+-- Both inverse laws for the map from type paths to equivalences.
+def lawSection : (A B : Type 0) -> (e : Equiv A B) ->
+  Path (Equiv A B) (pathToEquiv A B (ua A B e)) e :=
+  fun A B e => uaSection A B e
+
+def lawRetraction : (A B : Type 0) -> (p : Path (Type 0) A B) ->
+  Path (Path (Type 0) A B) (ua A B (pathToEquiv A B p)) p :=
+  fun A B p => uaRetraction A B p
+
+def lawUnivalence : (A B : Type 0) ->
+  Path (Path (Type 0) A B -> Equiv A B)
+    (witness (univalence A B)) (pathToEquiv A B) :=
+  fun A B => refl

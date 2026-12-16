@@ -1,0 +1,2 @@
+def bad : (A : Type 0) -> Trunc1 A -> A := fun A t =>
+  fold (fun (x : A) => x) (fun (x y : A) => refl) t

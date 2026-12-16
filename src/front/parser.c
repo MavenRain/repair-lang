@@ -9,11 +9,12 @@
               | app ('->' term)?
      app     := atom atom*
      atom    := NAME | NAT | 'Type' NAT | 'Sigma' group atom | '(' term ')' */
+#include <stdint.h>
 #include <string.h>
 
 #include "front/parser.h"
 
-#define PARSE_MAX_DEPTH 1000
+#define PARSE_MAX_DEPTH 192
 
 typedef struct {
   const Token *toks;
@@ -112,7 +113,15 @@ static Term *make_term(Parser *p, TermKind kind, int line, int col) {
 /* Grows an arena array by doubling. The old block stays in the arena. */
 static void *grow(Parser *p, void *items, size_t count, size_t *cap, size_t size) {
   if (count < *cap) return items;
+  if (*cap > SIZE_MAX / 2u) {
+    oom(p);
+    return NULL;
+  }
   size_t next = *cap == 0 ? 4 : *cap * 2;
+  if (size != 0 && next > SIZE_MAX / size) {
+    oom(p);
+    return NULL;
+  }
   void *fresh = arena_alloc(p->arena, next * size);
   if (fresh == NULL) {
     oom(p);
@@ -139,6 +148,14 @@ static int starts_atom(TokKind kind) {
     case TOK_FATARROW:
     case TOK_STAR:
     case TOK_BAR:
+    case TOK_AT:
+    case TOK_MEET:
+    case TOK_JOIN:
+    case TOK_COMMA:
+    case TOK_LBRACKET:
+    case TOK_RBRACKET:
+    case TOK_KW_COFAMILY:
+    case TOK_KW_LAW:
     case TOK_KW_DEF:
     case TOK_KW_REC:
     case TOK_KW_FUN:
@@ -186,22 +203,84 @@ static int parse_bare(Parser *p, Binders *out) {
   return out->names[0] != NULL;
 }
 
-/* Builds the nested binders of B around BODY, the last name innermost. */
+/* Keep a multi-name binder group `(x y : A)` as a single AST node so the
+   shared type is elaborated once in the outer scope without pointer-sharing
+   blowup or self-capture. */
 static const Term *wrap(Parser *p, TermKind kind, const Binders *b, const Term *body) {
-  const Term *acc = body;
-  for (size_t i = b->count; i > 0 && acc != NULL; i--) {
-    Term *node = make_term(p, kind, b->tok->line, b->tok->col);
-    if (node == NULL) return NULL;
-    node->name = b->names[i - 1];
-    node->left = b->type;
-    node->right = acc;
-    acc = node;
+  Term *node;
+  if (body == NULL || b->count == 0) return NULL;
+  node = make_term(p, kind, b->tok->line, b->tok->col);
+  if (node == NULL) return NULL;
+  node->name = b->names[0];
+  node->names = b->names;
+  node->name_count = b->count;
+  node->left = b->type;
+  node->right = body;
+  return node;
+}
+
+static const Term *parse_join(Parser *p);
+
+/* One branch `k -> t` of a system. The key is at the join level, so `->`
+   ends it. */
+static const Term *parse_branch(Parser *p) {
+  const Token *tok = cur(p);
+  const Term *key = parse_join(p);
+  const Term *body = key != NULL && expect(p, TOK_ARROW, "'->' after a key") ? parse_term(p) : NULL;
+  Term *branch = body == NULL ? NULL : make_term(p, TERM_BRANCH, tok->line, tok->col);
+  if (branch == NULL) return NULL;
+  branch->left = key;
+  branch->right = body;
+  return branch;
+}
+
+/* The cells of a system after `[`: `k1 -> t1, ... ]`. Parsed iteratively
+   so flat systems up to FACE_LIMIT do not consume parser nesting depth. */
+static const Term *parse_cells(Parser *p, const Token *tok) {
+  Term *head = NULL;
+  Term *tail = NULL;
+  if (at(p, TOK_RBRACKET)) {
+    bump(p);
+    head = make_term(p, TERM_SYSTEM, tok->line, tok->col);
+    if (head == NULL) return NULL;
+    head->left = NULL;
+    head->right = NULL;
+    return head;
   }
-  return acc;
+  for (;;) {
+    const Token *cell_tok = head == NULL ? tok : cur(p);
+    const Term *branch = parse_branch(p);
+    Term *cell;
+    if (branch == NULL) return NULL;
+    cell = make_term(p, TERM_SYSTEM, cell_tok->line, cell_tok->col);
+    if (cell == NULL) return NULL;
+    cell->left = branch;
+    cell->right = NULL;
+    if (head == NULL) head = cell;
+    else tail->right = cell;
+    tail = cell;
+    if (eat(p, TOK_COMMA)) {
+      if (at(p, TOK_RBRACKET)) {
+        fail_at(p, cur(p), "a branch after ','");
+        return NULL;
+      }
+      continue;
+    }
+    if (!expect(p, TOK_RBRACKET, "',' or ']'")) return NULL;
+    return head;
+  }
+}
+
+/* `[ k1 -> t1, ... ]`, as the body of a `fun` or as the boundary of a
+   constructor. */
+static const Term *parse_system(Parser *p) {
+  const Token *tok = cur(p);
+  bump(p);
+  return parse_cells(p, tok);
 }
 
 static const Term *parse_lambda_tail(Parser *p) {
-  if (eat(p, TOK_FATARROW)) return parse_term(p);
+  if (eat(p, TOK_FATARROW)) return at(p, TOK_LBRACKET) ? parse_system(p) : parse_term(p);
   Binders b;
   int ok = at(p, TOK_IDENT) ? parse_bare(p, &b) : parse_group(p, &b);
   if (!ok || !enter(p)) return NULL;
@@ -298,6 +377,14 @@ static const Term *parse_atom(Parser *p) {
     case TOK_FATARROW:
     case TOK_STAR:
     case TOK_BAR:
+    case TOK_AT:
+    case TOK_MEET:
+    case TOK_JOIN:
+    case TOK_COMMA:
+    case TOK_LBRACKET:
+    case TOK_RBRACKET:
+    case TOK_KW_COFAMILY:
+    case TOK_KW_LAW:
     case TOK_KW_DEF:
     case TOK_KW_REC:
     case TOK_KW_FUN:
@@ -322,10 +409,40 @@ static const Term *parse_app(Parser *p) {
   return head;
 }
 
+/* A left-associative chain `x OP y OP z` of the operands that SUB parses. */
+static const Term *parse_chain(Parser *p, TokKind op, TermKind kind, const Term *(*sub)(Parser *)) {
+  const Term *head = sub(p);
+  while (head != NULL && at(p, op)) {
+    const Token *tok = cur(p);
+    bump(p);
+    const Term *rhs = sub(p);
+    Term *node = rhs == NULL ? NULL : make_term(p, kind, tok->line, tok->col);
+    if (node == NULL) return NULL;
+    node->left = head;
+    node->right = rhs;
+    head = node;
+  }
+  return head;
+}
+
+/* `p @ r` is looser than application: `f x @ i` is `(f x) @ i`. */
+static const Term *parse_papp(Parser *p) {
+  return parse_chain(p, TOK_AT, TERM_PAPP, parse_app);
+}
+
+static const Term *parse_meet(Parser *p) {
+  return parse_chain(p, TOK_MEET, TERM_IMEET, parse_papp);
+}
+
+/* `/\` binds tighter than `\/`. */
+static const Term *parse_join(Parser *p) {
+  return parse_chain(p, TOK_JOIN, TERM_IJOIN, parse_meet);
+}
+
 static const Term *parse_term_body(Parser *p) {
   if (at(p, TOK_KW_FUN)) return parse_fun(p);
   if (at_binder_group(p)) return parse_binder_type(p);
-  const Term *head = parse_app(p);
+  const Term *head = parse_join(p);
   if (head == NULL || !at(p, TOK_ARROW)) return head;
   const Token *arrow = cur(p);
   bump(p);
@@ -356,6 +473,7 @@ static int parse_fields(Parser *p, const Field **out, size_t *out_count) {
       if (items == NULL) return 0;
       items[count].name = b.names[i];
       items[count].type = b.type;
+      items[count].group_count = i == 0 ? b.count : 0;
       items[count].line = b.tok->line;
       items[count].col = b.tok->col;
       count++;
@@ -410,6 +528,10 @@ static int parse_family(Parser *p, Decl *d) {
     ctor->col = cur(p)->col;
     ctor->name = take_name(p, "a constructor name");
     if (ctor->name == NULL || !parse_fields(p, &ctor->fields, &ctor->field_count)) return 0;
+    if (at(p, TOK_LBRACKET)) {
+      ctor->boundary = parse_system(p);
+      if (ctor->boundary == NULL) return 0;
+    }
   } while (eat(p, TOK_BAR));
   d->ctors = ctors;
   d->ctor_count = count;
@@ -423,6 +545,20 @@ static int parse_decl(Parser *p, Decl *d) {
   d->line = tok->line;
   d->col = tok->col;
   switch (tok->kind) {
+    case TOK_KW_LAW:
+      bump(p);
+      d->is_law = 1;
+      if (!at(p, TOK_KW_DEF)) return fail_at(p, cur(p), "'def' after 'law'");
+      return parse_def(p, d);
+    case TOK_KW_COFAMILY:
+      return diag_fail(p->diag, "REFUSE_DATA", NULL, "the repair domain is closed");
+    case TOK_AT:
+    case TOK_MEET:
+    case TOK_JOIN:
+    case TOK_COMMA:
+    case TOK_LBRACKET:
+    case TOK_RBRACKET:
+      return fail_at(p, cur(p), "a declaration");
     case TOK_KW_DEF: return parse_def(p, d);
     case TOK_KW_AXIOM: return parse_axiom(p, d);
     case TOK_KW_FAMILY: return parse_family(p, d);
