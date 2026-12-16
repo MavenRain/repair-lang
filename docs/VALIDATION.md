@@ -1,6 +1,6 @@
 # Validation
 
-## S2 kernel and scalar target
+## S2 kernel and S3 data formers
 
 Run `make check` at the repository root. TinyCC builds the driver,
 the embedded [prelude](../domain/domain.lang) and the C tests. Clang
@@ -9,13 +9,15 @@ also runs the C checks with Clang's undefined behavior sanitizer.
 
 | Check | Coverage |
 |---|---|
-| [Guests](../test/s2/) and two examples | 34 accepted files |
+| [S2 guests](../test/s2/), [S3 guests](../test/s3/) and two examples | 34 existing and 14 new accepted files |
 | [S2 refusals](../test/s2/refuse/expect.txt) | 112 expected diagnostics checked in both `check` and `build` |
+| [S3 refusals](../test/s3/refuse/expect.txt) | 69 expected diagnostics checked in both `check` and `build` |
 | Previous tests | 9 parser, 19 checker and 14 legacy refusals |
 | [Word arithmetic](../test/s2/word.lang) | 5,686 calls across 15 exports |
 | [Checked operations](../test/s2/checked-ops.lang) | 3,950 calls across 7 exports |
-| Wasm | Seven guest modules (eight images including `--runtime`) validated with `wasm-validate` and `wasm-objdump -x`, plus runner checks |
-| [Arena, lexer and fuel](../test/resourcetool.c) | Refusal below the working budget, stable cost at eight arena offsets, lexer bounds and DAG quote fuel cap |
+| [Cell computations](../test/s3/scalar.lang) | 1,625 calls across 4 exports |
+| Wasm | Eight guest modules (nine images including `--runtime`) validated with `wasm-validate` and `wasm-objdump -x`, plus runner checks |
+| [Arena, lexer and fuel](../test/resourcetool.c) | Refusal below the working budget, stable cost at eight arena offsets, lexer bounds, DAG quote and `sym` fuel caps and `finAll` specialization cost |
 | [Dash gate](../test/dashtool.c) | Repository scan refusing U+2013 and U+2014 |
 
 The guest tests cover both dimension sorts, substitution in both
@@ -27,12 +29,42 @@ inconsistent walls and caps, a false equivalence and invalid uses of
 truncation. A rejection must give the expected diagnostic. The C
 driver tests check that rejected builds preserve an existing output.
 
+### S3 observations
+
+The original seven positive files failed on missing names in the
+entry checker. One negative file could bind the name `Quot`. The
+same positive files now pass and the name is protected. The
+[data guide](FORMERS.md) links the examples to the observer sets
+and eliminators. The checks include open variables, both duals,
+two distinct marks with one reading, disagreement at one field,
+two twisted finite monoids and dependent transport of an edit.
+A mark observer, missing witness, false twist, unchecked step and
+reuse across revisions, scopes, types or specifications all fail.
+
+The [C tests](../test/fronttool.c) check 14 data types and 17 points
+through elaboration, evaluation, quotation and conversion. Direct
+tests reject raw operations, bad arities, malformed or neutral-bound
+indices, invalid marks, impossible arithmetic evidence, mismatched
+family parameters or result indices, and `Trunc1` `hcomp` realizations,
+and check face restriction of face-valued system environments. The
+arena sweep includes quotient elimination at a neutral list and
+transport of an indexed context. Non-dependent `map` inference over
+`GlueBranchBox` (and nested face-restricted `Glue` types) passes in
+[realize tests](../test/s3/realize-context.lang).
+
+### Scalar target
+
 The [arithmetic oracle](../test/vectors.c) computes expected words
 independently. Both the evaluator and the generated Wasm must match
 those words. For example, subtraction of 2 from 1 gives 0. The
 overflow of the largest word plus 1 is a compile-time refusal.
 A checked addition can instead take an explicit fallback. Raw Wasm
 flags and maximum resource cases have separate expected outputs.
+The three comparison grids cover 11,261 calls. In the S3 grid, both
+marks preserve all 28 words. Every ordered pair exercises checked
+addition and division, including the fallback cases. A tree fold
+reads a byte from the left leaf. The four exports occupy 195 bytes
+with at most 7 locals, 5 operands, 1 control and 29 instructions.
 
 [Scanner tests](../test/notraptool.c) exercise malformed encodings,
 truncated modules, type and index errors, stack and control limits,

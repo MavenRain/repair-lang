@@ -1,7 +1,8 @@
 # repair-lang specification
 
 S1 fixed the contract on 2026-12-15. S2 implements the kernel and
-a bounded execution profile. The [validation record](docs/VALIDATION.md)
+a bounded execution profile. S3 checks the [data formers](docs/FORMERS.md).
+The [validation record](docs/VALIDATION.md)
 separates checks in this checkout from the S1 reference probes.
 
 ## 1. Purpose and authority
@@ -46,7 +47,7 @@ lossy conversions, out-of-range access and every reachable Wasm trap.
 If the checker cannot establish a bound or discharge a safety
 condition, it must refuse compilation.
 
-In S2, `Nat` is an unsigned 64-bit word. A closed `fits` proof checks
+The `Nat` presentation uses unsigned 64-bit labels. A closed `fits` proof checks
 the actual operands. A dynamic addition or product needs a witness
 from its matching `addFits` or `mulFits` test. Division and remainder
 need a `NonZero Nat`. Subtraction stops at zero. A finite index is
@@ -81,8 +82,22 @@ A computing eliminator must respect this relation. Keep the indices
 and witnesses needed to distinguish revisions, scopes, types and
 evidence. A quotient cannot make an invalid edit valid. Products and
 dependent sums below denote precise observations subject to the same
-formation rules. S3 must check positive and negative examples for
-each former and rule out other formation routes.
+formation rules. The [S3 tests](test/s3/) check computation and
+refusals for each former. The guest can define functions, aliases
+and laws using these types. It cannot add a new family.
+
+`Cell A` is the free monad on one unary mark of order two.
+`CoCell A` is its right adjoint with the dual laws. In `Quot A` the
+observer reads the full value of type `A`. Agreement is a path of
+readings. `descend` checks that a function respects agreement at all
+representatives. A product reading checks several observations at once.
+The dual focus carries a site with its program, scope and type.
+
+For base data, each operation exposes its label and all its fields
+at their checked types. Only marks disappear. A recursive field
+already holds a class. `realize T` consumes a marked representative of
+the known presentation `T`. An unknown data signature, a missing field
+or a change of index cannot pass this rule.
 
 S2 implements the Dedekind kernel. The [prelude](domain/domain.lang)
 constructs `ua` with Glue and proves univalence by contracting every
@@ -128,9 +143,11 @@ and checks constancy on its specified face. Equality of endpoint
 types alone cannot erase transport around a loop.
 
 The [kit matrix](formers/tcc-wasm.md) describes the historical seed.
-The [current profile](docs/KERNEL.md) checks a closed prelude and
-provides provisional carriers. S3 still owes the data presentations
-in this section, including every base type.
+The [current profile](docs/KERNEL.md) checks a closed prelude.
+The [presentation table](docs/FORMERS.md#the-data-presentations)
+includes every built-in data carrier and the closed family signatures.
+Core functions, universes, paths, Glue and local truncation retain
+their kernel rules.
 
 ## 4. Structures and typed grammar data
 
@@ -155,15 +172,18 @@ its budget.
 
 ## 5. Core types
 
-These are contract signatures. S2 fixes the kernel syntax and its
-two universe levels. The repair-specific forms and their levels
-remain open under O4. Fix a target language `L`. The
-design writes `T` for a target type. Write `Ty L` for the domain of that
-index. The first table lists the eight base contract types from the
-[language contract][contract]. The second table names derived and
-supporting domain types required by the design and S1 rulings; they add
-no independent formation rules. The kernel supplies a closed set of
-repair types.
+These are contract signatures. The [prelude](domain/domain.lang)
+supplies the eight base forms plus the supporting types `Ty`, `Revision`
+and `Outcome A`. The guest writes the language and program indices
+explicitly. `Transformation` has type `Type 1` at fixed indices. The
+other seven base forms have type `Type 0`. The second table also shows
+future budget, obligation, run-outcome and grammar types. Fix a target
+language `L`. The design writes `T` for a target type. Write `Ty L` for
+the domain of that index. The first table lists the eight base contract
+types from the [language contract][contract]. The second table names
+derived and supporting domain types required by the design and S1
+rulings; they add no independent formation rules. The kernel supplies a
+closed set of repair types.
 
 ### Base contract types
 
@@ -178,6 +198,21 @@ repair types.
 | `Specification L` | Frozen observations, quantifiers and allowed assumptions. | [Contract][contract], [Laws][laws] |
 | `Satisfies Q S` | Evidence from the appropriate checker that the actual `Q` meets `S` in the stated scope. | [Contract][contract], [Laws][laws] |
 
+`Step L P Q` retains the proposed `Edit L P` and the receipt for the
+checked transition to `Q`. Its constructor and those for `Location`,
+`Expression` and `Satisfies` are private. The guest may quantify over
+such inputs and use their observations. Issuing them from an
+adapter and checking the connection to source remain future work.
+
+Each transformation exposes one action on arbitrary indexed
+interpretations (`Action L F`) of checked steps. Identity and
+composition compute on that action. The [history example](test/s3/history.lang)
+recovers the entire sequence, preserving the edit and evidence at each
+edge. Relative to a stated observation `(F, act)`, `Reversible` requires
+a reverse transformation and both composite equations on `F`, and
+`Independent` requires a path between the two sides of the square on
+`F`, without erasing the step history of `Transformation`.
+
 ### Supporting domain types
 
 | Type | Meaning | Design |
@@ -186,7 +221,7 @@ repair types.
 | `Revision L` | Exact source revision linked to `Program L` via `revision : Program L -> Revision L` and pinned in adapter bindings. | [Contract][contract], [Source binding][bounds] |
 | `Budget` | Checked budget value bounding search and recursion for totality (ruling 5). | [Architecture][arch], [Search][bounds] |
 | `Obligation L S` | A pre-synthesis or open claim under specification `S` in language `L`, carrying its source, observations, assumptions, quantifiers and checking method without fixing a destination `Q`. Candidate-bound discharge is recorded separately against `Q`. | [M0][m0], [M4][m4] |
-| `Outcome P S` | A run result with typed failures, candidate evidence and any remaining open `Obligation L S` items. | [Architecture][arch], [Laws][laws] |
+| `RunOutcome L P S` | Future indexed run result composing with prelude `Outcome A` to carry typed failures, candidate evidence and any remaining open `Obligation L S` items. | [Architecture][arch], [Laws][laws] |
 | `Grammar L`, `Rule L` | Typed generative rules with the guards and provenance in section 4. | [Contract][contract], [M3][m3] |
 
 The [full synthesis goal][contract] for `P` and `S` is
@@ -205,7 +240,10 @@ vacuous claims and mismatched artifacts.
 ## 6. Core operations, laws and adapter boundary
 
 The [language contract][contract] gives three core operations. The
-checker infers any omitted indices and checks that they agree.
+table reproduces those abstract contract signatures; in the
+[prelude](domain/domain.lang), guests supply all indices explicitly
+(`identity l p`, `compose l p q r f g` and `replace l p g t loc expr`),
+and the checker verifies that those indices agree.
 
 | Operation | Contract signature | Design reference |
 |---|---|---|
@@ -436,17 +474,16 @@ the S1 questions. The remaining choices have explicit checks.
   Errand's internal `ival_neg` with endpoint faces and positional
   transport. The Wasm writer and byte scanner enforce section 2
   for the bounded profile. Every later extension must preserve it.
-- O2. S3 must exhibit observer sets and computing eliminators for
-  every admitted data type, including base data, and check positive and
-  negative examples for each admitted former and for twisted finite
-  monoids.
+- O2. The [S3 data rules](docs/FORMERS.md) give the observers,
+  eliminators and evidence for the admitted formers and twisted finite
+  monoids. Future data must pass the same checks.
 - O3. S4 must fix and version the store content hash independently of
   S8 and S9 proof hash benchmarks, and validate complete snapshots and
   atomic updates of checked definitions, including rejection when an
   obligation fails.
-- O4. The kernel uses `Type 0` and `Type 1`. Fix the additional
-  repair-domain forms and their levels with checked examples. Fix
-  the target encodings by comparing outputs on shared fixtures.
+- O4. Section 5 fixes the levels for the current repair types.
+  Check future domain signatures and their levels with examples.
+  Compare target encodings on shared fixtures.
 - O5. Measure proving and verification costs before choosing hash
   functions for commitments and proofs. The proposed USD 0.01 to 0.20
   price range stays provisional until S16 decides prices and endpoints.

@@ -1,0 +1,1 @@
+def bad : Nat -> Nat := fun n => fold (fun x => x) 0 (realize Nat (pair 0 n))

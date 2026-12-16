@@ -31,6 +31,180 @@ family Trunc1 (A : Type 0) := trunc1 (truncOf : A)
 family Outcome (A : Type 0) := succeeded (successValue : A)
   | staleRevision | toolRefusal | extractionFailed | unsupportedSemantics | budgetExhausted
 
+-- A free generator and one unary operation with mark (mark x) = x.
+-- The two reduced words are the empty word and one mark.
+def Cell : Type 0 -> Type 0 := fun A => Prod (Fin 2) A
+
+def cellReturn : (A : Type 0) -> A -> Cell A := fun A x => pair 0 x
+
+def mark : (A : Type 0) -> Cell A -> Cell A :=
+  fun A x => pair (finAdd 2 1 (first x)) (second x)
+
+def cellMap : (A B : Type 0) -> (A -> B) -> Cell A -> Cell B :=
+  fun A B f x => pair (first x) (f (second x))
+
+def cellBind : (A B : Type 0) -> Cell A -> (A -> Cell B) -> Cell B :=
+  fun A B x f => pair (finAdd 2 (first x) (first (f (second x)))) (second (f (second x)))
+
+law def cancelMark : (x : Fin 2) -> Path (Fin 2) (finAdd 2 1 (finAdd 2 1 x)) x :=
+  fun x => refl
+
+law def markUnits : (x : Fin 2) -> Path (Prod (Fin 2) (Fin 2))
+  (pair (finAdd 2 0 x) (finAdd 2 x 0)) (pair x x) := fun x => refl
+
+law def markAssoc : (x y z : Fin 2) ->
+  Path (Fin 2) (finAdd 2 (finAdd 2 x y) z) (finAdd 2 x (finAdd 2 y z)) :=
+  fun x y z => refl
+
+-- The dual carries a position along with the selected value.
+def counit : (K A : Type 0) -> Prod K A -> A := fun K A z => second z
+
+def refocus : (K A : Type 0) -> Prod K A -> Prod K (Prod K A) :=
+  fun K A z => pair (first z) z
+
+def focusMap : (K A B : Type 0) -> (A -> B) -> Prod K A -> Prod K B :=
+  fun K A B f z => pair (first z) (f (second z))
+
+def extract : (A : Type 0) -> Cell A -> A := fun A => counit (Fin 2) A
+def duplicate : (A : Type 0) -> Cell A -> Cell (Cell A) := fun A => refocus (Fin 2) A
+
+-- The right adjoint reads at either word. Its comultiplication
+-- composes positions by the same table used in cellBind.
+def CoCell : Type 0 -> Type 0 := fun A => Fin 2 -> A
+
+def curryCell : (A B : Type 0) -> (Cell A -> B) -> A -> CoCell B :=
+  fun A B f x k => f (pair k x)
+
+def uncurryCell : (A B : Type 0) -> (A -> CoCell B) -> Cell A -> B :=
+  fun A B g w => g (second w) (first w)
+
+def coExtract : (A : Type 0) -> CoCell A -> A := fun A w => w 0
+
+def coMap : (A B : Type 0) -> (A -> B) -> CoCell A -> CoCell B :=
+  fun A B f w k => f (w k)
+
+def coDuplicate : (A : Type 0) -> CoCell A -> CoCell (CoCell A) :=
+  fun A w x y => w (finAdd 2 x y)
+
+-- The image stores the sole typed observation. No mark is stored.
+family Quot (A : Type 0) := observedClass (reading : A)
+
+def classOf : (A : Type 0) -> Cell A -> Quot A := fun A x => observedClass A (extract A x)
+
+def Agree : (A : Type 0) -> Cell A -> Cell A -> Type 0 :=
+  fun A x y => Path A (extract A x) (extract A y)
+
+def Respects : (A B : Type 0) -> (Cell A -> B) -> Type 0 :=
+  fun A B f => (x y : Cell A) -> Agree A x y -> Path B (f x) (f y)
+
+-- Choose the empty word. The witness relates this answer to every representative.
+def descend : (A B : Type 0) -> (f : Cell A -> B) -> Respects A B f -> Quot A -> B :=
+  fun A B f r v => f (cellReturn A (reading v))
+
+-- A finite table is usable as a twisted monoid only with all three proofs.
+def Twisted : Nat -> Type 0 := fun n =>
+  Sigma (e : Fin n) (Sigma (mul : Fin n -> Fin n -> Fin n)
+    (Sigma (tw : Fin n -> Fin n)
+      (Prod ((x : Fin n) -> Path (Prod (Fin n) (Prod (Fin n) (Fin n)))
+              (pair (mul e x) (pair (mul x e) (tw (tw x)))) (pair x (pair x x)))
+        (Prod ((x y z : Fin n) -> Path (Fin n) (mul (mul x y) z) (mul x (mul y z)))
+              ((x y : Fin n) -> Path (Fin n) (tw (mul x y)) (mul (tw y) (tw x)))))))
+
+-- Adjoin an identity to the rectangular band of pairs of endpoints.
+-- The four pairs in row order are 1, 2, 3, 4. Keep the outer endpoints.
+def motionProduct : Fin 5 -> Fin 5 -> Fin 5 := fun x y =>
+  flagIf (natEq (finValue 5 x) 0) y
+    (flagIf (natEq (finValue 5 y) 0) x
+      (flagIf (natLe (finValue 5 x) 2)
+        (flagIf (natEq (natMod (finValue 5 y) 2) 1) 1 2)
+        (flagIf (natEq (natMod (finValue 5 y) 2) 1) 3 4)))
+
+def motionTwist : Fin 5 -> Fin 5 := fun x =>
+  flagIf (natEq (finValue 5 x) 2) 3 (flagIf (natEq (finValue 5 x) 3) 2 x)
+
+-- Adapter data are pure. A program description does not grant edit authority.
+family Bytes := bytes (octets : List (Fin 256))
+family Language := rust | lean
+family Syntax (l : Language) := leaf (leafText : Bytes)
+  | fork (treeLeft : Syntax l) (treeRight : Syntax l)
+family Revision (l : Language) := revisionAt (sourceBytes : Bytes) (configBytes : Bytes)
+family Program (l : Language) := programAt (revision : Revision l) (programTree : Syntax l)
+family Context (l : Language) (p : Program l) := scopeAt (scopeKey : Bytes)
+family Ty (l : Language) := targetTy (typeKey : Bytes)
+family Specification (l : Language) := frozenSpec (claimBytes : Bytes) (assumptionBytes : Bytes)
+
+-- Only the checked input boundary can supply these two witnesses.
+family Location (l : Language) (p : Program l) (g : Context l p) (t : Ty l) :=
+  writable (siteKey : Bytes)
+family Expression (l : Language) (p : Program l) (g : Context l p) (t : Ty l) :=
+  scoped (expressionTree : Syntax l)
+family Edit (l : Language) (p : Program l) :=
+  replace (editContext : Context l p) (editType : Ty l)
+    (editSite : Location l p editContext editType)
+    (replacement : Expression l p editContext editType)
+
+-- A checked input binds the original edit and receipt to both endpoints.
+-- The guest cannot issue either kind of certificate.
+family Step (l : Language) (p q : Program l) :=
+  checkedStep (appliedEdit : Edit l p) (stepReceipt : Bytes)
+family Satisfies (l : Language) (q : Program l) (s : Specification l) :=
+  certified (checkReceipt : Bytes)
+
+def Focus : (l : Language) -> (p : Program l) -> (g : Context l p) ->
+  Ty l -> Type 0 -> Type 0 :=
+  fun l p g t A => Prod (Location l p g t) A
+
+def scopeOf : (l : Language) -> (p : Program l) -> (g : Context l p) ->
+  (t : Ty l) -> Location l p g t -> Context l p := fun l p g t loc => g
+
+-- A path of checked steps acts in every interpretation of the indexed graph.
+-- Its observation is that action, including both endpoint indices.
+def Action : (l : Language) -> (Program l -> Type 0) -> Type 0 :=
+  fun l F => (x y : Program l) -> Step l x y -> F x -> F y
+
+def Transformation : (l : Language) -> Program l -> Program l -> Type 1 :=
+  fun l p q => (F : Program l -> Type 0) -> Action l F -> F p -> F q
+
+def identity : (l : Language) -> (p : Program l) -> Transformation l p p :=
+  fun l p F act v => v
+
+def singleStep : (l : Language) -> (p q : Program l) ->
+  Step l p q -> Transformation l p q :=
+  fun l p q a F act v => act p q a v
+
+def compose : (l : Language) -> (p q r : Program l) ->
+  Transformation l p q -> Transformation l q r -> Transformation l p r :=
+  fun l p q r f g F act v => g F act (f F act v)
+
+-- Reversibility and independence are witnessed on an explicit observation
+-- (F, act), without erasing the checked step history of a Transformation.
+def Reversible : (l : Language) -> (F : Program l -> Type 0) -> Action l F ->
+  (p q : Program l) -> Transformation l p q -> Type 1 :=
+  fun l F act p q f => Sigma (g : Transformation l q p)
+    (Path (Prod (F p -> F p) (F q -> F q))
+      (pair (compose l p q p f g F act) (compose l q p q g f F act))
+      (pair (identity l p F act) (identity l q F act)))
+
+def undo : (l : Language) -> (F : Program l -> Type 0) -> (act : Action l F) ->
+  (p q : Program l) -> (f : Transformation l p q) ->
+  Reversible l F act p q f -> Transformation l q p :=
+  fun l F act p q f r => witness r
+
+def Independent : (l : Language) -> (F : Program l -> Type 0) -> Action l F ->
+  (p q r s : Program l) ->
+  Transformation l p q -> Transformation l q s ->
+  Transformation l p r -> Transformation l r s -> Type 0 :=
+  fun l F act p q r s f g h k =>
+    Path (F p -> F s) (compose l p q s f g F act) (compose l p r s h k F act)
+
+def commute : (l : Language) -> (F : Program l -> Type 0) -> (act : Action l F) ->
+  (p q r s : Program l) ->
+  (f : Transformation l p q) -> (g : Transformation l q s) ->
+  (h : Transformation l p r) -> (k : Transformation l r s) ->
+  Independent l F act p q r s f g h k ->
+  Path (F p -> F s) (compose l p q s f g F act) (compose l p r s h k F act) :=
+  fun l F act p q r s f g h k w => w
+
 def ua : (A B : Type 0) -> Equiv A B -> Path (Type 0) A B :=
   fun A B e i => Glue B (is0 i) (fun (_ : I) => [ is0 i -> pack A e ])
 

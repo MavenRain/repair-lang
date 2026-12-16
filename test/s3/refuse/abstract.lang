@@ -1,0 +1,1 @@
+def invent : (A : Type 0) -> Cell A -> A := fun A x => realize A x

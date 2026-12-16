@@ -1,0 +1,2 @@
+def wrongProposal : (l : Language) -> (p q : Program l) -> Step l p q -> Edit l q :=
+  fun l p q a => appliedEdit a

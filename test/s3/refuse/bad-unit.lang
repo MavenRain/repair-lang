@@ -1,0 +1,3 @@
+def bad : Twisted 5 :=
+  pack 2 (pack motionProduct (pack motionTwist
+    (pair (fun x => refl) (pair (fun x y z => refl) (fun x y => refl)))))

@@ -1,0 +1,4 @@
+law def bad : (l : Language) -> (F : Program l -> Type 0) -> (act : Action l F) ->
+  (p : Program l) -> (f g : Transformation l p p) ->
+  Path (F p -> F p) (compose l p p p f g F act) (compose l p p p g f F act) :=
+  fun l F act p f g => commute l F act p p p p f g g f refl

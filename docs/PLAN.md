@@ -2,9 +2,11 @@
 
 S1 set the contract and recorded the decisions of 2026-12-15.
 S2 checks the [kernel](KERNEL.md) and emits bounded scalar Wasm.
+S3 checks the [data formers](FORMERS.md) and indexed repair types.
 The [validation notes](VALIDATION.md) separate these checks from
-the reference checkers, database probe and Rust fixture. The first
-repair domain and search remain due at M0 and M1.
+the reference checkers, database probe and Rust fixture. S4 builds
+the checked store. The comparison grammar and automatic search
+remain due at M0 and M1.
 
 Words used here:
 
@@ -157,9 +159,12 @@ write-ahead log. See [the transaction rules](#6-database-and-transactions-r7-r8)
 ## 3. Minimum base types and operations (R4)
 
 From the language contract of the design. Base surface syntax is ported
-from Errand (ruling 2); concrete surface forms for the repair types and
-extensions, along with universe levels, remain to be fixed with checked
-examples.
+from Errand (ruling 2). S3 fixes the explicit-index surface forms and
+universe levels for the eight base repair types (`Transformation` in
+`Type 1`, the other seven in `Type 0`) and core operations in the
+[prelude](../domain/domain.lang); future domain extensions (obligations,
+budgets, run outcomes and typed grammars) remain to be fixed with
+checked examples.
 
 | Type | Meaning |
 |---|---|
@@ -220,14 +225,13 @@ Kernel primitives kept outside user data formation:
   dependent function and universe formers, and the closed
   kernel-defined repair types from section 2.3.
 
-The present kernel carriers, including `Nat`, `Fin`, `List`, `Option`,
-`Prod`, sums and `Outcome`, are provisional. They confer no exception.
-S3 must exhibit finite observational quotient presentations, observer
-sets and computing eliminators for every admitted data type including
-base data, show positive and negative examples for each admitted data
-type former and for twisted finite monoids, and reject any other data
-type formation route (such as guest inductive or coinductive families
-or non-quotient data definitions).
+S3 uses the same [finite observational quotients](FORMERS.md) for
+`Nat`, `Fin`, `List`, `Option`, `Prod`, sums, dependent pairs,
+evidence, `Outcome` and the closed adapter types. Each row has a
+finite signature, complete observations and a computing eliminator.
+The [guest checks](../test/s3/) include false equations, missing
+evidence and a leaking eliminator. The checker rejects other data
+formation routes, including guest inductive and coinductive families.
 
 ## 5. Safety (R1)
 

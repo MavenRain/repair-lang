@@ -77,7 +77,28 @@ static int arithmetic(Grid *g, uint64_t x, uint64_t y) {
          sample(g, "chooseSafe", 3, 1, x, y, sum_or(x, y, 0));
 }
 
-static int samples(Grid *g, int checked) {
+typedef enum { WORDS, CHECKED, CELLS } Suite;
+
+static int cell_samples(Grid *g, const uint64_t *words, size_t count) {
+  size_t i, j;
+  if (!sample(g, "treeByte", 0, 0, 0, 0, 255))
+    return 0;
+  for (i = 0; i < count; i++) {
+    uint64_t x = words[i];
+    if (!sample(g, "readCell", 2, 0, x, 0, x) ||
+        !sample(g, "readCell", 2, 1, x, 0, x))
+      return 0;
+    for (j = 0; j < count; j++) {
+      uint64_t y = words[j];
+      if (!sample(g, "addCell", 3, x, y, 73, sum_or(x, y, 73)) ||
+          !sample(g, "divCell", 3, x, y, 41, y == 0 ? 41 : x / y))
+        return 0;
+    }
+  }
+  return 1;
+}
+
+static int samples(Grid *g, Suite suite) {
   static const uint64_t words[] = {
     0, 1, 2, 3, 4, 7, 8, 9, 23, 42, 100, 127, 128, 255, 256, 65535, 65536,
     2147483647u, 2147483648u, 4294967295u, 4294967296ull, 4294967297ull,
@@ -85,6 +106,9 @@ static int samples(Grid *g, int checked) {
     UINT64_MAX - 2u, UINT64_MAX - 1u, UINT64_MAX
   };
   size_t i, j;
+  int checked = suite == CHECKED;
+  if (suite == CELLS)
+    return cell_samples(g, words, sizeof words / sizeof words[0]);
   if (!sample(g, checked ? "last" : "largest", 0, 0, 0, 0, UINT64_MAX) ||
       !sample(g, checked ? "highBit" : "product", 0, 0, 0, 0, checked ? 9223372036854775808ull : UINT64_MAX))
     return 0;
@@ -107,7 +131,7 @@ static FILE *open_output(const char *base, const char *suffix) {
   return fopen(path, "wb");
 }
 
-static int gather(const char *file, const char *base, int checked) {
+static int gather(const char *file, const char *base, Suite suite) {
   Arena arena;
   Machine m;
   DeclList decls = {0};
@@ -133,7 +157,7 @@ static int gather(const char *file, const char *base, int checked) {
     g.calls = open_output(base, "calls");
     g.eval = open_output(base, "eval");
     g.want = open_output(base, "want");
-    ok = g.calls != NULL && g.eval != NULL && g.want != NULL && samples(&g, checked);
+    ok = g.calls != NULL && g.eval != NULL && g.want != NULL && samples(&g, suite);
     if (g.calls != NULL && fclose(g.calls) != 0) ok = 0;
     if (g.eval != NULL && fclose(g.eval) != 0) ok = 0;
     if (g.want != NULL && fclose(g.want) != 0) ok = 0;
@@ -150,6 +174,7 @@ static int gather(const char *file, const char *base, int checked) {
 }
 
 int main(void) {
-  return gather("test/s2/word.lang", "word", 0) &&
-         gather("test/s2/checked-ops.lang", "ops", 1) ? 0 : 1;
+  return gather("test/s2/word.lang", "word", WORDS) &&
+         gather("test/s2/checked-ops.lang", "ops", CHECKED) &&
+         gather("test/s3/scalar.lang", "cells", CELLS) ? 0 : 1;
 }

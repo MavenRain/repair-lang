@@ -52,36 +52,76 @@ static const Value *coe_part_phi(Machine *m, const Value *line, uint32_t field, 
   return coe_phi(m, p, r, s, const_phi, x);
 }
 
-/* The domain has two uniform families. Their point and path fields
-   contain the parameter or a recursive occurrence. A recursive field
-   travels along the original family, including the ends of squash1. */
+/* A field type lives under the parameters and all earlier fields.
+   At each position use the parameters there and lift the prefix to
+   that same position. Each nested lift decreases the field number
+   and re-enters the metered Kan evaluator. */
+static const Value *lift_field(Machine *m, const Value *line, const Value *r, const Value *s,
+                               const Value *phi, const Value *x, const CtorInfo *ctor, uint32_t i) {
+  uint32_t p = m->families[ctor->family].param_count;
+  const Value *family = ctor->fields[i].recursive ? line :
+    kan_closure_face(m, VAL_PLAM, NULL, phi, CLOS_CTOR_FIELD, i, 3, line, r, x, NULL);
+  return coe_phi(m, family, r, s, phi, x->args[p + i]);
+}
+
+static const Value *field_at(Machine *m, const Value *k, const Value *s) {
+  const Value *line = k->args[0], *r = k->args[1], *x = k->args[2];
+  const CtorInfo *ctor = &m->ctors[x->inst];
+  const FieldInfo *field = &ctor->fields[k->field];
+  const Value *t = line_at(m, line, s);
+  const Env *env = NULL;
+  uint32_t j;
+  if (t == NULL)
+    return NULL;
+  if (!val_is(t, OP_FAMILY) || t->inst != ctor->family ||
+      t->argc != m->families[ctor->family].param_count)
+    return refuse_quotient(m, "field transport changed data presentation");
+  for (j = 0; j < t->argc; j++) {
+    env = env_push(m, env, t->args[j]);
+    if (env == NULL)
+      return NULL;
+  }
+  for (j = 0; j < k->field; j++) {
+    const Value *prior = field->dependent ? lift_field(m, line, r, s, k->face, x, ctor, j)
+                                          : x->args[t->argc + j];
+    env = env_push(m, env, prior);
+    if (env == NULL)
+      return NULL;
+  }
+  return eval_core(m, env, field->type);
+}
+
 static const Value *coe_ctor(Machine *m, const Value *line, const Value *r, const Value *s,
                              const Value *const_phi, const Value *x, const Value *head) {
   const CtorInfo *ctor;
   const Value *target;
   const Value **args;
-  uint32_t i;
+  uint32_t i, p;
   if (!val_is(x, OP_CTOR) || x->inst >= m->ctor_count)
     return stuck_coe(m, line, r, s, x);
   ctor = &m->ctors[x->inst];
+  p = m->families[head->inst].param_count;
   target = line_at(m, line, s);
+  if (target == NULL)
+    return NULL;
   if (!val_is(target, OP_FAMILY) || target->inst != head->inst || ctor->family != head->inst ||
-      target->argc != 1 || x->argc != 1u + ctor->field_count + ctor->interval_count)
-    return internal(m, "a nonuniform family line");
-  args = arena_alloc(m->arena, (size_t)x->argc * sizeof *args);
+      target->argc != p || x->argc < p || x->argc - p < ctor->field_count ||
+      x->argc - p - ctor->field_count != ctor->interval_count)
+    return stuck_coe(m, line, r, s, x);
+  args = arena_alloc(m->arena, ((size_t)x->argc + 1u) * sizeof *args);
   if (args == NULL)
     return oom(m);
-  args[0] = target->args[0];
+  for (i = 0; i < p; i++)
+    args[i] = target->args[i];
   for (i = 0; i < ctor->field_count; i++) {
     const FieldInfo *f = &ctor->fields[i];
     if (f->fun || f->path)
       return stuck_coe(m, line, r, s, x);
-    args[i + 1u] = f->recursive ? coe_phi(m, line, r, s, const_phi, x->args[i + 1u])
-                                 : coe_part_phi(m, line, 0, r, s, const_phi, x->args[i + 1u]);
-    if (args[i + 1u] == NULL)
+    args[p + i] = lift_field(m, line, r, s, const_phi, x, ctor, i);
+    if (args[p + i] == NULL)
       return NULL;
   }
-  for (i = 1u + ctor->field_count; i < x->argc; i++)
+  for (i = p + ctor->field_count; i < x->argc; i++)
     args[i] = x->args[i];
   return val_ctor(m, x->inst, args, x->argc);
 }
@@ -100,9 +140,17 @@ static const Value *coe_body(Machine *m, const Value *line, const Value *r, cons
   if (b == NULL)
     return NULL;
   /* Nested regularity checks must not capture the outer comparison's
-     generic variables. Each descent also enters the depth budget. */
-  if (conv_values(m, TRANSP_CONV_BASE + m->depth * (EVAL_DEPTH_LIMIT + 1u), a, b))
-    return x;
+     generic variables. Each descent uses a disjoint synthetic level band. */
+  {
+    uint32_t saved_lvl, conv_lvl;
+    int same;
+    if (!enter_synth_level(m, &saved_lvl, &conv_lvl))
+      return NULL;
+    same = conv_values(m, conv_lvl, a, b);
+    m->synth_level = saved_lvl;
+    if (same)
+      return x;
+  }
   if (m->diag->set)
     return NULL;
   if (a->kind == VAL_PI)
@@ -215,7 +263,7 @@ static int core_uses_var(const Core *c, uint32_t idx, unsigned depth) {
     return 1;
   if (c->kind == CORE_VAR)
     return c->index == idx;
-  if (c->kind == CORE_LAM || c->kind == CORE_PI || c->kind == CORE_SIGMA)
+  if (c->kind == CORE_LAM || c->kind == CORE_PI || core_sigma(c))
     next += c->group > 1u ? c->group : 1u;
   else if (c->kind == CORE_PLAM || c->kind == CORE_PATHP)
     next++;
@@ -279,6 +327,7 @@ static int val_mentions_level(const Value *v, uint32_t lvl, unsigned depth) {
       if (val_mentions_level(v->args[i], lvl, depth + 1u))
         return 1;
     return 0;
+  case VAL_QUOT:
   case VAL_OP:
   case VAL_STUCK:
     for (i = 0; i < v->argc; i++)
@@ -772,6 +821,31 @@ static const Value *universe_fill(Machine *m, const Value *box, int at_cap) {
   }
 }
 
+static const Value *restrict_fold_pack(Machine *m, const Value *pack, const Value *face) {
+  const Value **args = NULL;
+  uint32_t i, j;
+  if (pack == NULL || face == NULL || face->conj_count != 1u || face->conj[0].count == 0u || pack->argc < 2u)
+    return pack;
+  for (i = 0; i + 1u < pack->argc; i++) {
+    const Value *sub = restrict_val(m, pack->args[i], face);
+    if (sub == NULL)
+      return NULL;
+    if (args == NULL && sub != pack->args[i]) {
+      args = arena_alloc(m->arena, (size_t)pack->argc * sizeof *args);
+      if (args == NULL)
+        return oom(m);
+      for (j = 0; j < i; j++)
+        args[j] = pack->args[j];
+    }
+    if (args != NULL)
+      args[i] = sub;
+  }
+  if (args == NULL)
+    return pack;
+  args[pack->argc - 1u] = pack->args[pack->argc - 1u];
+  return val_op(m, VAL_STUCK, pack->op, pack->inst, pack->field, args, pack->argc);
+}
+
 static const Value *fold_at(Machine *m, uint32_t family, const Value *pack, const Value *x) {
   if (pack == NULL || x == NULL || pack->argc < 2u)
     return NULL;
@@ -780,17 +854,19 @@ static const Value *fold_at(Machine *m, uint32_t family, const Value *pack, cons
   return fold_family(m, family, pack->args, pack->argc - 2u, x);
 }
 
-static const Value *kan_body(Machine *m, const Value *k, const Value *r) {
+static const Value *kan_body_on(Machine *m, const Value *k, const Value *eff, const Value *r) {
   const Value *const *a = k->args;
   const Value *t, *v, *p;
   switch (k->tag) {
   case CLOS_CORE:
     return internal(m, "a core closure in a Kan rule");
   case CLOS_CONST:
-    return a[0];
+    return restrict_val(m, a[0], eff);
   case CLOS_LINE_PART:
     t = line_at(m, a[0], r);
     return t != NULL && k->field < t->argc ? t->args[k->field] : internal(m, "a missing type component");
+  case CLOS_CTOR_FIELD:
+    return field_at(m, k, r);
   case CLOS_BIND_DOM:
     t = line_at(m, a[0], r);
     return t == NULL ? NULL : t->dom;
@@ -801,14 +877,14 @@ static const Value *kan_body(Machine *m, const Value *k, const Value *r) {
   case CLOS_TRANSP_PI:
     return pi_coe(m, a, k->face, r);
   case CLOS_SYS_APP:
-    return apply_value(m, sys_branch_at(m, a[0], k->face, r), a[1]);
+    return apply_value(m, sys_branch_at(m, a[0], eff, r), restrict_val(m, a[1], eff));
   case CLOS_SYS_PAPP:
-    return point(m, a[1], sys_branch_at(m, a[0], k->face, r), a[2]);
+    return point(m, restrict_val(m, a[1], eff), sys_branch_at(m, a[0], eff, r), restrict_val(m, a[2], eff));
   case CLOS_SYS_SIGMA:
   case CLOS_SYS_ARG:
-    return part(m, sys_branch_at(m, a[0], k->face, r), k->tag == CLOS_SYS_SIGMA, k->field);
+    return part(m, sys_branch_at(m, a[0], eff, r), k->tag == CLOS_SYS_SIGMA, k->field);
   case CLOS_COMP_BRANCH:
-    return coe(m, a[1], r, a[2], sys_branch_at(m, a[0], k->face, r));
+    return coe(m, restrict_val(m, a[1], eff), r, restrict_val(m, a[2], eff), sys_branch_at(m, a[0], eff, r));
   case CLOS_HCOMP_PI:
     return pi_fill(m, a[0], r);
   case CLOS_HCOMP_PATHP:
@@ -824,7 +900,7 @@ static const Value *kan_body(Machine *m, const Value *k, const Value *r) {
     return t != NULL && t->kind == VAL_PATHP && k->field < 2u ? t->args[k->field] :
         internal(m, "a missing path endpoint");
   case CLOS_SYS_FOLD:
-    return fold_at(m, k->field, a[1], sys_branch_at(m, a[0], k->face, r));
+    return fold_at(m, k->field, restrict_fold_pack(m, a[1], eff), sys_branch_at(m, a[0], eff, r));
   case CLOS_FOLD_PATH:
     return fold_at(m, k->field, a[3], path_apply(m, a[0], r, a[1], a[2]));
   case CLOS_FOLD_FACE:
@@ -841,26 +917,33 @@ static const Value *kan_body(Machine *m, const Value *k, const Value *r) {
   case CLOS_CONTR_AT:
     return path_apply(m, apply_value(m, a[0], a[1]), r, a[2], a[1]);
   case CLOS_SYS_UNGLUE:
-    return unglue_value(m, a[1], sys_branch_at(m, a[0], k->face, r));
+    t = restrict_val(m, a[1], eff);
+    if (t != NULL && t->glue != NULL)
+      t = t->glue->raw;
+    return unglue_value(m, t, sys_branch_at(m, a[0], eff, r));
   case CLOS_GLUE_HFILL:
     return apply_value(m, a[3], glue_part_fill(m, a[0], a[1], a[2], r));
   case CLOS_SYS_RESTRICT:
-    return glue_restrict_deep(m, sys_branch_at(m, a[0], k->face, r), a[1]);
+    return glue_restrict_deep(m, sys_branch_at(m, a[0], eff, r), restrict_val(m, a[1], eff));
   case CLOS_EQUIV_LINE:
-    return sys_branch_at(m, a[0], k->face, r);
+    return sys_branch_at(m, a[0], eff, r);
   case CLOS_BOUND_PATH:
     return path_apply(m, a[0], r, a[1], a[2]);
   }
   return internal(m, "an invalid Kan closure");
 }
 
-static const Value *kan_apply(Machine *m, const Value *k, const Value *r) {
+static const Value *kan_apply_on(Machine *m, const Value *k, const Value *eff, const Value *r) {
   const Value *out;
   if (!spend(m, 1) || !enter(m))
     return NULL;
-  out = kan_body(m, k, r);
+  out = kan_body_on(m, k, eff, r);
   m->depth--;
   if (out == NULL && !m->diag->set)
     return internal(m, "an undefined Kan component");
   return out;
+}
+
+static const Value *kan_apply(Machine *m, const Value *k, const Value *r) {
+  return kan_apply_on(m, k, k->face, r);
 }

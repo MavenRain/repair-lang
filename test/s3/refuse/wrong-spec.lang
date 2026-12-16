@@ -1,0 +1,2 @@
+def bad : (l : Language) -> (p : Program l) -> (s t : Specification l) ->
+  Satisfies l p s -> Satisfies l p t := fun l p s t x => x

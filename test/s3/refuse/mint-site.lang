@@ -1,0 +1,2 @@
+def bad : (l : Language) -> (p : Program l) -> (g : Context l p) -> (t : Ty l) ->
+  Location l p g t := fun l p g t => writable l p g t (bytes nil)

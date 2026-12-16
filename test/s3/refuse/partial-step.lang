@@ -1,0 +1,2 @@
+def mint : (l : Language) -> (p q : Program l) -> Edit l p -> Bytes -> Step l p q :=
+  checkedStep

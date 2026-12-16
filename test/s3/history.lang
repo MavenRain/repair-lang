@@ -1,0 +1,30 @@
+-- The complete action can retain the whole checked sequence in reverse order.
+def Edge : Language -> Type 0 := fun l =>
+  Sigma (x : Program l) (Sigma (y : Program l) (Step l x y))
+
+def history : (l : Language) -> (p q : Program l) ->
+    Transformation l p q -> List (Edge l) :=
+  fun l p q f => f (fun x => List (Edge l))
+    (fun x y a rest => cons (pack x (pack y a)) rest) nil
+
+law def historyOrder : (l : Language) -> (p q r : Program l) ->
+  (a : Step l p q) -> (b : Step l q r) ->
+  Path (Prod (List (Edge l)) (List (Edge l)))
+    (pair (history l p p (identity l p))
+      (history l p r (compose l p q r (singleStep l p q a) (singleStep l q r b))))
+    (pair nil (cons (pack q (pack r b)) (cons (pack p (pack q a)) nil))) :=
+  fun l p q r a b => refl
+
+law def originalProposal : (l : Language) -> (p q : Program l) -> (a : Step l p q) ->
+  Path (Prod (Edit l p) Bytes)
+    (pair (appliedEdit (realize (Step l p q) (pair 1 a)))
+      (stepReceipt (reading (classOf (Step l p q) (pair 0 a)))))
+    (pair (appliedEdit a) (stepReceipt a)) := fun l p q a => refl
+
+law def proposalFields : (l : Language) -> (p : Program l) ->
+  (g : Context l p) -> (t : Ty l) -> (loc : Location l p g t) ->
+  (x : Expression l p g t) ->
+  Path (Prod (Location l p g t) (Expression l p g t))
+    (pair (editSite (realize (Edit l p) (pair 1 (replace l p g t loc x))))
+      (replacement (realize (Edit l p) (pair 0 (replace l p g t loc x)))))
+    (pair loc x) := fun l p g t loc x => refl

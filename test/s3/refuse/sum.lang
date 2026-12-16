@@ -1,0 +1,2 @@
+law def bad : Path (Sum Unit Unit)
+  (realize (Sum Unit Unit) (pair 1 (inl unit))) (inr unit) := refl

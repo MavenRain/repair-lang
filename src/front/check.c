@@ -60,6 +60,7 @@ typedef struct {
 
 typedef enum {
   RULE_TYPE0,
+  RULE_REALIZE,
   RULE_TYPE1,
   RULE_TYPE2,
   RULE_INTERVAL,
@@ -120,6 +121,7 @@ typedef struct {
 } Builtin;
 
 static const Builtin BUILTINS[] = {
+  {"realize", 2, RULE_REALIZE, OP_REALIZE, OP_REALIZE, 0},
   {"Nat", 0, RULE_TYPE0, OP_NAT, OP_NAT, 0},
   {"Flag", 0, RULE_TYPE0, OP_FLAG, OP_NAT, 0},
   {"Unit", 0, RULE_TYPE0, OP_UNIT, OP_NAT, 0},
@@ -206,11 +208,9 @@ static const Builtin BUILTINS[] = {
 
 #define BUILTIN_COUNT ((uint32_t)(sizeof BUILTINS / sizeof BUILTINS[0]))
 
-/* Reserve the closed domain even before M0 supplies its definitions. */
+/* Checked prelude declarations reserve their own names. */
 static const char *const RESERVED[] = {
-  "Bool", "Text", "Bytes", "Prop", "SProp", "Script", "Entry", "Serve", "Int",
-  "Program", "Context", "Location", "Expression", "Edit", "Transformation",
-  "Specification", "Satisfies", "identity", "compose", "replace", "total",
+  "Bool", "Text", "Prop", "SProp", "Script", "Entry", "Serve", "Int", "total",
   "fsRead", "procRun", "httpRequest", "wasm", "import", "axiom"
 };
 
@@ -270,8 +270,11 @@ static const Core *core_index(Checker *c, CoreKind kind, uint32_t index) {
 
 static const Core *core_leaf(Checker *c, CoreKind kind, uint64_t nat) {
   Core *k = new_core(c, kind);
-  if (k != NULL)
+  if (k != NULL) {
     k->nat = nat;
+    if (kind == CORE_CELL)
+      k->op = OP_WORD;
+  }
   return k;
 }
 
@@ -282,6 +285,8 @@ static const Core *core_bind(Checker *c, CoreKind kind, const char *name, const 
   k = new_core(c, kind);
   if (k == NULL)
     return NULL;
+  if (kind == CORE_QUOT)
+    k->op = OP_SIGMA;
   k->name = name;
   k->a = a;
   k->b = b;
@@ -297,6 +302,8 @@ static const Core *core_bind_group(Checker *c, CoreKind kind, const char *const 
   k = new_core(c, kind);
   if (k == NULL)
     return NULL;
+  if (kind == CORE_QUOT)
+    k->op = OP_SIGMA;
   k->name = names[0];
   k->names = names;
   k->group = (uint32_t)count;
@@ -388,7 +395,7 @@ static const Core *core_op(Checker *c, Op op, uint32_t inst, uint32_t field, con
       return NULL;
     copy[i] = args[i];
   }
-  k = new_core(c, CORE_OP);
+  k = new_core(c, operation_kind(op));
   if (k == NULL)
     return NULL;
   k->op = op;
@@ -575,14 +582,15 @@ static const Core *infer(Checker *c, const Term *t, const Value **type) {
   return elab(c, t, NULL, type);
 }
 
-/* Inference can retry a missing annotation or enumerate a finite
-   domain. It must never hide an exhausted budget or a kernel error. */
+/* Inference can retry a missing annotation or enumerate a finite domain.
+   It must never hide an exhausted budget, an authority refusal or a kernel error. */
 static int kept_failure(const char *code) {
   return code != NULL && (strcmp(code, "OOM") == 0 || strcmp(code, "INTERNAL") == 0 ||
     strcmp(code, "EVAL_FUEL") == 0 || strcmp(code, "EVAL_DEPTH") == 0 ||
     strcmp(code, "DIM_LIMIT") == 0 || strcmp(code, "SCOPE_LIMIT") == 0 ||
     strcmp(code, "CHECK_DEPTH") == 0 || strcmp(code, "FOLD_LIMIT") == 0 ||
-    strcmp(code, "FACE_LIMIT") == 0 || strcmp(code, "SYSTEM_LIMIT") == 0);
+    strcmp(code, "FACE_LIMIT") == 0 || strcmp(code, "SYSTEM_LIMIT") == 0 ||
+    strcmp(code, "REFUSE_AUTHORITY") == 0);
 }
 
 static void restore_diag(Checker *c, const Diag *saved) {
@@ -1376,7 +1384,7 @@ static const Core *fold_simple(Call *k, const Core *s, const Value *st) {
 /* The folded type of a recursive field of type T: the target of its sort
    in a block fold, else RES. */
 static const Value *sort_res(const Checker *c, const Core *t, const Value *res) {
-  return c->fold_targets != NULL && t != NULL && t->kind == CORE_OP && t->op == OP_FAMILY && t->inst >= c->fold_first && t->inst - c->fold_first < c->fold_count ? c->fold_targets[t->inst - c->fold_first] : res;
+  return c->fold_targets != NULL && t != NULL && t->kind == CORE_QUOT && t->op == OP_FAMILY && t->inst >= c->fold_first && t->inst - c->fold_first < c->fold_count ? c->fold_targets[t->inst - c->fold_first] : res;
 }
 
 /* The binder position of the field I in a case. An elim case has
@@ -2042,58 +2050,146 @@ static const char *path_binder(const char *name) {
 /* 1 when the type value V contains Type 1 (or higher), which cannot
    support composition in this two-universe kernel. Fails closed at
    EVAL_DEPTH_LIMIT so deep folded types cannot bypass HCOMP_UNIVERSE. */
-static int has_large_univ(Checker *c, const Value *v, uint32_t lvl, unsigned depth) {
-  uint32_t i;
-  if (v == NULL)
+#define LARGE_UNIV_SLOTS 512u
+
+typedef struct {
+  const Value *v;
+  uint32_t lvl;
+} UnivMemo;
+
+static int has_large_univ_rec(Checker *c, const Value *v, uint32_t lvl, unsigned depth, UnivMemo *memo) {
+  uint32_t i, slot;
+  if (v == NULL || c->m->diag->set)
     return 0;
+  if (c->m->fuel == 0u) {
+    FAIL(c, "EVAL_FUEL", "the evaluation takes more than %u steps", EVAL_FUEL_STEPS);
+    return 0;
+  }
+  c->m->fuel--;
   if (depth >= EVAL_DEPTH_LIMIT)
     return 1;
   switch (v->kind) {
-  case VAL_UNIV:
-    return v->nat >= 1u;
-  case VAL_PI:
-  case VAL_SIGMA: {
-    uint32_t rem = v->group > 1u ? v->group - v->group_pos : 1u;
-    const Value *cur = v;
-    if (has_large_univ(c, v->dom, lvl, depth + 1u))
-      return 1;
-    for (i = 0; i < rem && cur != NULL; i++)
-      cur = closure_apply(c->m, cur, val_fresh(c->m, lvl + i, v->dom));
-    return has_large_univ(c, cur, lvl + rem, depth + 1u);
-  }
-  case VAL_LAM: {
-    uint32_t rem = v->group > 1u ? v->group - v->group_pos : 1u;
-    const Value *cur = v;
-    if (v->dom != NULL && has_large_univ(c, v->dom, lvl, depth + 1u))
-      return 1;
-    for (i = 0; i < rem && cur != NULL; i++)
-      cur = closure_apply(c->m, cur, val_fresh(c->m, lvl + i, v->dom));
-    return has_large_univ(c, cur, lvl + rem, depth + 1u);
-  }
-  case VAL_PLAM:
-    return has_large_univ(c, closure_apply(c->m, v, val_ivar(c->m, lvl)), lvl + 1u, depth + 1u);
-  case VAL_PATHP:
-    return has_large_univ(c, closure_apply(c->m, v, val_ivar(c->m, lvl)), lvl + 1u, depth + 1u);
-  case VAL_OP:
-  case VAL_STUCK:
-    if (v->op == OP_FAMILY && v->inst < c->m->family_count &&
-        c->m->families[v->inst].universe >= UNIVERSE_MAX)
-      return 1;
-    for (i = 0; i < v->argc; i++)
-      if (has_large_univ(c, v->args[i], lvl, depth + 1u))
-        return 1;
-    return 0;
-  case VAL_APP:
-  case VAL_PAPP:
-    return has_large_univ(c, v->dom, lvl, depth + 1u) || has_large_univ(c, v->arg, lvl, depth + 1u);
   case VAL_NAT:
   case VAL_VAR:
   case VAL_IVAL:
   case VAL_DVAL:
   case VAL_FACE:
     return 0;
+  case VAL_UNIV:
+    return v->nat >= 1u;
+  case VAL_QUOT:
+  case VAL_OP:
+  case VAL_STUCK:
+    if (v->op == OP_GLUE || v->op == OP_FIN || v->op == OP_NONZERO ||
+        v->op == OP_ADD_FITS || v->op == OP_MUL_FITS)
+      return 0;
+    if (v->op == OP_FAMILY && v->inst < c->m->family_count &&
+        c->m->families[v->inst].universe >= UNIVERSE_MAX)
+      return 1;
+    break;
+  case VAL_PI:
+  case VAL_SIGMA:
+  case VAL_LAM:
+  case VAL_PLAM:
+  case VAL_PATHP:
+  case VAL_APP:
+  case VAL_PAPP:
+    break;
+  }
+  slot = (v->serial ^ (lvl * 2654435761u)) & (LARGE_UNIV_SLOTS - 1u);
+  if (memo[slot].v == v && memo[slot].lvl == lvl)
+    return 0;
+  switch (v->kind) {
+  case VAL_PI:
+  case VAL_SIGMA: {
+    uint32_t rem = v->group > 1u ? v->group - v->group_pos : 1u;
+    const Value *cur = v;
+    if (has_large_univ_rec(c, v->dom, lvl, depth + 1u, memo))
+      return 1;
+    if (c->m->diag->set)
+      return 0;
+    for (i = 0; i < rem && cur != NULL; i++)
+      cur = closure_apply(c->m, cur, val_fresh(c->m, lvl + i, v->dom));
+    if (c->m->diag->set)
+      return 0;
+    if (has_large_univ_rec(c, cur, lvl + rem, depth + 1u, memo))
+      return 1;
+    break;
+  }
+  case VAL_LAM: {
+    uint32_t rem = v->group > 1u ? v->group - v->group_pos : 1u;
+    const Value *cur = v;
+    if (v->dom != NULL && has_large_univ_rec(c, v->dom, lvl, depth + 1u, memo))
+      return 1;
+    if (c->m->diag->set)
+      return 0;
+    for (i = 0; i < rem && cur != NULL; i++)
+      cur = closure_apply(c->m, cur, val_fresh(c->m, lvl + i, v->dom));
+    if (c->m->diag->set)
+      return 0;
+    if (has_large_univ_rec(c, cur, lvl + rem, depth + 1u, memo))
+      return 1;
+    break;
+  }
+  case VAL_PLAM:
+  case VAL_PATHP: {
+    const Value *body = closure_apply(c->m, v, val_ivar(c->m, lvl));
+    if (c->m->diag->set)
+      return 0;
+    if (has_large_univ_rec(c, body, lvl + 1u, depth + 1u, memo))
+      return 1;
+    break;
+  }
+  case VAL_QUOT:
+  case VAL_OP:
+  case VAL_STUCK:
+    if (val_is(v, OP_SYSTEM)) {
+      for (i = 0; i + 1u < v->argc; i += 2u) {
+        const Value *br = val_sys_branch_at(c->m, v->args[i + 1u], v->args[i], val_ivar(c->m, lvl));
+        if (c->m->diag->set)
+          return 0;
+        if (has_large_univ_rec(c, br, lvl + 1u, depth + 1u, memo))
+          return 1;
+        if (c->m->diag->set)
+          return 0;
+      }
+      break;
+    }
+    for (i = 0; i < v->argc; i++) {
+      if (has_large_univ_rec(c, v->args[i], lvl, depth + 1u, memo))
+        return 1;
+      if (c->m->diag->set)
+        return 0;
+    }
+    break;
+  case VAL_APP:
+  case VAL_PAPP:
+    if (has_large_univ_rec(c, v->dom, lvl, depth + 1u, memo))
+      return 1;
+    if (c->m->diag->set)
+      return 0;
+    if (has_large_univ_rec(c, v->arg, lvl, depth + 1u, memo))
+      return 1;
+    break;
+  case VAL_NAT:
+  case VAL_VAR:
+  case VAL_IVAL:
+  case VAL_DVAL:
+  case VAL_FACE:
+  case VAL_UNIV:
+    break;
+  }
+  if (!c->m->diag->set) {
+    memo[slot].v = v;
+    memo[slot].lvl = lvl;
   }
   return 0;
+}
+
+static int has_large_univ(Checker *c, const Value *v, uint32_t lvl, unsigned depth) {
+  UnivMemo memo[LARGE_UNIV_SLOTS];
+  memset(memo, 0, sizeof memo);
+  return has_large_univ_rec(c, v, lvl, depth, memo);
 }
 
 /* Inversion is the lid of a square. It requires a constant family.
@@ -2585,7 +2681,7 @@ static const Core *equiv_sigma(Checker *c, const Value *av) {
   if (d == NO_DEF)
     return nul(FAIL(c, "NAME_UNKNOWN", "Glue needs the domain definition Equiv, which is not declared"));
   equiv = core_app(c, core_app(c, core_index(c, CORE_GLOBAL, d), core_index(c, CORE_VAR, 0)), quote_value(c->m, c->level + 1u, av));
-  return core_bind(c, CORE_SIGMA, "T", core_leaf(c, CORE_UNIV, 0), equiv);
+  return core_bind(c, CORE_QUOT, "T", core_leaf(c, CORE_UNIV, 0), equiv);
 }
 
 /* GLUE_EQUIV: the branch B of Glue A phi sys is pack T e of type SIGMA,
@@ -2699,7 +2795,7 @@ static const Value *glue_branch_type(Checker *c, const Value *g, const Value *fa
     return g->args[0];
   for (m = 0; m + 1u < sys->argc; m += 2u) {
     if (face_implies_val(c->m, face, sys->args[m])) {
-      const Value *b = path_apply(c->m, sys->args[m + 1u], val_iend(c->m, 1), NULL, NULL);
+      const Value *b = val_sys_branch_at(c->m, sys->args[m + 1u], face, val_iend(c->m, 1));
       return val_sigma_part(c->m, b, 0);
     }
   }
@@ -2960,8 +3056,37 @@ static const Core *rule_flag_if(Call *k) {
   return rule_cond_if(k, OP_FLAG, OP_FLAG_IF);
 }
 
+/* The fiber is checked before erasing the mark. Even an open cell
+   must have this exact telescope, including the indices of evidence. */
+static const Core *rule_realize(Call *k) {
+  Checker *c = k->c;
+  uint64_t level = 0;
+  const Core *type = check_type(c, k->args[0], &level);
+  const Value *fiber = here(c, type);
+  const Value *marks, *cell;
+  const Core *qtype, *rep;
+  if (fiber == NULL)
+    return NULL;
+  if (!quotient_type(c->m, fiber))
+    return nul(FAIL(c, "REFUSE_QUOTIENT", "realize needs a known data presentation"));
+  marks = tyop(c, OP_FIN, 1, val_nat(c->m, 2), NULL, NULL);
+  cell = tyop(c, OP_PROD, 2, marks, fiber, NULL);
+  if (cell == NULL)
+    return NULL;
+  rep = check(c, k->args[1], cell);
+  if (rep == NULL)
+    return NULL;
+  qtype = quote_value(c->m, c->level, fiber);
+  if (qtype == NULL)
+    return NULL;
+  k->type = fiber;
+  return op3(c, OP_REALIZE, 0, 2, qtype, rep, NULL);
+}
+
 static const Core *rule(Call *k) {
   switch (k->b->rule) {
+  case RULE_REALIZE:
+    return rule_realize(k);
   case RULE_TYPE0:
     k->type = val_univ(k->c->m, 0);
     return op3(k->c, k->b->op, 0, 0, NULL, NULL, NULL);
@@ -3353,6 +3478,12 @@ static const Core *apply_known(Checker *c, const Term *whole, const Head *h, con
   uint32_t arity = known_arity(c, h);
   Call k;
   const Core *core;
+  /* Check the input boundary before any partial application or eta. */
+  if (h->kind == HEAD_CTOR) {
+    const FamilyInfo *f = &c->m->families[c->m->ctors[h->index].family];
+    if (f->private_inputs)
+      return nul(FAIL(c, "REFUSE_AUTHORITY", "%s requires checked adapter evidence", f->name));
+  }
   if (h->kind == HEAD_BUILTIN && h->builtin->rule == RULE_ELIM && argc >= 3u &&
       hint != NULL && hint->kind == VAL_PI) {
     const Value *pt = NULL;
@@ -3500,6 +3631,86 @@ static uint64_t fin_cases(const Value *dom) {
   return dom->args[0]->nat;
 }
 
+/* Substitute the finAll case variable at DEPTH with its literal word NAT,
+   keeping inner (< DEPTH) and outer (> DEPTH) de Bruijn indices intact so
+   evaluating OP_FIN_CASE under a neutral scrutinee evaluates each branch at
+   its checked literal specialization. */
+static const Core *core_subst_word(Checker *c, const Core *t, uint32_t depth, uint64_t nat, unsigned rec) {
+  uint32_t i, j, next = depth;
+  Core *out;
+  const Core *na = NULL, *nb = NULL;
+  const Core **args = NULL;
+  if (t == NULL)
+    return NULL;
+  if (c->m->fuel == 0u)
+    return nul(FAIL(c, "EVAL_FUEL", "the evaluation takes more than %u steps", EVAL_FUEL_STEPS));
+  c->m->fuel--;
+  if (rec >= EVAL_DEPTH_LIMIT)
+    return nul(FAIL(c, "EVAL_DEPTH", "specialization exceeded the nesting limit"));
+  if (t->kind == CORE_VAR) {
+    if (t->index != depth)
+      return t;
+    if (c->m->fuel < 3u) {
+      c->m->fuel = 0u;
+      return nul(FAIL(c, "EVAL_FUEL", "the evaluation takes more than %u steps", EVAL_FUEL_STEPS));
+    }
+    c->m->fuel -= 3u;
+    return core_leaf(c, CORE_CELL, nat);
+  }
+  if (t->a == NULL && t->b == NULL && t->argc == 0u)
+    return t;
+  if (t->kind == CORE_LAM || t->kind == CORE_PI || core_sigma(t))
+    next += t->group > 1u ? t->group : 1u;
+  else if (t->kind == CORE_PLAM || t->kind == CORE_PATHP)
+    next++;
+  if (t->a != NULL) {
+    na = core_subst_word(c, t->a, depth, nat, rec + 1u);
+    if (na == NULL)
+      return NULL;
+  }
+  if (t->b != NULL) {
+    nb = core_subst_word(c, t->b, next, nat, rec + 1u);
+    if (nb == NULL)
+      return NULL;
+  }
+  for (i = 0; i < t->argc; i++) {
+    const Core *sub = core_subst_word(c, t->args[i], depth, nat, rec + 1u);
+    if (sub == NULL)
+      return NULL;
+    if (args == NULL && sub != t->args[i]) {
+      uint64_t cost = 1u + ((uint64_t)t->argc + 1u) / 2u;
+      if (c->m->fuel < cost) {
+        c->m->fuel = 0u;
+        return nul(FAIL(c, "EVAL_FUEL", "the evaluation takes more than %u steps", EVAL_FUEL_STEPS));
+      }
+      c->m->fuel -= cost;
+      args = arena_alloc(c->m->arena, (size_t)t->argc * sizeof *args);
+      if (args == NULL)
+        return nul(FAIL(c, "OOM", "out of memory"));
+      for (j = 0; j < i; j++)
+        args[j] = t->args[j];
+    }
+    if (args != NULL)
+      args[i] = sub;
+  }
+  if (na == t->a && nb == t->b && args == NULL)
+    return t;
+  if (c->m->fuel < 3u) {
+    c->m->fuel = 0u;
+    return nul(FAIL(c, "EVAL_FUEL", "the evaluation takes more than %u steps", EVAL_FUEL_STEPS));
+  }
+  c->m->fuel -= 3u;
+  out = new_core(c, t->kind);
+  if (out == NULL)
+    return NULL;
+  *out = *t;
+  out->a = na;
+  out->b = nb;
+  if (args != NULL)
+    out->args = args;
+  return out;
+}
+
 /* finAll: the body at each literal j below n, with the binder bound
    to j. The core is OP_FIN_CASE (k, body0, ..., body(n-1)). When
    PRE_ANN is non-NULL, BODY_TERM is the remaining peeled grouped lambda
@@ -3535,6 +3746,9 @@ static const Core *check_fin_all(Checker *c, const char *name, const Term *body_
       *c->m->diag = clean;
       return nul(FAIL(c, "FIN_CASE", "the case %llu of Fin %llu fails: %s: %s", (unsigned long long)j, (unsigned long long)n, code, inner));
     }
+    args[j + 1u] = core_subst_word(c, args[j + 1u], 0u, j, 0u);
+    if (args[j + 1u] == NULL)
+      return NULL;
   }
   return core_op(c, OP_FIN_CASE, 0, 0, args, (uint32_t)n + 1u);
 }
@@ -3632,6 +3846,7 @@ done_group:
     const Term *inner_body = t->right;
     const Value *peel_ann = NULL;
     const Core *peel_ann_core = NULL;
+    *c->m->diag = clean;
     if (k > 1u) {
       peeled = *t;
       peeled.names = t->names + 1u;
@@ -3640,9 +3855,12 @@ done_group:
       peeled.left = NULL;
       inner_body = &peeled;
       peel_ann = ann_val;
-      peel_ann_core = ann;
+      if (ann != NULL) {
+        peel_ann_core = core_shift(c->m, ann, 0, 1);
+        if (peel_ann_core == NULL)
+          return NULL;
+      }
     }
-    *c->m->diag = clean;
     body = check_fin_all(c, term_name(t, 0), inner_body, peel_ann, peel_ann_core, hint, fin_cases(hint->dom));
     *type = hint;
     return core_bind(c, CORE_LAM, term_name(t, 0), anns != NULL ? anns[0] : ann, body);
@@ -3808,14 +4026,14 @@ static const Core *elab_inner(Checker *c, const Term *t, const Value *hint, cons
     } else {
       *type = nat_type(c);
     }
-    return finish(c, core_leaf(c, CORE_NAT, t->nat), hint, type);
+    return finish(c, core_leaf(c, CORE_CELL, t->nat), hint, type);
   }
   case TERM_LAM:
     return hint != NULL ? check_lam(c, t, hint, type) : infer_lam(c, t, type);
   case TERM_PI:
     return elab_binder(c, t, CORE_PI, hint, type);
   case TERM_SIGMA:
-    return elab_binder(c, t, CORE_SIGMA, hint, type);
+    return elab_binder(c, t, CORE_QUOT, hint, type);
   case TERM_UNIV:
     if (t->nat >= UNIVERSE_MAX)
       return nul(FAIL(c, "TYPE_UNIVERSE", "Type %llu is above the largest universe Type %u", (unsigned long long)t->nat, UNIVERSE_MAX - 1u));
@@ -3891,14 +4109,12 @@ static int mentions_block(const Checker *c, const Core *t) {
   switch (t->kind) {
   case CORE_VAR:
   case CORE_GLOBAL:
-  case CORE_NAT:
   case CORE_UNIV:
   case CORE_IZERO:
   case CORE_IONE:
     return 0;
   case CORE_LAM:
   case CORE_PI:
-  case CORE_SIGMA:
   case CORE_APP:
   case CORE_PLAM:
   case CORE_IMEET:
@@ -3909,7 +4125,11 @@ static int mentions_block(const Checker *c, const Core *t) {
     return mentions_block(c, t->a) || mentions_block(c, t->b)
         || (t->argc >= 1u && mentions_block(c, t->args[0]))
         || (t->argc >= 2u && mentions_block(c, t->args[1]));
+  case CORE_CELL:
+  case CORE_QUOT:
   case CORE_OP:
+    if (core_sigma(t))
+      return mentions_block(c, t->a) || mentions_block(c, t->b);
     if ((t->op == OP_FAMILY || t->op == OP_FOLD_FAMILY) && in_block(c, t->inst))
       return 1;
     if ((t->op == OP_CTOR || t->op == OP_PROJ) && t->inst < c->m->ctor_count && in_block(c, c->m->ctors[t->inst].family))
@@ -3931,7 +4151,7 @@ static int own_family(const Machine *m, uint32_t fam, const Core *t, uint32_t sh
   const FamilyInfo *f = &m->families[fam];
   uint32_t p = f->param_count;
   uint32_t k;
-  if (t->kind != CORE_OP || t->op != OP_FAMILY || t->inst < f->block_first || t->inst - f->block_first >= f->block_count)
+  if (t->kind != CORE_QUOT || t->op != OP_FAMILY || t->inst < f->block_first || t->inst - f->block_first >= f->block_count)
     return 0;
   if (m->families[t->inst].param_count != p || t->argc != p + m->families[t->inst].index_count)
     return 0;
@@ -4022,7 +4242,7 @@ static int cell_closed(const Core *t, uint32_t depth) {
     return 1;
   if (t->kind == CORE_VAR)
     return t->index < depth;
-  if (t->kind == CORE_PI || t->kind == CORE_SIGMA || t->kind == CORE_LAM)
+  if (t->kind == CORE_PI || core_sigma(t) || t->kind == CORE_LAM)
     step = t->group > 1u ? t->group : 1u;
   else if (t->kind == CORE_PLAM || t->kind == CORE_PATHP)
     step = 1u;
@@ -4129,11 +4349,11 @@ static int check_field(Checker *c, uint32_t fam, const Field *field, const Field
     if (arity >= 1u) {
       if (dom_block)
         return FAIL(c, "REFUSE_CELL", "%s is not a strict W-type: the field %s mentions a family of the block in a function domain; use (b1 : B1) -> ... -> %s with no block family in any domain", c->m->families[fam].name, field->name, c->m->families[fam].name);
-      if (cod->kind == CORE_OP && cod->op == OP_FAMILY && in_block(c, cod->inst))
+      if (cod->kind == CORE_QUOT && cod->op == OP_FAMILY && in_block(c, cod->inst))
         return FAIL(c, "REFUSE_CELL", "%s is not a strict W-type: the function field %s must return %s at its own parameters with no block family in its indices", c->m->families[fam].name, field->name, c->m->families[fam].name);
       return FAIL(c, "REFUSE_CELL", "%s is not a strict W-type: the function field %s returns a nested occurrence of the family; return %s directly instead of wrapping under List, Option or Prod", c->m->families[fam].name, field->name, c->m->families[fam].name);
     }
-    if (t->kind == CORE_OP && t->op == OP_FAMILY && in_block(c, t->inst)) {
+    if (t->kind == CORE_QUOT && t->op == OP_FAMILY && in_block(c, t->inst)) {
       if (!own_family(c->m, fam, t, earlier))
         return FAIL(c, "DOMAIN_FAMILY", "the recursive field %s must have the type %s at its own parameters", field->name, c->m->families[fam].name);
       if (!cod_indices_ok(c, fam, t))
@@ -4529,6 +4749,10 @@ static int check_header(Checker *c, const Decl *d, uint32_t fam, uint32_t first,
   f->ctor_count = (uint32_t)d->ctor_count;
   f->universe = universe;
   f->origin = d->origin;
+  f->complete = 0;
+  f->local_truncation = strcmp(d->name, "Trunc1") == 0;
+  f->private_inputs = strcmp(d->name, "Location") == 0 || strcmp(d->name, "Expression") == 0 ||
+                      strcmp(d->name, "Step") == 0 || strcmp(d->name, "Satisfies") == 0;
   for (i = 0; i < d->ctor_count; i++) {
     memset(&m->ctors[m->ctor_count + i], 0, sizeof m->ctors[0]);
     m->ctors[m->ctor_count + i].family = fam;
@@ -4597,6 +4821,20 @@ static int check_family(Checker *c, const Decl *d) {
   }
   if (count == 1u && has_type_param(&m->families[first]) && !cell_generators(c, d, first))
     return 0;
+  /* Each point operation contributes its tag and every field in order.
+     A path boundary needs a different eliminator, local to Trunc1. */
+  for (s = 0; s < count; s++) {
+    FamilyInfo *f = &m->families[first + s];
+    uint32_t j;
+    if (!f->ctor_count || f->origin != ORIGIN_DOMAIN)
+      return FAIL(c, "REFUSE_QUOTIENT", "a data signature must come from the closed domain");
+    for (j = 0; j < f->ctor_count; j++) {
+      const CtorInfo *op = &m->ctors[f->first_ctor + j];
+      if (op->name == NULL || (op->interval_count && !f->local_truncation))
+        return FAIL(c, "REFUSE_QUOTIENT", "a data observer needs a complete point operation");
+    }
+    f->complete = 1;
+  }
   return 1;
 }
 
@@ -4650,6 +4888,8 @@ int check_program(Arena *arena, const DeclList *decls, Machine *m, Diag *diag) {
   m->arena = arena;
   m->diag = diag;
   m->fuel = EVAL_FUEL_STEPS;
+  if (!presentations_valid())
+    return diag_fail(diag, "REFUSE_QUOTIENT", NULL, "incomplete cell presentation");
   for (i = 0; i < decls->count; i++)
     ctors += decls->items[i].ctor_count;
   m->defs = arena_alloc(arena, (decls->count + 1u) * sizeof *m->defs);

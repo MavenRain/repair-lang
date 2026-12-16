@@ -1,0 +1,5 @@
+def syntaxTree : Syntax rust := leaf rust (bytes nil)
+def version : Bytes -> Program rust :=
+  fun source => programAt rust (revisionAt rust source (bytes nil)) syntaxTree
+def bad : Context rust (version (bytes nil)) ->
+          Context rust (version (bytes (cons 0 nil))) := fun x => x

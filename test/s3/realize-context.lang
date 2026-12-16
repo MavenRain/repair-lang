@@ -1,0 +1,181 @@
+-- Realizing data presentations under finAll specialization, Glue faces,
+-- sym constancy checks, nested wall restriction and non-dependent inference.
+
+def BranchFiber : Fin 2 -> Type 0 := fun k =>
+  flagIf (natEq (finValue 2 k) 0) Nat Nat
+
+def branchRealize : (k : Fin 2) -> Nat := fun k =>
+  realize (BranchFiber k) (pair 1 (finValue 2 k))
+
+law def branchRealizeEta : Path (Fin 2 -> Nat)
+  (fun k => branchRealize k) branchRealize := refl
+
+law def branchRealizeEnds : Path (Prod Nat Nat)
+  (pair (branchRealize 0) (branchRealize 1)) (pair 0 1) := refl
+
+def branchBound : Fin 2 -> Nat := fun k =>
+  flagIf (natEq (finValue 2 k) 0) 2 3
+
+def branchFin : (k : Fin 2) -> Fin (branchBound k) := fun k =>
+  realize (Fin (branchBound k)) (pair 1 (finNeg (branchBound k) 1))
+
+law def branchFinRefl : (k : Fin 2) ->
+  Path (Fin (branchBound k)) (branchFin k) (branchFin k) := fun k => refl
+
+law def branchFinEnds : Path (Prod (Fin 2) (Fin 3))
+  (pair (branchFin 0) (branchFin 1)) (pair 1 2) := refl
+
+def branchFits : (k : Fin 2) -> AddFits (branchBound k) 1 := fun k =>
+  realize (AddFits (branchBound k) 1) (pair 1 fits)
+
+law def branchFitsRefl : (k : Fin 2) ->
+  Path (AddFits (branchBound k) 1) (branchFits k) (branchFits k) := fun k => refl
+
+law def branchFitsEnds : Path (Prod (AddFits 2 1) (AddFits 3 1))
+  (pair (branchFits 0) (branchFits 1)) (pair fits fits) := refl
+
+def GlueNatFace : (i : I) -> Type 0 := fun i =>
+  Glue Nat (is0 i) (fun (_ : I) => [ is0 i -> pack Nat (idEquiv Nat) ])
+
+def faceStep : (i : I) -> (p : Path Nat 1 1) -> Nat := fun i p =>
+  hcomp Nat (is0 i) (fun j => [ is0 i -> realize (GlueNatFace i) (pair 1 (p @ j)) ]) 1
+
+def faceOptionMap : (i : I) -> (p : Path Nat 1 1) ->
+  Option (Fin (faceStep i p)) -> Unit := fun i p o =>
+  option unit (fun _ => unit) (map (fun (x : Fin (faceStep i p)) => x) o)
+
+law def faceSymFin : (i : I) -> (p : Path Nat 1 1) ->
+  (x y : Fin (faceStep i p)) ->
+  Path (Fin (faceStep i p)) x y -> Path (Fin (faceStep i p)) y x :=
+  fun i p x y q => sym q
+
+def GlueFaceBranch : (i : I) -> Type 0 := fun i =>
+  Glue (Fin 3) (is0 i)
+    (fun (_ : I) => [ is0 i -> pack (Fin (realize (GlueNatFace i) (pair 1 3))) (idEquiv (Fin 3)) ])
+
+def glueFaceElem : (i : I) -> GlueFaceBranch i := fun i =>
+  glue (fun (_ : I) => [ is0 i -> 0 ]) 0
+
+def glueFaceUnglue : (i : I) -> Fin 3 := fun i => unglue (glueFaceElem i)
+
+law def glueFaceEnds : Path (Prod (Fin 3) (Fin 3))
+  (pair (glueFaceUnglue i0) (glueFaceUnglue i1))
+  (pair 0 0) := refl
+
+-- Beta-reduced Glue element captured in a system branch environment.
+def GlueBranchBox : (i : I) -> Type 0 := fun i =>
+  (fun (x : GlueNatFace i) =>
+    Glue (Fin (unglue x)) (is0 i)
+      (fun (_ : I) => [ is0 i ->
+        pack (Fin (realize (GlueNatFace i) (pair 1 x)))
+          (idEquiv (Fin (realize (GlueNatFace i) (pair 1 x)))) ]))
+  (glue (fun (_ : I) => [ is0 i -> 3 ]) 3)
+
+def glueBranchElem : (i : I) -> GlueBranchBox i := fun i =>
+  glue (fun (_ : I) => [ is0 i -> 0 ]) 0
+
+law def symGlueBranchBox : (i : I) -> (u v : GlueBranchBox i) ->
+  Path (GlueBranchBox i) u v -> Path (GlueBranchBox i) v u :=
+  fun i u v p => sym p
+
+def glueBranchMap : (i : I) -> Option (GlueBranchBox i) -> Unit := fun i o =>
+  option unit (fun _ => unit) (map (fun (x : GlueBranchBox i) => x) o)
+
+-- Grouped Fin lambda binder annotations shifted across finAll peeling.
+def PeelFlagFin : Flag -> Type 0 := fun _ => Fin 2
+
+def peelFlagFn : (b : Flag) -> (x y : PeelFlagFin b) -> Nat :=
+  fun b => fun (x y : PeelFlagFin b) => realize (BranchFiber x) (pair 1 (finValue 2 x))
+
+def PeelNatFin : Nat -> Type 0 := fun _ => Fin 2
+
+def peelWallFn : (n : Nat) -> (x y : PeelNatFin n) -> Nat :=
+  fun n => fun (x y : PeelNatFin n) => realize (BranchFiber x) (pair 1 0)
+
+law def peelHcompConst : (i : I) -> (n : Nat) ->
+  Path ((x y : PeelNatFin n) -> Nat)
+    (hcomp ((x y : PeelNatFin n) -> Nat) (is0 i)
+      (fun (j : I) => [ is0 i -> fun (x y : PeelNatFin n) => realize (BranchFiber x) (pair 1 0) ])
+      (peelWallFn n))
+    (peelWallFn n) :=
+  fun i n => refl
+
+-- Nested wall restriction through Kan closures must not collide on levels.
+def nestedWallInner : (j : I) -> (x : Nat) -> Nat := fun j x =>
+  (fun (u : Prod Nat Nat) =>
+    hcomp Nat (is0 j) (fun m => [ is0 j -> (fun (_ : I) => first u) m ]) (first u))
+  (pair x 0)
+
+def nestedWallBox : (i j : I) -> (p : Path (Nat -> Nat) (nestedWallInner j) (nestedWallInner j)) -> Nat -> Nat :=
+  fun i j p => hcomp (Nat -> Nat) (is0 i) (fun w => [ is0 i -> p @ w ]) (nestedWallInner j)
+
+def nestedWallOuter : (i j : I) -> (p : Path (Nat -> Nat) (nestedWallInner j) (nestedWallInner j)) -> Nat :=
+  fun i j p =>
+    (fun (k : Nat -> Nat) =>
+      hcomp Nat (is0 i) (fun w => [ is0 i -> (fun (_ : I) => k 0) w ]) (k 0))
+    (nestedWallBox i j p)
+
+law def nestedWallRefl : (i j : I) ->
+  (p : Path (Nat -> Nat) (nestedWallInner j) (nestedWallInner j)) ->
+  Path Nat (nestedWallOuter i j p) (nestedWallOuter i j p) :=
+  fun i j p => refl
+
+def nestedGlueHcomp : (i j : I) -> (p : (x : Nat) -> Path Nat x x) ->
+  (fun (h : Nat -> Nat) =>
+    Glue Nat (is0 j) (fun (_ : I) => [ is0 j -> pack ((fun (_ : Nat) => Nat) (h 0)) (idEquiv Nat) ])
+  ) (hcomp (Nat -> Nat) (is0 j)
+      (fun (k : I) => [ is0 j -> fun (x : Nat) =>
+        (fun (c : Prod Nat Nat) =>
+          hfill Nat i0 k (is0 i) (fun (m : I) => [ is0 i -> p x @ m ]) x
+        ) (pair 0 0)
+      ])
+      (fun (x : Nat) => x)) :=
+  fun i j p => glue (fun (_ : I) => [ is0 j -> 0 ]) 0
+
+-- Kan system branch application restricts captured Glue arguments on the face.
+def fnGlueNat : (i : I) -> (p : Path Nat 1 1) -> GlueNatFace i -> Nat := fun i p =>
+  hcomp (GlueNatFace i -> Nat) (is0 i)
+    (fun j => [ is0 i -> fun (x : Nat) => natSub (natSub x 0) (natSub (p @ j) (p @ j)) ])
+    (fun (x : GlueNatFace i) => natSub (natSub (unglue x) 0) 0)
+
+def applyGlueNat : (i : I) -> (p : Path Nat 1 1) -> Nat := fun i p =>
+  fnGlueNat i p (glue (fun (_ : I) => [ is0 i -> 3 ]) 3)
+
+def fnGlueRealize : (i : I) -> (p : Path Nat 1 1) -> GlueNatFace i -> Nat := fun i p =>
+  hcomp (GlueNatFace i -> Nat) (is0 i)
+    (fun j => [ is0 i -> fun (x : Nat) => natSub (realize (GlueNatFace i) (pair 1 x)) (natSub (p @ j) (p @ j)) ])
+    (fun (x : GlueNatFace i) => natSub (unglue x) 0)
+
+def applyGlueRealize : (i : I) -> (p : Path Nat 1 1) -> Nat := fun i p =>
+  fnGlueRealize i p (glue (fun (_ : I) => [ is0 i -> 3 ]) 3)
+
+law def applyGlueKanRefl : (i : I) -> (p : Path Nat 1 1) ->
+  Path (Prod Nat Nat)
+    (pair (applyGlueNat i p) (applyGlueRealize i p))
+    (pair (applyGlueNat i p) (applyGlueRealize i p)) :=
+  fun i p => refl
+
+-- Reduced Glue presentations captured in system branches survive face restriction.
+def EmptyGlue : Type 0 :=
+  Glue Nat (is0 i1) (fun (_ : I) => [ is0 i1 -> pack Nat (idEquiv Nat) ])
+
+def NestedGlue : (i : I) -> Type 0 := fun i =>
+  (fun (T : Type 0) (e : Equiv T Nat) =>
+    Glue Nat (is0 i) (fun (_ : I) => [ is0 i -> pack T e ]))
+  EmptyGlue (idEquiv Nat)
+
+def nestedGlueElem : (i : I) -> NestedGlue i := fun i =>
+  glue (fun (_ : I) => [ is0 i -> glue (fun (_ : I) => [ is0 i1 -> 0 ]) 0 ]) 0
+
+def NestedFaceGlue : (i : I) -> Type 0 := fun i =>
+  (fun (x : GlueNatFace i) (T : Type 0) (e : Equiv T Nat) =>
+    Glue Nat (is0 i) (fun (_ : I) => [ is0 i ->
+      pack ((fun (_ : Nat) => T) (realize (GlueNatFace i) (pair 1 x))) e ]))
+  (glue (fun (_ : I) => [ is0 i -> 3 ]) 3) EmptyGlue (idEquiv Nat)
+
+def nestedFaceElem : (i : I) -> NestedFaceGlue i := fun i =>
+  glue (fun (_ : I) => [ is0 i -> glue (fun (_ : I) => [ is0 i1 -> 0 ]) 0 ]) 0
+
+law def nestedGlueEnds : Path (Prod Nat Nat)
+  (pair (unglue (nestedGlueElem i0)) (unglue (nestedFaceElem i0)))
+  (pair 0 0) := refl

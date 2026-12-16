@@ -1,0 +1,2 @@
+def mint : (l : Language) -> (p : Program l) -> (g : Context l p) ->
+  (t : Ty l) -> Syntax l -> Expression l p g t := fun l p g t tree => scoped l p g t tree

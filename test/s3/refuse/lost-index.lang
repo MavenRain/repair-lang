@@ -1,0 +1,4 @@
+def bad : (l : Language) -> (p q : Program l) -> (a : Path (Program l) p q) ->
+  (g : Context l p) -> (t : Ty l) -> Location l p g t ->
+  Location l q (coe (fun i => Context l (a @ i)) i0 i1 g) t :=
+  fun l p q a g t site => site

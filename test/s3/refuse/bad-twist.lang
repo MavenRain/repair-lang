@@ -1,0 +1,4 @@
+-- Identity is involutive but does not reverse this noncommuting product.
+def bad : Twisted 5 :=
+  pack 0 (pack motionProduct (pack (fun x => x)
+    (pair (fun x => refl) (pair (fun x y z => refl) (fun x y => refl)))))

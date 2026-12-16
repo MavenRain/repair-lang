@@ -1,0 +1,2 @@
+def bad : (l : Language) -> (p q : Program l) -> Edit l p -> Transformation l p q :=
+  fun l p q e => e

@@ -1,0 +1,26 @@
+-- The first argument of Context is a language, not a field type.
+law def carryScope : (l : Language) -> (p q : Program l) -> (a : Path (Program l) p q) ->
+  (s : Bytes) -> Path (Context l q)
+    (coe (fun i => Context l (a @ i)) i0 i1 (scopeAt l p s)) (scopeAt l q s) :=
+  fun l p q a s => refl
+
+law def carrySyntax : (l k : Language) -> (a : Path Language l k) -> (s : Bytes) ->
+  Path (Syntax k)
+    (coe (fun i => Syntax (a @ i)) i0 i1 (fork l (leaf l s) (leaf l (bytes nil))))
+    (fork k (leaf k s) (leaf k (bytes nil))) :=
+  fun l k a s => refl
+
+law def programBack : (l k : Language) -> (a : Path Language l k) ->
+  (s flags : Bytes) -> Path (Program l)
+    (coe (fun i => Program (a @ i)) i1 i0 (programAt k (revisionAt k s flags) (leaf k s)))
+    (programAt l (revisionAt l s flags) (leaf l s)) := fun l k a s flags => refl
+
+law def carryEdit : (l : Language) -> (p q : Program l) -> (a : Path (Program l) p q) ->
+  (g : Context l p) -> (t : Ty l) -> (loc : Location l p g t) ->
+  (x : Expression l p g t) ->
+  Path (Edit l q)
+    (coe (fun i => Edit l (a @ i)) i0 i1 (replace l p g t loc x))
+    (replace l q (coe (fun i => Context l (a @ i)) i0 i1 g) t
+      (coe (fun i => Location l (a @ i) (coe (fun j => Context l (a @ j)) i0 i g) t) i0 i1 loc)
+      (coe (fun i => Expression l (a @ i) (coe (fun j => Context l (a @ j)) i0 i g) t) i0 i1 x)) :=
+  fun l p q a g t loc x => refl

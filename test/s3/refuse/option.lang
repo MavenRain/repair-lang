@@ -1,0 +1,2 @@
+law def bad : Path (Option Unit)
+  (realize (Option Unit) (pair 1 (some unit))) none := refl

@@ -1,0 +1,31 @@
+-- Two observers, each at its exact payload type. Each discards a mark.
+def views : (A : Type 0) -> CoCell (Cell A) -> Prod A A :=
+  fun A w => pair (extract A (w 0)) (extract A (w 1))
+
+def bothReadings : (A : Type 0) -> CoCell (Cell A) -> Quot (Prod A A) :=
+  fun A w => classOf (Prod A A) (cellReturn (Prod A A) (views A w))
+
+def canonical : (A : Type 0) -> Prod A A -> CoCell (Cell A) :=
+  fun A v k => cellReturn A (flagIf (natEq (finValue 2 k) 0) (first v) (second v))
+
+def ViewMap : (A B : Type 0) -> (CoCell (Cell A) -> B) -> Type 0 :=
+  fun A B f => (x y : CoCell (Cell A)) -> Path (Prod A A) (views A x) (views A y) ->
+    Path B (f x) (f y)
+
+def onBoth : (A B : Type 0) -> (f : CoCell (Cell A) -> B) -> ViewMap A B f ->
+  Quot (Prod A A) -> B := fun A B f r q => f (canonical A (reading q))
+
+law def agreesOnBoth : (A B : Type 0) -> (f : CoCell (Cell A) -> B) -> (r : ViewMap A B f) ->
+  (x : CoCell (Cell A)) -> Path B (onBoth A B f r (bothReadings A x)) (f x) :=
+  fun A B f r x => r (canonical A (views A x)) x refl
+
+law def reflectBoth : (A : Type 0) -> (x y : CoCell (Cell A)) ->
+  Path (Quot (Prod A A)) (bothReadings A x) (bothReadings A y) ->
+  Path (Prod A A) (views A x) (views A y) := fun A x y p i => reading (p @ i)
+
+law def sameObservations : (l : Language) -> (p : Program l) ->
+  (g : Context l p) -> (t : Ty l) -> (x : CoCell (Cell (Location l p g t))) ->
+  Path (Quot (Prod (Location l p g t) (Location l p g t)))
+    (bothReadings (Location l p g t) x)
+    (bothReadings (Location l p g t) (fun k => mark (Location l p g t) (x k))) :=
+  fun l p g t x => refl

@@ -9,7 +9,8 @@ DRIVER = src/driver.c $(FRONT) $(TARGET)
 SRC = src/main.c $(DRIVER)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
 HEADERS = $(wildcard src/*.h src/front/*.h src/front/*.inc)
-GUEST_FILES = examples/checked.lang examples/universes.lang $(wildcard test/s2/*.lang) -- $(wildcard test/s2/refuse/*.lang)
+GUEST_FILES = examples/checked.lang examples/universes.lang $(wildcard test/s2/*.lang test/s3/*.lang) \
+              -- $(wildcard test/s2/refuse/*.lang) -- $(wildcard test/s3/refuse/*.lang)
 SANITIZE = $(CFLAGS) -Wextra -Wswitch-enum -O1 -fsanitize=undefined -fno-sanitize-recover=undefined
 
 .PHONY: build check check-guests check-wasm check-resources check-dashes check-clang check-sanitize clean
@@ -74,11 +75,13 @@ check-sanitize: build/domain.c
 	build/vector-sanitize
 	cmp build/word.eval build/word.want
 	cmp build/ops.eval build/ops.want
+	cmp build/cells.eval build/cells.want
 
 check-wasm: build/langc build/vectors
 	build/vectors
 	cmp build/word.eval build/word.want
 	cmp build/ops.eval build/ops.want
+	cmp build/cells.eval build/cells.want
 	build/langc check examples/checked.lang > build/cli-check.got
 	build/langc eval examples/checked.lang priceOr 19 23 0 > build/cli-eval.got
 	build/langc ir examples/checked.lang > /dev/null
@@ -87,6 +90,7 @@ check-wasm: build/langc build/vectors
 	build/langc build examples/checked.lang -o build/checked-rt.wasm --runtime
 	build/langc build test/s2/word.lang -o build/word.wasm
 	build/langc build test/s2/checked-ops.lang -o build/ops.wasm
+	build/langc build test/s3/scalar.lang -o build/cells.wasm
 	build/langc build test/s2/residual-bounds.lang -o build/limits.wasm
 	build/langc build test/s2/limits.lang -o build/s2-limits.wasm
 	build/langc build test/s2/safety.lang -o build/safety.wasm
@@ -99,6 +103,8 @@ check-wasm: build/langc build/vectors
 	wasm-objdump -x build/word.wasm > /dev/null
 	wasm-validate build/ops.wasm
 	wasm-objdump -x build/ops.wasm > /dev/null
+	wasm-validate build/cells.wasm
+	wasm-objdump -x build/cells.wasm > /dev/null
 	wasm-validate build/limits.wasm
 	wasm-objdump -x build/limits.wasm > /dev/null
 	wasm-validate build/s2-limits.wasm
@@ -109,8 +115,10 @@ check-wasm: build/langc build/vectors
 	wasm-objdump -x build/universes.wasm > /dev/null
 	node test/run-wasm.mjs build/word.wasm - < build/word.calls > build/word.got
 	node test/run-wasm.mjs build/ops.wasm - < build/ops.calls > build/ops.got
+	node test/run-wasm.mjs build/cells.wasm - < build/cells.calls > build/cells.got
 	cmp build/word.got build/word.want
 	cmp build/ops.got build/ops.want
+	cmp build/cells.got build/cells.want
 	node test/run-wasm.mjs build/word.wasm - < test/raw-flag.calls > build/raw-flag.got
 	cmp build/raw-flag.got test/raw-flag.want
 	node test/run-wasm.mjs build/limits.wasm - < test/limits.calls > build/limits.got

@@ -1,0 +1,1 @@
+def bad : Prod Flag Nat := realize (Prod Flag Nat) (pair 1 (pair 0 flagNo))

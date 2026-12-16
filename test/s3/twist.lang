@@ -1,0 +1,30 @@
+-- Zero is idle. The other four observations are the arrows between two points.
+law def motionUnitsAndTwist : (x : Fin 5) ->
+  Path (Prod (Fin 5) (Prod (Fin 5) (Fin 5)))
+    (pair (motionProduct 0 x) (pair (motionProduct x 0) (motionTwist (motionTwist x))))
+    (pair x (pair x x)) := fun x => refl
+
+law def motionAssociates : (x y z : Fin 5) ->
+  Path (Fin 5) (motionProduct (motionProduct x y) z)
+    (motionProduct x (motionProduct y z)) := fun x y z => refl
+
+law def reverseProduct : (x y : Fin 5) ->
+  Path (Fin 5) (motionTwist (motionProduct x y))
+    (motionProduct (motionTwist y) (motionTwist x)) :=
+  fun x y => refl
+
+def observedMotion : Twisted 5 :=
+  pack 0 (pack motionProduct (pack motionTwist
+    (pair motionUnitsAndTwist (pair motionAssociates reverseProduct))))
+
+law def orderMatters : Path (Prod (Fin 5) (Prod (Fin 5) (Fin 5)))
+  (pair (motionProduct 1 4) (pair (motionProduct 4 1) (motionTwist (motionProduct 1 4))))
+  (pair 2 (pair 3 3)) := refl
+
+law def cyclic : (x y : Fin 3) ->
+  Path (Fin 3) (finNeg 3 (finAdd 3 x y)) (finAdd 3 (finNeg 3 y) (finNeg 3 x)) :=
+  fun x y => refl
+
+def rotations : Twisted 3 :=
+  pack 0 (pack (fun x y => finAdd 3 x y) (pack (fun x => finNeg 3 x)
+    (pair (fun x => refl) (pair (fun x y z => refl) cyclic))))

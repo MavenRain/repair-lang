@@ -1,0 +1,3 @@
+def bad : (l : Language) -> (p : Program l) -> (g h : Context l p) ->
+  (a : Ty l) -> Location l p g a -> Expression l p h a -> Edit l p :=
+  fun l p g h a loc x => replace l p g a loc x

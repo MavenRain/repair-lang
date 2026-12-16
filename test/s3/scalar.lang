@@ -1,0 +1,32 @@
+def wordView : Cell Nat -> Nat := fun x => second x
+def wordRespects : Respects Nat Nat wordView := fun x y p => p
+
+def readCell : Flag -> Nat -> Nat := fun b x =>
+  descend Nat Nat wordView wordRespects (classOf Nat (pair (flagIf b 0 1) x))
+
+def addCell : Nat -> Nat -> Nat -> Nat := fun a b fallback =>
+  option fallback
+    (fun w => natAdd a b (realize (AddFits a b) (pair 1 w)))
+    (realize (Option (AddFits a b)) (pair 1 (addFits a b)))
+
+def divCell : Nat -> Nat -> Nat -> Nat := fun a b fallback =>
+  option fallback
+    (fun d => natDiv a (realize (NonZero Nat) (pair 1 d)))
+    (realize (Option (NonZero Nat)) (pair 0 (nonZero b)))
+
+def readLeaf : Bytes -> Nat := fun b =>
+  fold (fun k rest => finValue 256 k) 0 (octets (realize Bytes (pair 1 b)))
+
+def treeByte : Nat :=
+  fold readLeaf (fun x y => x)
+    (realize (Syntax rust) (pair 1
+      (fork rust (leaf rust (bytes (cons 255 nil))) (leaf rust (bytes nil)))))
+
+law def openCell : (b : Flag) -> (n : Nat) -> Path Nat (readCell b n) n :=
+  fun b n => refl
+
+law def wordResults : Path (Prod Nat (Prod Nat (Prod Nat (Prod Nat Nat))))
+  (pair treeByte
+    (pair (addCell 19 23 0) (pair (addCell 18446744073709551615 1 73)
+      (pair (divCell 18446744073709551615 1 0) (divCell 10 0 41)))))
+  (pair 255 (pair 42 (pair 73 (pair 18446744073709551615 41)))) := refl

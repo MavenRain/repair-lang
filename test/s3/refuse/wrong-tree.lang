@@ -1,0 +1,4 @@
+def source : Revision rust := revisionAt rust (bytes nil) (bytes nil)
+def p : Program rust := programAt rust source (leaf rust (bytes nil))
+def q : Program rust := programAt rust source (fork rust (leaf rust (bytes nil)) (leaf rust (bytes nil)))
+def exchangeTree : Edit rust p -> Edit rust q := fun e => e

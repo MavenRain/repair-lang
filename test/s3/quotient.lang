@@ -1,0 +1,47 @@
+-- An image stores only the typed reading. The mark is unobservable.
+def IndexReading : Type 0 := Prod (Fin 3) (Option (Fin 4))
+def readIndex : Cell IndexReading -> IndexReading := fun c => second c
+def indexed : IndexReading := pair 2 (some 3)
+def primary : Cell IndexReading := pair 0 indexed
+def relayed : Cell IndexReading := pair 1 indexed
+def other : Cell IndexReading := pair 1 (pair 2 none)
+
+law def sameReading : Agree IndexReading primary relayed := refl
+
+law def identify : Path (Quot IndexReading)
+  (classOf IndexReading primary) (classOf IndexReading relayed) := refl
+
+def keepReading : Respects IndexReading IndexReading readIndex :=
+  fun x y p => p
+
+def recover : Quot IndexReading -> IndexReading :=
+  descend IndexReading IndexReading readIndex keepReading
+
+law def distinguish : Path (Prod IndexReading IndexReading)
+  (pair (recover (classOf IndexReading relayed))
+        (recover (classOf IndexReading other)))
+  (pair indexed (pair 2 none)) := refl
+
+law def imageInduction : (A : Type 0) -> (v : Quot A) ->
+  Path (Quot A) (classOf A (cellReturn A (reading v))) v :=
+  fun A v => elim (fun w => Path (Quot A) (classOf A (cellReturn A (reading w))) w)
+    (fun x => refl) v
+
+law def imageAgreement : (A : Type 0) -> (x y : Cell A) -> Agree A x y ->
+  Path (Quot A) (classOf A x) (classOf A y) :=
+  fun A x y p i => classOf A (cellReturn A (p @ i))
+
+law def reflectAgreement : (A : Type 0) -> (x y : Cell A) ->
+  Path (Quot A) (classOf A x) (classOf A y) -> Agree A x y :=
+  fun A x y p i => reading (p @ i)
+
+law def respectsBeta : (A B : Type 0) -> (f : Cell A -> B) ->
+  (r : Respects A B f) -> (x : Cell A) ->
+  Path B (descend A B f r (classOf A x)) (f x) :=
+  fun A B f r x => r (cellReturn A (second x)) x refl
+
+law def readingFamily : (F : (i : I) -> Type 0) ->
+  (x : Cell (F i0)) -> (y : Cell (F i1)) ->
+  PathP (fun i => Cell (F i)) x y ->
+  PathP (fun i => Quot (F i)) (classOf (F i0) x) (classOf (F i1) y) :=
+  fun F x y p i => classOf (F i) (p @ i)

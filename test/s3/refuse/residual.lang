@@ -1,0 +1,3 @@
+def bad : Flag -> Nat := fun b =>
+  fold (fun x rest => x) 0
+    (realize (List Nat) (pair 1 (flagIf b (cons 1 nil) (cons 2 nil))))

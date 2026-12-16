@@ -1,0 +1,24 @@
+def code : Bytes := bytes (cons 0 (cons 255 nil))
+def sample : Syntax rust := fork rust (leaf rust code) (leaf rust (bytes nil))
+
+def byteView : Bytes -> List (Fin 256) := fun s =>
+  octets (realize Bytes (pair 1 s))
+
+def treeView : (l : Language) -> Syntax l -> Syntax l :=
+  fun l t => fold (fun b => leaf l b) (fun x y => fork l x y)
+    (realize (Syntax l) (pair 1 t))
+
+law def readBytes : (xs : List (Fin 256)) ->
+  Path (List (Fin 256)) (byteView (bytes xs)) xs := fun xs => refl
+
+law def leafBytes : (l : Language) -> (s : Bytes) ->
+  Path (Syntax l) (treeView l (leaf l s)) (leaf l s) := fun l s => refl
+
+law def treeRecursion : (l : Language) -> (x y : Syntax l) ->
+  Path (Syntax l) (treeView l (fork l x y))
+    (fork l (treeView l x) (treeView l y)) := fun l x y => refl
+
+law def adapterData :
+  Path (Prod (List (Fin 256)) (Syntax rust))
+    (pair (byteView code) (treeView rust sample))
+    (pair (cons 0 (cons 255 nil)) sample) := refl

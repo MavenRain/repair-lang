@@ -1,0 +1,3 @@
+def leak : Cell (Fin 3) -> Fin 2 := fun x => first x
+def bad : Quot (Fin 3) -> Fin 2 :=
+  descend (Fin 3) (Fin 2) leak (fun x y agreement => refl)

@@ -1,0 +1,4 @@
+def bad : (l : Language) -> (F : Program l -> Type 0) -> (act : Action l F) ->
+  (p q : Program l) -> (f : Transformation l p q) -> (g : Transformation l q p) ->
+  Path (F p -> F p) (compose l p q p f g F act) (identity l p F act) ->
+  Reversible l F act p q f := fun l F act p q f g r => pack g r

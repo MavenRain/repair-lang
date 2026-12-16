@@ -1,0 +1,131 @@
+-- Identity and sequencing keep both endpoint programs.
+law def transformUnits : (l : Language) -> (p q : Program l) ->
+  (f : Transformation l p q) ->
+  Path (Prod (Transformation l p q) (Transformation l p q))
+    (pair (compose l p p q (identity l p) f) (compose l p q q f (identity l q)))
+    (pair f f) := fun l p q f => refl
+
+law def transformAssoc : (l : Language) -> (p q r s : Program l) ->
+  (f : Transformation l p q) -> (g : Transformation l q r) ->
+  (h : Transformation l r s) ->
+  Path (Transformation l p s)
+    (compose l p r s (compose l p q r f g) h)
+    (compose l p q s f (compose l q r s g h)) := fun l p q r s f g h => refl
+
+-- Concrete distinct programs for non-trivial reversibility and independence.
+def taggedProgram : Fin 256 -> Program rust := fun tag =>
+  programAt rust
+    (revisionAt rust (bytes (cons tag nil)) (bytes nil))
+    (leaf rust (bytes (cons tag nil)))
+
+def programTag : Program rust -> Nat := fun p =>
+  fold (fun b _ => finValue 256 b) 0 (octets (sourceBytes (revision p)))
+
+-- Non-identity, non-self-inverse Fin 3 action (+1 forward, +2 backward).
+def shiftState : Program rust -> Type 0 := fun _ => Fin 3
+
+def shiftAction : Action rust shiftState := fun x y _ v =>
+  flagIf (natEq (programTag y) 1) (finAdd 3 v 1) (finAdd 3 v 2)
+
+def stepForwardBack : (v : Fin 3) -> Path (Fin 3) (finAdd 3 (finAdd 3 v 1) 2) v :=
+  fun v => refl
+
+def stepBackForward : (v : Fin 3) -> Path (Fin 3) (finAdd 3 (finAdd 3 v 2) 1) v :=
+  fun v => refl
+
+def reversibleStep : (a : Step rust (taggedProgram 0) (taggedProgram 1)) ->
+  (b : Step rust (taggedProgram 1) (taggedProgram 0)) ->
+  Reversible rust shiftState shiftAction
+    (taggedProgram 0) (taggedProgram 1)
+    (singleStep rust (taggedProgram 0) (taggedProgram 1) a) :=
+  fun a b =>
+    pack (singleStep rust (taggedProgram 1) (taggedProgram 0) b)
+      (fun i => pair (fun v => stepForwardBack v @ i) (fun v => stepBackForward v @ i))
+
+law def roundTrip : (a : Step rust (taggedProgram 0) (taggedProgram 1)) ->
+  (b : Step rust (taggedProgram 1) (taggedProgram 0)) ->
+  Path (Prod (Transformation rust (taggedProgram 1) (taggedProgram 0))
+             (Prod (Fin 3 -> Fin 3) (Fin 3 -> Fin 3)))
+    (pair (undo rust shiftState shiftAction (taggedProgram 0) (taggedProgram 1)
+            (singleStep rust (taggedProgram 0) (taggedProgram 1) a)
+            (reversibleStep a b))
+          (pair (compose rust (taggedProgram 0) (taggedProgram 1) (taggedProgram 0)
+                  (singleStep rust (taggedProgram 0) (taggedProgram 1) a)
+                  (undo rust shiftState shiftAction (taggedProgram 0) (taggedProgram 1)
+                    (singleStep rust (taggedProgram 0) (taggedProgram 1) a)
+                    (reversibleStep a b))
+                  shiftState shiftAction)
+                (compose rust (taggedProgram 1) (taggedProgram 0) (taggedProgram 1)
+                  (undo rust shiftState shiftAction (taggedProgram 0) (taggedProgram 1)
+                    (singleStep rust (taggedProgram 0) (taggedProgram 1) a)
+                    (reversibleStep a b))
+                  (singleStep rust (taggedProgram 0) (taggedProgram 1) a)
+                  shiftState shiftAction)))
+    (pair (singleStep rust (taggedProgram 1) (taggedProgram 0) b)
+          (pair (identity rust (taggedProgram 0) shiftState shiftAction)
+                (identity rust (taggedProgram 1) shiftState shiftAction))) :=
+  fun a b i =>
+    pair (singleStep rust (taggedProgram 1) (taggedProgram 0) b)
+      (payload (reversibleStep a b) @ i)
+
+-- Commuting diamond with pairwise distinct concrete programs (midpoints 1 and 2)
+-- updating two independent slots in Prod (Fin 2) (Fin 3).
+def slotState : Program rust -> Type 0 := fun _ => Prod (Fin 2) (Fin 3)
+
+def slotAction : Action rust slotState := fun x y _ v =>
+  flagIf (natEq (natMod (natSub (programTag y) (programTag x)) 2) 1)
+    (pair (finAdd 2 (first v) 1) (second v))
+    (pair (first v) (finAdd 3 (second v) 1))
+
+def independentDiamond :
+  (a : Step rust (taggedProgram 0) (taggedProgram 1)) ->
+  (b : Step rust (taggedProgram 1) (taggedProgram 3)) ->
+  (c : Step rust (taggedProgram 0) (taggedProgram 2)) ->
+  (d : Step rust (taggedProgram 2) (taggedProgram 3)) ->
+  Independent rust slotState slotAction
+    (taggedProgram 0) (taggedProgram 1) (taggedProgram 2) (taggedProgram 3)
+    (singleStep rust (taggedProgram 0) (taggedProgram 1) a)
+    (singleStep rust (taggedProgram 1) (taggedProgram 3) b)
+    (singleStep rust (taggedProgram 0) (taggedProgram 2) c)
+    (singleStep rust (taggedProgram 2) (taggedProgram 3) d) :=
+  fun a b c d => refl
+
+law def exchange :
+  (a : Step rust (taggedProgram 0) (taggedProgram 1)) ->
+  (b : Step rust (taggedProgram 1) (taggedProgram 3)) ->
+  (c : Step rust (taggedProgram 0) (taggedProgram 2)) ->
+  (d : Step rust (taggedProgram 2) (taggedProgram 3)) ->
+  Path (Prod (Fin 2) (Fin 3) -> Prod (Fin 2) (Fin 3))
+    (compose rust (taggedProgram 0) (taggedProgram 1) (taggedProgram 3)
+      (singleStep rust (taggedProgram 0) (taggedProgram 1) a)
+      (singleStep rust (taggedProgram 1) (taggedProgram 3) b)
+      slotState slotAction)
+    (compose rust (taggedProgram 0) (taggedProgram 2) (taggedProgram 3)
+      (singleStep rust (taggedProgram 0) (taggedProgram 2) c)
+      (singleStep rust (taggedProgram 2) (taggedProgram 3) d)
+      slotState slotAction) :=
+  fun a b c d =>
+    commute rust slotState slotAction
+      (taggedProgram 0) (taggedProgram 1) (taggedProgram 2) (taggedProgram 3)
+      (singleStep rust (taggedProgram 0) (taggedProgram 1) a)
+      (singleStep rust (taggedProgram 1) (taggedProgram 3) b)
+      (singleStep rust (taggedProgram 0) (taggedProgram 2) c)
+      (singleStep rust (taggedProgram 2) (taggedProgram 3) d)
+      (independentDiamond a b c d)
+
+law def slotEffects :
+  (a : Step rust (taggedProgram 0) (taggedProgram 1)) ->
+  (b : Step rust (taggedProgram 1) (taggedProgram 3)) ->
+  (c : Step rust (taggedProgram 0) (taggedProgram 2)) ->
+  Path (Prod (Prod (Fin 2) (Fin 3))
+         (Prod (Prod (Fin 2) (Fin 3)) (Prod (Fin 2) (Fin 3))))
+    (pair (singleStep rust (taggedProgram 0) (taggedProgram 1) a
+            slotState slotAction (pair 0 0))
+          (pair (singleStep rust (taggedProgram 0) (taggedProgram 2) c
+                  slotState slotAction (pair 0 0))
+                (compose rust (taggedProgram 0) (taggedProgram 1) (taggedProgram 3)
+                  (singleStep rust (taggedProgram 0) (taggedProgram 1) a)
+                  (singleStep rust (taggedProgram 1) (taggedProgram 3) b)
+                  slotState slotAction (pair 0 0))))
+    (pair (pair 1 0) (pair (pair 0 1) (pair 1 1))) :=
+  fun a b c => refl

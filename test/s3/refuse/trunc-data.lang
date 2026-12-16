@@ -1,0 +1,2 @@
+def notData : (A : Type 0) -> Cell (Trunc1 A) -> Trunc1 A :=
+  fun A x => realize (Trunc1 A) x

@@ -1,0 +1,40 @@
+law def languages : Path (Prod Language Language)
+  (pair (realize Language (pair 1 rust)) (realize Language (pair 0 lean)))
+  (pair rust lean) := refl
+
+law def sourceAndConfig : (l : Language) -> (source config : Bytes) ->
+  Path (Revision l) (realize (Revision l) (pair 1 (revisionAt l source config)))
+    (revisionAt l source config) := fun l source config => refl
+
+law def declared : (l : Language) -> (p : Program l) -> (a b : Bytes) ->
+  Path (Prod (Context l p) (Prod (Ty l) (Specification l)))
+    (pair (realize (Context l p) (pair 1 (scopeAt l p a)))
+      (pair (realize (Ty l) (pair 0 (targetTy l b)))
+        (realize (Specification l) (pair 1 (frozenSpec l a b)))))
+    (pair (scopeAt l p a) (pair (targetTy l b) (frozenSpec l a b))) :=
+  fun l p a b => refl
+
+law def checkedInputs : (l : Language) -> (p : Program l) ->
+  (g : Context l p) -> (t : Ty l) -> (atSite : Location l p g t) ->
+  (x : Expression l p g t) ->
+  Path (Prod (Location l p g t) (Expression l p g t))
+    (pair (realize (Location l p g t) (pair 1 atSite))
+          (realize (Expression l p g t) (pair 0 x)))
+    (pair atSite x) := fun l p g t atSite x => refl
+
+law def unresolved : (l : Language) -> (q : Program l) -> (s : Specification l) ->
+  (w : Cell (Outcome (Satisfies l q s))) ->
+  Path (Outcome (Satisfies l q s)) (realize (Outcome (Satisfies l q s)) w)
+    (reading (classOf (Outcome (Satisfies l q s)) w)) := fun l q s w => refl
+
+law def keepProof : (l : Language) -> (q : Program l) -> (s : Specification l) ->
+  (e : Satisfies l q s) -> Path (Satisfies l q s)
+    (realize (Satisfies l q s) (pair 1 e)) e := fun l q s e => refl
+
+def Package : Type 1 := Sigma (A : Type 0) A
+
+law def keepFamily : (A : Type 0) -> (x : A) ->
+  Path Package (realize Package (pair 1 (pack A x))) (pack A x) := fun A x => refl
+
+law def neutralList : (A : Type 0) -> (w : Cell (List A)) ->
+  Path (List A) (realize (List A) w) (second w) := fun A w => refl

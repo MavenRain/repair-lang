@@ -1,0 +1,2 @@
+def bad : (l : Language) -> (p : Program l) -> (s : Specification l) ->
+  Satisfies l p s := fun l p s => certified l p s (bytes nil)

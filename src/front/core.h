@@ -16,12 +16,14 @@
 #define FOLD_LIMIT 4096u
 #define DIM_ATOM_LIMIT 96u
 #define FACE_LIMIT 256u
-#define KAN_FRESH_BASE   0x01000000u
-#define PROBE_LEVEL_BASE 0x08000000u
-#define TRANSP_CONV_BASE 0x10000000u
+#define KAN_FRESH_BASE      0x01000000u
+#define PROBE_LEVEL_BASE    0x08000000u
+#define TRANSP_CONV_BASE    0x10000000u
+#define SYNTH_LEVEL_STRIDE  0x00010000u
 
 /* The core names: type formers, constructors and operations. */
 typedef enum {
+  /* Closed presentation heads, through OP_FAMILY. */
   OP_NAT,
   OP_FLAG,
   OP_UNIT,
@@ -29,7 +31,13 @@ typedef enum {
   OP_SUM,
   OP_OPTION,
   OP_LIST,
+  OP_FIN,
+  OP_NONZERO,
+  OP_ADD_FITS,
+  OP_MUL_FITS,
+  OP_SIGMA,       /* the second observation depends on the first */
   OP_FAMILY,
+  /* Point operations, through OP_CTOR. */
   OP_UNIT_VAL,
   OP_FLAG_YES,
   OP_FLAG_NO,
@@ -41,7 +49,10 @@ typedef enum {
   OP_NIL,
   OP_CONS,
   OP_PACK,
+  OP_FITS,        /* one point in an inhabited arithmetic evidence fiber */
+  OP_WORD,        /* exact word label of Nat, Fin or NonZero Nat */
   OP_CTOR,
+  /* Elimination, computation and cubical operations. */
   OP_FIRST,
   OP_SECOND,
   OP_EITHER,
@@ -85,7 +96,6 @@ typedef enum {
   OP_TRANSP,   /* transp L phi a: L a line (a path value in U), phi a face */
   OP_SYSTEM,   /* a system: key0, branch0, key1, branch1, ...; each branch a PLAM */
   OP_HCOMP,    /* hcomp A phi sys u0: phi a face, sys an OP_SYSTEM value */
-  OP_FIN,      /* Fin n: the numbers below n; a value is a VAL_NAT literal */
   OP_FIN_ADD,  /* finAdd n a b: (a + b) mod n */
   OP_FIN_NEG,  /* finNeg n a: (n - a) mod n */
   OP_FIN_CASE, /* finAll case: k, body0, ..., body(n-1); body j at the literal j */
@@ -94,18 +104,15 @@ typedef enum {
   OP_UNGLUE,   /* unglue: A, phi, sys, g; stuck when no rule applies */
   /* A NonZero Nat carries evidence that
      its underlying word differs from zero. */
-  OP_NONZERO,      /* NonZero Nat: a type */
   OP_NONZERO_OF,   /* nonZero x: some x, or none when x is 0 */
   OP_NONZERO_VALUE, /* nonZeroValue x: the base value; stuck on an open x */
   /* Evidence that an operation fits. A value
      of AddFits a b is the fact that a + b is at most 2^64 - 1. MulFits a b
      is the same fact for a * b. natAdd and natMul take it as argument 3. */
-  OP_ADD_FITS,    /* AddFits a b: a type */
-  OP_MUL_FITS,    /* MulFits a b: a type */
-  OP_FITS,        /* fits: the one closed value of each evidence type */
   OP_ADD_FITS_OF, /* addFits a b: some fits, or none when a + b overflows */
   OP_MUL_FITS_OF, /* mulFits a b: some fits, or none when a * b overflows */
   OP_NAT_MUL,     /* natMul a b w: a * b, with w : MulFits a b */
+  OP_REALIZE,     /* split marked cell, at an admitted data quotient */
 } Op;
 
 /* The instance of pure, map, bind and filter (formers F5 and F8). */
@@ -118,13 +125,13 @@ typedef enum {
 typedef enum {
   CORE_VAR,    /* index: de Bruijn index */
   CORE_GLOBAL, /* index: definition number */
-  CORE_NAT,    /* nat */
+  CORE_CELL,   /* a point of a presentation. OP_WORD carries nat. */
   CORE_UNIV,   /* Type nat */
   CORE_LAM,    /* fun name => b; a retains an explicit annotation for checks */
   CORE_PI,     /* (name : a) -> b */
-  CORE_SIGMA,  /* Sigma (name : a) b */
   CORE_APP,    /* a b */
-  CORE_OP,     /* a core name with all of its arguments */
+  CORE_QUOT,   /* a finite presentation. OP_SIGMA binds a in b. */
+  CORE_OP,     /* a core operation, never a data type */
   CORE_PLAM,   /* fun name => b, name an interval variable */
   CORE_PAPP,   /* a @ b; args[0], args[1]: the two ends of the path a */
   CORE_PATHP,  /* PathP (fun name => b) args[0] args[1] */
@@ -153,13 +160,18 @@ struct Core {
   uint32_t argc;
 };
 
+static inline int core_sigma(const Core *c) {
+  return c != NULL && c->kind == CORE_QUOT && c->op == OP_SIGMA;
+}
+
 typedef enum {
   VAL_NAT,
   VAL_UNIV,
   VAL_LAM,
   VAL_PI,
-  VAL_SIGMA,
-  VAL_OP,   /* a canonical value or a type */
+  VAL_SIGMA, /* a quotient kept as a closure over the first field */
+  VAL_QUOT, /* a normalized data presentation, with all of its indices */
+  VAL_OP,   /* a canonical value or a kernel operation */
   VAL_VAR,  /* neutral: a variable at a de Bruijn level */
   VAL_APP,  /* neutral: a neutral function applied to a value */
   VAL_STUCK, /* neutral: an operation with a neutral scrutinee */
@@ -184,6 +196,7 @@ typedef enum {
   CLOS_CORE,
   CLOS_CONST,
   CLOS_LINE_PART,
+  CLOS_CTOR_FIELD,
   CLOS_BIND_DOM,
   CLOS_BIND_COD,
   CLOS_TRANSP_PI,
@@ -225,7 +238,7 @@ struct Value {
   ValKind kind;
   uint32_t serial; /* allocation order, for deterministic cache placement */
   uint64_t nat; /* NAT: the number. UNIV: the level. VAR: the level. */
-  Op op;        /* OP, STUCK */
+  Op op;        /* QUOT, OP, STUCK */
   uint32_t inst;
   uint32_t field;
   const Value *const *args;
@@ -303,8 +316,10 @@ typedef struct {
      block_count. A family outside a block is a block of one. */
   uint32_t block_first;
   uint32_t block_count;
-  /* A sealed family (the law-only rule): a guest elim or fold of it is law-only. */
-  int sealed;
+  /* Set at the header, before checking recursive arguments. */
+  int private_inputs;
+  int local_truncation;
+  int complete;
 } FamilyInfo;
 
 typedef struct {
@@ -335,6 +350,7 @@ typedef struct Machine {
   uint64_t fuel;
   uint32_t fresh;
   uint32_t values;
+  uint32_t synth_level;
   int in_const_check;
   int quote_expand;
   int has_probe;
@@ -343,6 +359,9 @@ typedef struct Machine {
   struct ConvEntry *converted;
   struct WallEnv *wall_env;
 } Machine;
+CoreKind operation_kind(Op op);
+int presentations_valid(void);
+int quotient_type(const Machine *m, const Value *type);
 const char *op_name(const Machine *m, Op op, uint32_t inst, uint32_t field);
 const Value *val_dvar(Machine *m, uint32_t level);
 const Value *val_fresh(Machine *m, uint32_t level, const Value *type);
@@ -381,6 +400,7 @@ const Value *ival_face(Machine *m, const Value *r, uint32_t level, int side);
    checker context binds only variables, so this is the act of C on the
    context. Returns 0 after a diagnostic. */
 int env_face(Machine *m, const Env *env, const IConj *c, const Env **out);
+const Value *val_sys_branch_at(Machine *m, const Value *br, const Value *key, const Value *r);
 /* P @ R. A and B are the ends of P (NULL only in a value that conversion
    alone reads). A neutral P at i0 gives A, at i1 gives B. */
 const Value *path_apply(Machine *m, const Value *p, const Value *r, const Value *a, const Value *b);

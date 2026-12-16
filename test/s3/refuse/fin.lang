@@ -1,0 +1,1 @@
+def bad : Fin 3 := realize (Fin 3) (pair 1 3)

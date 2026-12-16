@@ -1,0 +1,1 @@
+family Raw (A : Type 0) := raw (representative : A)

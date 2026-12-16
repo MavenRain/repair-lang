@@ -1,0 +1,1 @@
+def bad : Flag := realize Flag (pair 0 1)

@@ -1,0 +1,2 @@
+def constant : Fin 5 -> Fin 5 := fun x => motionTwist 0
+law def bad : (x : Fin 5) -> Path (Fin 5) (constant (constant x)) x := fun x => refl

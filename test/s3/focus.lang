@@ -1,0 +1,33 @@
+law def siteAndScope : (l : Language) -> (p : Program l) ->
+  (g : Context l p) -> (t : Ty l) -> (atSite : Location l p g t) ->
+  (x : Expression l p g t) ->
+  Path (Prod (Location l p g t) (Prod (Context l p) (Expression l p g t)))
+    (pair (first (realize (Focus l p g t (Expression l p g t))
+        (pair 1 (pair atSite x)))) (pair (scopeOf l p g t atSite)
+        (counit (Location l p g t) (Expression l p g t) (pair atSite x))))
+    (pair atSite (pair g x)) := fun l p g t atSite x => refl
+
+law def focusCounits : (l : Language) -> (p : Program l) ->
+  (g : Context l p) -> (t : Ty l) -> (A : Type 0) -> (z : Focus l p g t A) ->
+  Path (Prod (Focus l p g t A) (Focus l p g t A))
+    (pair (counit (Location l p g t) (Focus l p g t A) (refocus (Location l p g t) A z))
+      (focusMap (Location l p g t) (Focus l p g t A) A (counit (Location l p g t) A)
+        (refocus (Location l p g t) A z)))
+    (pair z z) := fun l p g t A z => refl
+
+law def focusCoassoc : (K A : Type 0) -> (z : Prod K A) ->
+  Path (Prod K (Prod K (Prod K A)))
+    (refocus K (Prod K A) (refocus K A z))
+    (focusMap K (Prod K A) (Prod K (Prod K A)) (refocus K A) (refocus K A z)) :=
+  fun K A z => refl
+
+law def evidenceIndex : (l : Language) -> (q : Program l) -> (s : Specification l) ->
+  (e : Satisfies l q s) ->
+  Path (Satisfies l q s) (reading (classOf (Satisfies l q s) (pair 1 e))) e :=
+  fun l q s e => refl
+
+def old : Program rust := programAt rust (revisionAt rust (bytes (cons 7 nil)) (bytes nil))
+  (leaf rust (bytes nil))
+
+law def readRevision : Path (Revision rust) (revision (realize (Program rust) (pair 1 old)))
+  (revisionAt rust (bytes (cons 7 nil)) (bytes nil)) := refl

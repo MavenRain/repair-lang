@@ -1,0 +1,2 @@
+def wrong : (Nat -> Flag) -> (Nat -> Flag) :=
+  fun f => realize (Nat -> Flag) (pair 1 f)

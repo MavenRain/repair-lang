@@ -1,0 +1,2 @@
+def bad : (l : Language) -> (p q : Program l) -> Edit l p -> Step l p q :=
+  fun l p q e => checkedStep l p q e (bytes nil)

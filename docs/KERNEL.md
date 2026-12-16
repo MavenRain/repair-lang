@@ -1,4 +1,4 @@
-# The S2 kernel
+# The repair kernel
 
 Use this checkout's `build/langc`. Each command checks the embedded
 [prelude](../domain/domain.lang), then one guest file, its scalar
@@ -100,7 +100,7 @@ distinguishes a successful result from five outside failures.
 See [handling the cases](../test/s2/outcomes.lang). Errand performs
 any actual I/O.
 
-`Nat` is provisionally an unsigned 64-bit word. `natSub` stops at
+`Nat` uses unsigned 64-bit labels. `natSub` stops at
 zero. For `natAdd a b w` the last argument must have type
 `AddFits a b`. The analogous product takes `MulFits a b`.
 The literal proof `fits` checks both normalized operands. For open
@@ -110,11 +110,28 @@ See [the price example](../examples/checked.lang). `natDiv` and
 literal or the success arm of `nonZero`. A `Fin n` index is below
 `n`. Only an explicit conversion `finValue n k` exposes its word.
 
-The word width, `Flag` conditions, finite bounds, iteration counts
-and scalar ABI currently require primitive representations. The
-[specification](../SPEC.md#3-type-formers-and-equality) still requires
-the S3 presentations for all data, including the kernel carriers,
-byte strings and syntax trees. S2 grants no extra formation route.
+## Data and observations
+
+The [S3 guide](FORMERS.md) lists the observations and arities for
+each closed data signature. The kernel checks a presentation before
+allowing `realize T (pair k x)` to compute to `x`. The mark `k` has
+type `Fin 2`. At a neutral cell the result is its second projection.
+An eliminator on `Quot A` can recover only the typed reading.
+
+Transport of a record follows its constructor telescope. At every
+position the kernel instantiates the parameters and transports
+earlier fields needed by the next field. A recursive child travels
+on the original line. The [indexed examples](../test/s3/indexed-coe.lang)
+cover a new scope, a language change, transport in the other direction
+and a replacement whose final fields depend on the earlier ones.
+These steps consume evaluator fuel and stack depth. A non-constructor
+value (such as a neutral term or formal `hcomp`), a target fiber that
+does not reduce to the matching family at its parameter arity, or a
+constructor with a function or path field leaves transport stuck.
+
+Word widths, `Flag` conditions, finite bounds, iteration counts
+and the scalar ABI require primitive representations. The data
+types using them follow the same quotient rule as lists and trees.
 
 ## The Wasm boundary
 

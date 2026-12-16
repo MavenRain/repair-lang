@@ -1,0 +1,1 @@
+def bad : List (Fin 4) := realize (List (Fin 4)) (pair 1 (cons 4 nil))

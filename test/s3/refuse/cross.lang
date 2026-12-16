@@ -1,0 +1,3 @@
+def bad : (l : Language) -> (p q r : Program l) ->
+  Transformation l p q -> Transformation l r p -> Transformation l p p :=
+  fun l p q r f g => compose l p q p f g

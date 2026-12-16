@@ -1,0 +1,2 @@
+def bad : (l : Language) -> (p : Program l) -> (g h : Context l p) -> (t : Ty l) ->
+  Focus l p g t Unit -> Focus l p h t Unit := fun l p g h t z => z

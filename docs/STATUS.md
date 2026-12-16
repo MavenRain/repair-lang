@@ -3,6 +3,7 @@
 S1 recorded [14 decisions](PLAN.md#12-s1-rulings), specified the
 [repair language](../SPEC.md) and checked the host, interval and
 storage assumptions. S2 added the [kernel and bounded Wasm target](KERNEL.md).
+S3 added the [data presentations and indexed observations](FORMERS.md).
 [Validation](VALIDATION.md) gives the checkers and the limits of each
 result.
 
@@ -27,6 +28,19 @@ the site automatically, generate a patch or replay a search.
 - The [prelude](../domain/domain.lang) constructs univalence. The
   [truncation laws](../test/s2/elimination.lang) check the dependent
   eliminator at a point and along a path.
+- [Cell and dual laws](../test/s3/) check units, sequencing, focus and
+  two views of a marked value. The kernel checks data signatures and
+  keeps the tag and every typed field. No guest family declaration
+  can add a carrier.
+- The closed domain distinguishes an edit from an accepted step.
+  A step retains the proposal, receipt and both program indices.
+  A location also keeps the scope and target type. Guest code cannot
+  issue a writable site, scoped expression, checked step or proof
+  receipt. No external adapter issues these inputs yet.
+- Two twisted finite monoids pass, including a noncommutative example.
+  Under an explicit observation `(F, act)`, `Reversible` checks both
+  inverse equations on a non-identity step and `Independent` checks a
+  commuting diamond with distinct midpoints, without erasing step history.
 - The [sample](../README.md#try-the-sample) uses a checked fit test.
   Only bounded scalar entries reach Wasm. Each command checks the
   emitted bytes. The original overflow inputs are now refusals.
@@ -36,10 +50,6 @@ the site automatically, generate a patch or replay a search.
   to be built.
 
 ## Next slices
-
-S3 must give the base data their allowed finite observational
-quotient presentations, check the formers and add twisted finite
-monoids. The provisional kernel carriers do not establish R3.
 
 S4 builds the SQLite store before the typed comparison domain in S5
 (M0) and automated Rust repair in S6 (M1). S7 compares the three

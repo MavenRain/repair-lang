@@ -1,0 +1,3 @@
+law def bad : Path Bytes
+  (realize Bytes (pair 1 (bytes (cons 1 (cons 0 nil)))))
+  (bytes (cons 0 (cons 1 nil))) := refl

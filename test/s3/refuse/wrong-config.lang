@@ -1,0 +1,4 @@
+def version : Bytes -> Program rust := fun b =>
+  programAt rust (revisionAt rust (bytes nil) b) (leaf rust (bytes nil))
+def exchangeConfig : Edit rust (version (bytes nil)) ->
+  Edit rust (version (bytes (cons 1 nil))) := fun e => e

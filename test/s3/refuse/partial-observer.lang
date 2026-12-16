@@ -1,0 +1,4 @@
+def BothReadings : Type 0 := Prod (Fin 3) (Option Flag)
+law def bad : Path (Quot BothReadings)
+  (classOf BothReadings (pair 0 (pair 1 (some flagYes))))
+  (classOf BothReadings (pair 1 (pair 1 none))) := refl

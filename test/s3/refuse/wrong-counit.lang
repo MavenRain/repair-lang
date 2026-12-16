@@ -1,0 +1,4 @@
+def forget : (A : Type 0) -> CoCell A -> CoCell (CoCell A) := fun A w x y => w y
+law def lost : (A : Type 0) -> (w : CoCell A) -> (k : Fin 2) ->
+  Path A (coMap (CoCell A) A (coExtract A) (forget A w) k) (w k) :=
+  fun A w k => refl

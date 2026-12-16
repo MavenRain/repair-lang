@@ -1,0 +1,2 @@
+def bad : Sigma (n : Nat) (Fin n) :=
+  realize (Sigma (n : Nat) (Fin n)) (pair 1 (pack 3 3))

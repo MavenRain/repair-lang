@@ -1,0 +1,43 @@
+def taggedProgram : Fin 256 -> Program rust := fun tag =>
+  programAt rust
+    (revisionAt rust (bytes (cons tag nil)) (bytes nil))
+    (leaf rust (bytes (cons tag nil)))
+
+def programTag : Program rust -> Nat := fun p =>
+  fold (fun b _ => finValue 256 b) 0 (octets (sourceBytes (revision p)))
+
+def motionState : Program rust -> Type 0 := fun _ => Fin 5
+
+def motionAction : Action rust motionState := fun x y _ v =>
+  flagIf (natEq (natSub (programTag y) (programTag x)) 1)
+    (motionProduct v 1) (motionProduct v 4)
+
+def pointwise :
+  (a : Step rust (taggedProgram 0) (taggedProgram 1)) ->
+  (b : Step rust (taggedProgram 1) (taggedProgram 5)) ->
+  (c : Step rust (taggedProgram 0) (taggedProgram 4)) ->
+  (d : Step rust (taggedProgram 4) (taggedProgram 5)) ->
+  (v : Fin 5) ->
+  Path (Fin 5)
+    (compose rust (taggedProgram 0) (taggedProgram 1) (taggedProgram 5)
+      (singleStep rust (taggedProgram 0) (taggedProgram 1) a)
+      (singleStep rust (taggedProgram 1) (taggedProgram 5) b)
+      motionState motionAction v)
+    (compose rust (taggedProgram 0) (taggedProgram 4) (taggedProgram 5)
+      (singleStep rust (taggedProgram 0) (taggedProgram 4) c)
+      (singleStep rust (taggedProgram 4) (taggedProgram 5) d)
+      motionState motionAction v) :=
+  fun a b c d v => refl
+
+law def bad :
+  (a : Step rust (taggedProgram 0) (taggedProgram 1)) ->
+  (b : Step rust (taggedProgram 1) (taggedProgram 5)) ->
+  (c : Step rust (taggedProgram 0) (taggedProgram 4)) ->
+  (d : Step rust (taggedProgram 4) (taggedProgram 5)) ->
+  Independent rust motionState motionAction
+    (taggedProgram 0) (taggedProgram 1) (taggedProgram 4) (taggedProgram 5)
+    (singleStep rust (taggedProgram 0) (taggedProgram 1) a)
+    (singleStep rust (taggedProgram 1) (taggedProgram 5) b)
+    (singleStep rust (taggedProgram 0) (taggedProgram 4) c)
+    (singleStep rust (taggedProgram 4) (taggedProgram 5) d) :=
+  fun a b c d => funExt (pointwise a b c d)

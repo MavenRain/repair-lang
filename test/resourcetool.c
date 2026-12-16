@@ -16,8 +16,17 @@ static const char example[] =
   "fun A B e x => transport A B (ua A B e) x\n"
   "law def moveLaw : (A B : Type 0) -> (e : Equiv A B) -> (x : A) -> "
   "Path B (move A B e x) (witness e x) := fun A B e x => refl\n"
+  "law def openReading : (A : Type 0) -> (w : Cell (List A)) -> "
+  "Path (List A) (realize (List A) w) (reading (classOf (List A) w)) := "
+  "fun A w => refl\n"
+  "law def moveScope : (l : Language) -> (p q : Program l) -> "
+  "(a : Path (Program l) p q) -> (b : Bytes) -> "
+  "Path (Context l q) (coe (fun i => Context l (a @ i)) i0 i1 "
+  "(realize (Context l p) (pair 1 (scopeAt l p b)))) (scopeAt l q b) := "
+  "fun l p q a b => refl\n"
   "def addOr : Nat -> Nat -> Nat := fun a b => "
-  "option 0 (fun (w : AddFits a b) => natAdd a b w) (addFits a b)\n";
+  "option 0 (fun (w : AddFits a b) => natAdd a b (realize (AddFits a b) (pair 1 w))) "
+  "(addFits a b)\n";
 
 typedef enum { FAILED, EXHAUSTED, ACCEPTED } Decision;
 
@@ -146,6 +155,92 @@ static int quote_fuel(void) {
   return ok;
 }
 
+/* S3 review: has_large_univ on a shared binary DAG must stay bounded and hit EVAL_FUEL. */
+static int sym_dag_fuel(void) {
+  char src[4096];
+  size_t n = 0;
+  unsigned i;
+  Arena arena;
+  DeclList decls = {0};
+  Diag diag;
+  Machine m;
+  int ok;
+  n += (size_t)snprintf(src + n, sizeof src - n, "def T0 : Type 0 := Nat\n");
+  for (i = 1u; i <= 40u; i++) {
+    n += (size_t)snprintf(src + n, sizeof src - n,
+      "def T%u : Type 0 := Prod T%u T%u\n", i, i - 1u, i - 1u);
+  }
+  n += (size_t)snprintf(src + n, sizeof src - n,
+    "def hang : (x y : T40) -> PathP (fun _ => T40) x y -> PathP (fun _ => T40) y x :=\n"
+    "  fun x y p => sym p\n");
+  arena_init(&arena, (size_t)1 << 30);
+  diag_init(&diag);
+  ok = !front_load(&arena, "symdag", src, n, &decls, &diag) ||
+       !check_program(&arena, &decls, &m, &diag);
+  ok = ok && diag.set && diag.code != NULL && strcmp(diag.code, "EVAL_FUEL") == 0;
+  if (!ok)
+    fprintf(stderr, "sym DAG guard expected EVAL_FUEL, got %s\n",
+            diag.set && diag.code != NULL ? diag.code : "ok");
+  arena_release(&arena);
+  return ok;
+}
+
+/* S3 review: core_subst_word must avoid copying unchanged trees and meter substitutions. */
+static int fin_subst_cost(void) {
+  char src[4096];
+  size_t n = 0;
+  unsigned i;
+  Arena arena;
+  DeclList decls = {0};
+  Diag diag;
+  Machine m;
+  int ok;
+  n += (size_t)snprintf(src + n, sizeof src - n,
+    "def G : Fin 1 -> Fin 64 -> Type 0 := fun u k =>\n"
+    "  flagIf (natEq (finValue 1 u) 0) (flagIf (natEq (finValue 64 k) 0) Nat Nat) Nat\n"
+    "def deep : (");
+  for (i = 1u; i <= 120u; i++)
+    n += (size_t)snprintf(src + n, sizeof src - n, i == 1u ? "u%u" : " u%u", i);
+  n += (size_t)snprintf(src + n, sizeof src - n, " : Fin 1) -> (a b : Fin 64) -> Nat := fun (");
+  for (i = 1u; i <= 120u; i++)
+    n += (size_t)snprintf(src + n, sizeof src - n, i == 1u ? "u%u" : " u%u", i);
+  n += (size_t)snprintf(src + n, sizeof src - n,
+    " : Fin 1) => fun (a b : Fin 64) => realize (G u120 b) (pair 1 0)\n");
+  arena_init(&arena, (size_t)128u << 20);
+  diag_init(&diag);
+  ok = front_load(&arena, "finsubst", src, n, &decls, &diag) &&
+       check_program(&arena, &decls, &m, &diag) && !diag.set;
+  if (!ok)
+    fprintf(stderr, "fin_subst zero-copy failed: %s\n",
+            diag.set && diag.code != NULL ? diag.code : "err");
+  arena_release(&arena);
+  if (!ok)
+    return 0;
+  n = 0;
+  n += (size_t)snprintf(src + n, sizeof src - n,
+    "def F : Fin 2 -> Type 0 := fun k => flagIf (natEq (finValue 2 k) 0) Nat Nat\n"
+    "def deep : (");
+  for (i = 1u; i <= 18u; i++)
+    n += (size_t)snprintf(src + n, sizeof src - n, i == 1u ? "a%u" : " a%u", i);
+  n += (size_t)snprintf(src + n, sizeof src - n, " : Fin 2) -> Nat := fun (");
+  for (i = 1u; i <= 18u; i++)
+    n += (size_t)snprintf(src + n, sizeof src - n, i == 1u ? "a%u" : " a%u", i);
+  n += (size_t)snprintf(src + n, sizeof src - n,
+    " : Fin 2) => realize (F a18) (pair 1 (finValue 2 a1))\n");
+  memset(&decls, 0, sizeof decls);
+  arena_init(&arena, (size_t)1 << 30);
+  diag_init(&diag);
+  ok = !front_load(&arena, "finsubst2", src, n, &decls, &diag) ||
+       !check_program(&arena, &decls, &m, &diag);
+  ok = ok && diag.set && diag.code != NULL && strcmp(diag.code, "EVAL_FUEL") == 0;
+  if (!ok)
+    fprintf(stderr, "fin_subst fuel guard expected EVAL_FUEL, got %s\n",
+            diag.set && diag.code != NULL ? diag.code : "ok");
+  arena_release(&arena);
+  return ok;
+}
+
 int main(void) {
-  return sizes() && lexer_guards() && quote_fuel() && metering() ? 0 : 1;
+  return sizes() && lexer_guards() && quote_fuel() && sym_dag_fuel() &&
+         fin_subst_cost() && metering() ? 0 : 1;
 }

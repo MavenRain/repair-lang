@@ -956,7 +956,7 @@ static int regressions(void) {
 }
 
 int main(int argc, char **argv) {
-  int i;
+  int i, j;
   if (!prepare())
     return 1;
   for (i = 1; i < argc && strcmp(argv[i], "--") != 0; i++)
@@ -964,8 +964,13 @@ int main(int argc, char **argv) {
       return 1;
   if (i < 2 || i + 1 >= argc)
     return 2;
+  for (j = i + 1; j < argc && strcmp(argv[j], "--") != 0; j++)
+    continue;
+  if (j == i + 1 || j >= argc - 1)
+    return 2;
   printf("checked %d positive guest files\n", i - 1);
-  if (!refusals("test/s2/refuse/expect.txt", "test/s2/refuse/", 1, argc - i - 1, argv + i + 1) ||
+  if (!refusals("test/s2/refuse/expect.txt", "test/s2/refuse/", 1, j - i - 1, argv + i + 1) ||
+      !refusals("test/s3/refuse/expect.txt", "test/s3/refuse/", 1, argc - j - 1, argv + j + 1) ||
       !refusals("test/parse/expect.txt", "test/parse/", 0, 0, NULL) ||
       !refusals("test/check/expect.txt", "test/check/", 0, 0, NULL) ||
       !refusals("test/legacy.txt", "", 0, 0, NULL) ||

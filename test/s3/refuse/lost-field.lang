@@ -1,0 +1,4 @@
+law def bad : (l : Language) -> (p q : Program l) -> (a : Path (Program l) p q) ->
+  (s t : Bytes) -> Path (Context l q)
+    (coe (fun i => Context l (a @ i)) i0 i1 (scopeAt l p s)) (scopeAt l q t) :=
+  fun l p q a s t => refl

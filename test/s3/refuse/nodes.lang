@@ -1,0 +1,3 @@
+def one : Syntax rust := leaf rust (bytes nil)
+law def bad : Path (Syntax rust) (realize (Syntax rust) (pair 0 (fork rust one one))) one :=
+  refl

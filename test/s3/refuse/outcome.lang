@@ -1,0 +1,2 @@
+law def bad : Path (Outcome Nat)
+  (realize (Outcome Nat) (pair 1 (toolRefusal Nat))) (staleRevision Nat) := refl

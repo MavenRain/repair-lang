@@ -1,0 +1,64 @@
+-- The observable constructor, fields and all indices survive realization.
+law def words : Path (Prod (Prod Nat (Fin 256)) (Prod Flag Unit))
+  (pair (pair (realize Nat (pair 1 18446744073709551615))
+              (realize (Fin 256) (pair 0 255)))
+        (pair (realize Flag (pair 1 flagYes)) (realize Unit (pair 1 unit))))
+  (pair (pair 18446744073709551615 255) (pair flagYes unit)) := refl
+
+law def openWord : (n : Nat) -> Path Nat (realize Nat (pair 1 n)) n :=
+  fun n => refl
+
+law def openIndex : (n : Nat) -> (k : Fin n) ->
+  Path (Fin n) (realize (Fin n) (pair 1 k)) k := fun n k => refl
+
+law def keepDivisor : (k : NonZero Nat) ->
+  Path (NonZero Nat) (realize (NonZero Nat) (pair 1 k)) k := fun k => refl
+
+law def evidence : (n m : Nat) -> (a : AddFits n m) -> (b : MulFits n m) ->
+  Path (Prod (AddFits n m) (MulFits n m))
+    (pair (realize (AddFits n m) (pair 1 a)) (realize (MulFits n m) (pair 0 b)))
+    (pair a b) := fun n m a b => refl
+
+law def arithmetic : Path (Prod (Prod (AddFits 4 2) (MulFits 4 2)) (NonZero Nat))
+  (pair (pair (realize (AddFits 4 2) (pair 0 fits))
+              (realize (MulFits 4 2) (pair 1 fits)))
+        (realize (NonZero Nat) (pair 1 2)))
+  (pair (pair fits fits) 2) := refl
+
+law def pairs : (A B : Type 0) -> (a : A) -> (b : B) ->
+  Path (Prod A B)
+    (pair (first (realize (Prod A B) (pair 1 (pair a b))))
+          (second (realize (Prod A B) (pair 0 (pair a b)))))
+    (pair a b) := fun A B a b => refl
+
+def Indexed : Type 0 := Sigma (n : Nat) (Fin n)
+law def indexPayload : (p : Indexed) ->
+  Path Indexed (pack (witness (realize Indexed (pair 1 p)))
+                     (payload (realize Indexed (pair 1 p)))) p :=
+  fun p => refl
+
+law def openSum : (A B : Type 0) -> (x : A) -> (y : B) ->
+  Path (Prod (Sum A B) (Sum A B))
+    (pair (realize (Sum A B) (pair 1 (inl x))) (realize (Sum A B) (pair 1 (inr y))))
+    (pair (inl x) (inr y)) := fun A B x y => refl
+
+law def choose : (A : Type 0) -> (x y : A) ->
+  Path (Prod A A)
+    (pair (either (fun a => a) (fun b => y) (realize (Sum A Unit) (pair 1 (inl x))))
+          (option x (fun a => a) (realize (Option A) (pair 1 (some y)))))
+    (pair x y) := fun A x y => refl
+
+law def listCell : (A : Type 0) -> (x : A) -> (xs : List A) ->
+  Path (List A) (realize (List A) (pair 1 (cons x xs))) (cons x xs) :=
+  fun A x xs => refl
+
+law def outcomes : (A : Type 0) -> (x : A) ->
+  Path (Prod (Outcome A) (Outcome A))
+    (pair (realize (Outcome A) (pair 1 (succeeded A x)))
+          (realize (Outcome A) (pair 0 (extractionFailed A))))
+    (pair (succeeded A x) (extractionFailed A)) := fun A x => refl
+
+def preserved : Nat -> Nat := fun n =>
+  fold (fun a rest => a) 0 (realize (List Nat) (pair 1 (cons n nil)))
+
+law def specializes : (n : Nat) -> Path Nat (preserved n) n := fun n => refl

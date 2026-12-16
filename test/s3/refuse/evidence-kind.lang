@@ -1,0 +1,2 @@
+def confuse : (a b : Nat) -> MulFits a b -> AddFits a b :=
+  fun a b w => realize (AddFits a b) (pair 1 w)

@@ -1,0 +1,3 @@
+def bad : Twisted 0 :=
+  pack 0 (pack (fun x y => x) (pack (fun x => x)
+    (pair (fun x => refl) (pair (fun x y z => refl) (fun x y => refl)))))

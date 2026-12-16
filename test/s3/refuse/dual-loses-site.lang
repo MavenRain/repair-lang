@@ -1,0 +1,3 @@
+law def bad : (x : Cell Unit) ->
+  Path (Cell (Cell Unit)) (duplicate Unit x) (cellReturn (Cell Unit) x) :=
+  fun x => refl

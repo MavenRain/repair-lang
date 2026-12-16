@@ -1,0 +1,2 @@
+def bad : (x y : Nat) -> AddFits x y -> MulFits x y :=
+  fun x y w => realize (MulFits x y) (pair 0 w)

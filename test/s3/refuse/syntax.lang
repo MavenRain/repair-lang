@@ -1,0 +1,1 @@
+def bad : Syntax rust -> Syntax lean := fun tree => realize (Syntax lean) (pair 1 tree)

@@ -1,0 +1,3 @@
+def bad : (l : Language) -> (F : Program l -> Type 0) -> (act : Action l F) ->
+  (p q : Program l) -> Transformation l p q -> Transformation l q p :=
+  fun l F act p q f => undo l F act p q f (motionTwist 2)

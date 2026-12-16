@@ -1,0 +1,2 @@
+def claim : (l : Language) -> (p q : Program l) -> Edit l p -> Bytes -> Step l p q :=
+  fun l p q e b => checkedStep l p q e b

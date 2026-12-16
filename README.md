@@ -11,10 +11,15 @@ six comparison operators. In the [S1 check](docs/VALIDATION.md), only
 `<` passed the unchanged law on its three input pairs. The other five
 failed at that law. An obligation with no evidence stays open.
 
-**S2 kernel and safety.** This checkout checks computational paths,
-directed observations, Glue, univalence and local truncation. It
-emits bounded scalar Wasm after checking the source, the operations
-that remain at run time and the module bytes. The Rust result above
+**S3 data and observations.** This checkout checks [cell monads, their
+duals and finite observational quotients](docs/FORMERS.md). Bytes and
+syntax trees follow the same rules as words and lists. A proposed edit
+keeps the program, scope, site and target type. A checked step also
+requires evidence from the input boundary.
+
+The kernel checks computational paths, directed observations, Glue,
+univalence and local truncation. Only bounded scalar computations reach
+Wasm. The checker also checks the emitted bytes. The Rust result above
 used an external driver and a supplied site. Automatic search, diff
 generation and replay remain future work.
 
@@ -45,10 +50,13 @@ build/langc eval examples/checked.lang priceOr 19 23 0
 build/langc build examples/checked.lang -o build/checked.wasm
 node test/run-wasm.mjs build/checked.wasm priceOr 19 23 0
 build/langc check test/s2/univalence-fiber.lang
+build/langc check test/s3/quotient.lang
+build/langc eval test/s3/scalar.lang treeByte
 make check
 ```
 
-Both checks print `ok`. The evaluator and the Wasm export each print
+The three file checks print `ok`. The tree fold reads the first byte,
+`255`, through a marked cell. The evaluator and Wasm export for `priceOr` print
 `42`. The third argument of `priceOr` is an explicit fallback. At
 `18446744073709551615 1 7` the checked sum is absent and the result
 is `7`. The same addition with a false claim that it fits is refused

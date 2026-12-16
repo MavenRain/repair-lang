@@ -1,0 +1,40 @@
+-- The marked unary cell has order two.
+law def markEquation : (A : Type 0) -> (x : Cell A) ->
+  Path (Cell A) (mark A (mark A x)) x :=
+  fun A x i => pair (cancelMark (first x) @ i) (second x)
+
+law def cellLeftUnit : (A B : Type 0) -> (x : A) -> (f : A -> Cell B) ->
+  Path (Cell B) (cellBind A B (cellReturn A x) f) (f x) :=
+  fun A B x f i => pair (first (markUnits (first (f x)) @ i)) (second (f x))
+
+law def cellRightUnit : (A : Type 0) -> (x : Cell A) ->
+  Path (Cell A) (cellBind A A x (cellReturn A)) x :=
+  fun A x i => pair (second (markUnits (first x) @ i)) (second x)
+
+law def cellAssociativity : (A B C : Type 0) -> (x : Cell A) ->
+  (f : A -> Cell B) -> (g : B -> Cell C) ->
+  Path (Cell C) (cellBind B C (cellBind A B x f) g)
+    (cellBind A C x (fun a => cellBind B C (f a) g)) :=
+  fun A B C x f g i =>
+    pair (markAssoc (first x) (first (f (second x)))
+          (first (g (second (f (second x))))) @ i)
+         (second (g (second (f (second x)))))
+
+law def dualCounits : (A : Type 0) -> (x : Cell A) ->
+  Path (Prod (Cell A) (Cell A))
+    (pair (extract (Cell A) (duplicate A x))
+          (cellMap (Cell A) A (extract A) (duplicate A x)))
+    (pair x x) := fun A x => refl
+
+law def dualCoassoc : (A : Type 0) -> (x : Cell A) ->
+  Path (Cell (Cell (Cell A)))
+    (duplicate (Cell A) (duplicate A x))
+    (cellMap (Cell A) (Cell (Cell A)) (duplicate A) (duplicate A x)) :=
+  fun A x => refl
+
+def oneMark : Cell (Fin 9) := mark (Fin 9) (cellReturn (Fin 9) 6)
+
+law def computeCells : Path (Prod (Cell (Fin 9)) (Cell (Cell (Fin 9))))
+  (pair (cellBind (Fin 9) (Fin 9) oneMark (fun x => pair 1 x))
+        (duplicate (Fin 9) oneMark))
+  (pair (pair 0 6) (pair 1 (pair 1 6))) := refl

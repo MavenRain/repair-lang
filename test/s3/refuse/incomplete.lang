@@ -1,0 +1,5 @@
+def readValue : Cell Flag -> Flag := fun x => second x
+def one : Cell Flag := pair 1 flagNo
+def tooWeak : Agree Flag one one -> Path Flag (readValue one) (readValue one) :=
+  fun p => p
+def bad : Quot Flag -> Flag := descend Flag Flag readValue tooWeak

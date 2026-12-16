@@ -1,0 +1,2 @@
+def bad : (l : Language) -> (p : Program l) -> (g : Context l p) -> (t u : Ty l) ->
+  Location l p g t -> Location l p g u := fun l p g t u site => site

@@ -1,0 +1,1 @@
+def bad : Unit := realize Unit (pair 2 unit)

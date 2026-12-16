@@ -1,0 +1,24 @@
+-- Transpose the writer action. The two positions are precisely its words.
+law def transposeLaws : (A B : Type 0) -> (f : Cell A -> B) -> (g : A -> CoCell B) ->
+  Path (Prod (Cell A -> B) (A -> CoCell B))
+    (pair (uncurryCell A B (curryCell A B f)) (curryCell A B (uncurryCell A B g)))
+    (pair f g) := fun A B f g => refl
+
+law def coUnits : (A : Type 0) -> (w : CoCell A) ->
+  Path (Prod (CoCell A) (CoCell A))
+    (pair (coExtract (CoCell A) (coDuplicate A w))
+      (coMap (CoCell A) A (coExtract A) (coDuplicate A w)))
+    (pair w w) :=
+  fun A w i => pair (fun k => w (first (markUnits k @ i)))
+                    (fun k => w (second (markUnits k @ i)))
+
+law def coSequence : (A : Type 0) -> (w : CoCell A) ->
+  Path (CoCell (CoCell (CoCell A)))
+    (coDuplicate (CoCell A) (coDuplicate A w))
+    (coMap (CoCell A) (CoCell (CoCell A)) (coDuplicate A) (coDuplicate A w)) :=
+  fun A w i x y z => w (markAssoc x y z @ i)
+
+def positions : CoCell (Fin 3) := fun k => flagIf (natEq (finValue 2 k) 0) 2 1
+law def twoToggles : Path (Prod (Fin 3) (Fin 3))
+  (pair (coDuplicate (Fin 3) positions 1 0) (coDuplicate (Fin 3) positions 1 1))
+  (pair 1 2) := refl

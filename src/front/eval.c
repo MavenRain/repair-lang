@@ -46,6 +46,9 @@ static const char *const OP_NAMES[] = {
   [OP_NONZERO] = "NonZero", [OP_NONZERO_OF] = "nonZero", [OP_NONZERO_VALUE] = "nonZeroValue",
   [OP_ADD_FITS] = "AddFits", [OP_MUL_FITS] = "MulFits", [OP_FITS] = "fits",
   [OP_ADD_FITS_OF] = "addFits", [OP_MUL_FITS_OF] = "mulFits", [OP_NAT_MUL] = "natMul",
+  [OP_REALIZE] = "realize",
+  [OP_SIGMA] = "Sigma",
+  [OP_WORD] = "word",
 };
 
 /* The number of arguments of each operation. VARIES: it comes from the
@@ -73,6 +76,9 @@ static const unsigned char OP_ARITY[] = {
   [OP_NONZERO] = 1, [OP_NONZERO_OF] = 1, [OP_NONZERO_VALUE] = 1,
   [OP_ADD_FITS] = 2, [OP_MUL_FITS] = 2, [OP_FITS] = 0, [OP_ADD_FITS_OF] = 2,
   [OP_MUL_FITS_OF] = 2, [OP_NAT_MUL] = 3,
+  [OP_REALIZE] = 2,
+  [OP_SIGMA] = VARIES,
+  [OP_WORD] = 0,
 };
 
 typedef enum {
@@ -478,6 +484,8 @@ int env_face(Machine *m, const Env *env, const IConj *c, const Env **out) {
       int side = (c->lits[j] & 1u) == 0u;
       if (v->kind == VAL_IVAL) {
         v = ival_face_atom(m, v, atom, side);
+      } else if (v->kind == VAL_FACE) {
+        v = face_norm(m, ival_face_atom(m, v, atom, side));
       } else if (v->kind == VAL_DVAL) {
         const Value *p = ival_face_atom(m, v->args[0], atom, side);
         v = direction(m, p, ival_face_atom(m, v->args[1], atom, side));
@@ -496,10 +504,26 @@ int env_face(Machine *m, const Env *env, const IConj *c, const Env **out) {
   return 1;
 }
 
+static int quotient_arity(const Machine *m, Op op, uint32_t inst, uint32_t n);
+static int quotient_head(Op op);
+static int cell_arity(const Machine *m, Op op, uint32_t inst, uint32_t n);
+static const Value *refuse_quotient(Machine *m, const char *reason);
+static int nat_fits(int add, uint64_t x, uint64_t y);
+
 const Value *val_op(Machine *m, ValKind kind, Op op, uint32_t inst, uint32_t field, const Value *const *args, uint32_t argc) {
   const Value **copy;
   Value *v;
   uint32_t i;
+  if (kind == VAL_QUOT || quotient_head(op)) {
+    if ((kind != VAL_OP && kind != VAL_QUOT) || field != 0u || !quotient_arity(m, op, inst, argc))
+      return refuse_quotient(m, "invalid data telescope");
+    kind = VAL_QUOT;
+  }
+  if (kind == VAL_OP && operation_kind(op) == CORE_CELL &&
+      (op == OP_WORD || field != 0u || !cell_arity(m, op, inst, argc)))
+    return refuse_quotient(m, "malformed cell observation");
+  if (argc != 0u && args == NULL)
+    return internal(m, "a missing operation argument vector");
   for (i = 0; i < argc; i++)
     if (args[i] == NULL)
       return NULL;
@@ -521,6 +545,8 @@ const Value *val_op(Machine *m, ValKind kind, Op op, uint32_t inst, uint32_t fie
 
 static const Value *make(Machine *m, ValKind kind, Op op, uint32_t inst, uint32_t argc, const Value *a, const Value *b, const Value *c) {
   const Value *args[3];
+  if (argc > 3u)
+    return internal(m, "too many arguments for a small operation");
   args[0] = a;
   args[1] = b;
   args[2] = c;
@@ -585,7 +611,7 @@ const Value *val_closure_group(Machine *m, ValKind kind, const char *const *name
 }
 
 int val_is(const Value *v, Op op) {
-  return v != NULL && v->kind == VAL_OP && v->op == op;
+  return v != NULL && v->kind == (quotient_head(op) ? VAL_QUOT : VAL_OP) && v->op == op;
 }
 
 const Env *env_push(Machine *m, const Env *env, const Value *value) {
@@ -638,6 +664,7 @@ static Scrut scrut_of(const Value *v) {
   case VAL_LAM:
   case VAL_PI:
   case VAL_SIGMA:
+  case VAL_QUOT:
   case VAL_OP:
   case VAL_PLAM:
   case VAL_PATHP:
@@ -646,6 +673,41 @@ static Scrut scrut_of(const Value *v) {
   }
   return SCRUT_VALUE;
 }
+
+/* During reindexing, collect the actual free variables of a checked
+   wall in occurrence order. Ordinary, equality and directed variables
+   keep their own semantic sorts. This context is sparse even when a
+   transport comparison has used a fresh level above the user context. */
+typedef struct WallEnv {
+  uint32_t level;
+  uint32_t count;
+  const Env *head;
+  const Env **tail;
+} WallEnv;
+
+/* Reserve a disjoint synthetic level band for nested regularity, face
+   restriction, or presentation checks without colliding on outer levels. */
+static int enter_synth_level(Machine *m, uint32_t *saved, uint32_t *out) {
+  uint32_t limit = (UINT32_MAX - 5u) / 6u;
+  uint32_t cur = m->synth_level ? m->synth_level : TRANSP_CONV_BASE;
+  if (m->wall_env != NULL && cur <= m->wall_env->level) {
+    if (m->wall_env->level > limit - SYNTH_LEVEL_STRIDE) {
+      internal(m, "a dimension outside the level bound");
+      return 0;
+    }
+    cur = m->wall_env->level + SYNTH_LEVEL_STRIDE;
+  }
+  if (cur > limit - SYNTH_LEVEL_STRIDE) {
+    internal(m, "a dimension outside the level bound");
+    return 0;
+  }
+  *saved = m->synth_level;
+  *out = cur;
+  m->synth_level = cur + SYNTH_LEVEL_STRIDE;
+  return 1;
+}
+
+#include "quotient.inc"
 
 /* 1 when the scrutinee S stops the operation: a neutral S gives the stuck
    operation. */
@@ -745,6 +807,7 @@ const Value *apply_value(Machine *m, const Value *fn, const Value *arg) {
   case VAL_UNIV:
   case VAL_PI:
   case VAL_SIGMA:
+  case VAL_QUOT:
   case VAL_OP:
   case VAL_PLAM:
   case VAL_PATHP:
@@ -757,6 +820,7 @@ const Value *apply_value(Machine *m, const Value *fn, const Value *arg) {
 }
 
 static const Value *kan_apply(Machine *m, const Value *k, const Value *r);
+static const Value *kan_apply_on(Machine *m, const Value *k, const Value *eff, const Value *r);
 static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, const Value *const *a, uint32_t n);
 const Value *closure_apply(Machine *m, const Value *binder, const Value *arg) {
   const Env *env;
@@ -1012,7 +1076,7 @@ static uint32_t field_sort(const FieldInfo *field, uint32_t family) {
   t = field->path ? field->type->b : field->type;
   while (field->fun && t != NULL && t->kind == CORE_PI)
     t = t->b;
-  return t != NULL && t->kind == CORE_OP && t->op == OP_FAMILY ? t->inst : family;
+  return t != NULL && t->kind == CORE_QUOT && t->op == OP_FAMILY ? t->inst : family;
 }
 
 /* Core term `((var(fn_index) var(arity - 1)) ... var(0))` under ARITY binders. */
@@ -1865,7 +1929,9 @@ static const Value *reduce_ctor(Machine *m, uint32_t inst, uint32_t field, const
   const Value *sys;
   uint32_t i;
   uint32_t k;
-  if (inst >= m->ctor_count || m->ctors[inst].boundary == NULL)
+  if (!cell_arity(m, OP_CTOR, inst, n))
+    return refuse_quotient(m, "invalid constructor telescope");
+  if (m->ctors[inst].boundary == NULL)
     return val_op(m, VAL_OP, OP_CTOR, inst, field, a, n);
   for (i = 0; i < n; i++) {
     env = env_push(m, env, a[i]);
@@ -2009,56 +2075,152 @@ static const Value *glue_restrict_deep(Machine *m, const Value *x, const Value *
   return x;
 }
 
-/* Fast face restriction on a closure environment: only allocates when
-   at least one bound interval/directed value changes under CLAUSE. */
-static int env_face_if_needed(Machine *m, const Env *env, const IConj *c, const Env **out) {
+static int ival_touches_clause(const Value *v, const IConj *c) {
+  uint32_t ci, li, j;
+  if (v == NULL)
+    return 0;
+  for (ci = 0; ci < v->conj_count; ci++)
+    for (li = 0; li < v->conj[ci].count; li++) {
+      uint32_t atom = v->conj[ci].lits[li] >> 1u;
+      for (j = 0; j < c->count; j++)
+        if (atom == (c->lits[j] >> 1u))
+          return 1;
+    }
+  return 0;
+}
+
+static int val_touches_clause(const Value *v, const IConj *c, unsigned *budget) {
+  uint32_t i;
+  const GlueRec *g;
   const Env *e;
-  uint32_t j;
-  int touches = 0;
-  for (e = env; e != NULL && !touches; e = e->next) {
-    const Value *v = e->value;
-    if (v == NULL || (v->kind != VAL_IVAL && v->kind != VAL_DVAL))
-      continue;
-    for (j = 0; j < c->count && !touches; j++) {
-      uint32_t atom = c->lits[j] >> 1u;
+  if (v == NULL)
+    return 0;
+  if ((v->kind == VAL_VAR || v->kind == VAL_NAT || v->kind == VAL_UNIV) && v->glue == NULL)
+    return 0;
+  if ((v->kind == VAL_IVAL || v->kind == VAL_FACE) && v->glue == NULL)
+    return ival_touches_clause(v, c);
+  if (v->kind == VAL_DVAL && v->glue == NULL)
+    return ival_touches_clause(v->args[0], c) || ival_touches_clause(v->args[1], c);
+  if (*budget == 0u)
+    return 1;
+  (*budget)--;
+  for (g = v->glue; g != NULL; g = g->next)
+    if (val_touches_clause(g->raw, c, budget))
+      return 1;
+  if (v->kind == VAL_IVAL || v->kind == VAL_FACE)
+    return ival_touches_clause(v, c);
+  if (v->kind == VAL_DVAL)
+    return ival_touches_clause(v->args[0], c) || ival_touches_clause(v->args[1], c);
+  if (val_touches_clause(v->face, c, budget))
+    return 1;
+  if (val_touches_clause(v->dom, c, budget) || val_touches_clause(v->arg, c, budget))
+    return 1;
+  for (i = 0; i < v->argc; i++)
+    if (val_touches_clause(v->args[i], c, budget))
+      return 1;
+  for (e = v->env; e != NULL; e = e->next)
+    if (val_touches_clause(e->value, c, budget))
+      return 1;
+  return 0;
+}
+
+static const Value *wall_on(Machine *m, uint32_t level, const Value *wall, const IConj *clause);
+
+/* Restrict a captured value to a single-clause face before Kan elimination. */
+static const Value *restrict_val(Machine *m, const Value *v, const Value *face) {
+  unsigned budget = 256u;
+  if (v == NULL || face == NULL || face->conj_count != 1u || face->conj[0].count == 0u)
+    return v;
+  if ((v->kind == VAL_VAR || v->kind == VAL_NAT || v->kind == VAL_UNIV) && v->glue == NULL)
+    return v;
+  if ((v->kind == VAL_IVAL || v->kind == VAL_FACE || v->kind == VAL_DVAL) && v->glue == NULL) {
+    uint32_t j;
+    if (v->kind == VAL_DVAL ?
+        (!ival_touches_clause(v->args[0], &face->conj[0]) && !ival_touches_clause(v->args[1], &face->conj[0])) :
+        !ival_touches_clause(v, &face->conj[0]))
+      return v;
+    for (j = 0; j < face->conj[0].count && v != NULL; j++) {
+      uint32_t atom = face->conj[0].lits[j] >> 1u;
+      int side = (face->conj[0].lits[j] & 1u) == 0u;
       if (v->kind == VAL_IVAL) {
-        uint32_t ci, li;
-        for (ci = 0; ci < v->conj_count && !touches; ci++)
-          for (li = 0; li < v->conj[ci].count && !touches; li++)
-            touches = (v->conj[ci].lits[li] >> 1u) == atom;
+        v = ival_face_atom(m, v, atom, side);
+      } else if (v->kind == VAL_FACE) {
+        v = face_norm(m, ival_face_atom(m, v, atom, side));
       } else {
-        uint32_t side, ci, li;
-        for (side = 0; side < 2u && !touches; side++)
-          for (ci = 0; ci < v->args[side]->conj_count && !touches; ci++)
-            for (li = 0; li < v->args[side]->conj[ci].count && !touches; li++)
-              touches = (v->args[side]->conj[ci].lits[li] >> 1u) == atom;
+        const Value *p = ival_face_atom(m, v->args[0], atom, side);
+        v = direction(m, p, ival_face_atom(m, v->args[1], atom, side));
       }
     }
+    return v;
   }
-  if (!touches) {
-    *out = env;
-    return 1;
+  if (val_touches_clause(v, &face->conj[0], &budget)) {
+    uint32_t saved_lvl, wall_lvl;
+    if (!enter_synth_level(m, &saved_lvl, &wall_lvl))
+      return NULL;
+    v = wall_on(m, wall_lvl, v, &face->conj[0]);
+    m->synth_level = saved_lvl;
+    if (v == NULL)
+      return NULL;
   }
-  return env_face(m, env, c, out);
+  return glue_restrict_deep(m, v, face);
 }
 
 /* Evaluate a system branch under its face KEY before applying projections
-   or eliminators that are well-typed only on that face. */
+   or eliminators that are well-typed only on that face. Compound values
+   that actually mention KEY are restricted through wall_on; simple
+   dimension bindings stay on the fast env_face path. */
 static const Value *sys_branch_at(Machine *m, const Value *br, const Value *key, const Value *r) {
   const Value *v;
   if (br == NULL || r == NULL)
     return NULL;
-  if (key != NULL && key->conj_count == 1u && key->conj[0].count > 0 && br->tag == CLOS_CORE && br->body != NULL) {
-    const Env *fenv = NULL;
-    if (!env_face_if_needed(m, br->env, &key->conj[0], &fenv))
+  if ((br->kind == VAL_PLAM || br->kind == VAL_LAM) && br->tag != CLOS_CORE) {
+    const Value *eff = (key != NULL && br->face != NULL) ? face_meet(m, key, br->face) :
+                       (key != NULL ? key : br->face);
+    if (key != NULL && br->face != NULL && eff == NULL)
       return NULL;
-    if (fenv != br->env) {
+    v = kan_apply_on(m, br, eff, r);
+    return key != NULL ? glue_restrict_deep(m, v, key) : v;
+  }
+  if (key != NULL && key->conj_count == 1u && key->conj[0].count > 0 &&
+      (br->kind == VAL_PLAM || br->kind == VAL_LAM) && br->tag == CLOS_CORE && br->body != NULL) {
+    const Env *e;
+    int touches_simple = 0, touches_compound = 0;
+    unsigned budget = 256u;
+    for (e = br->env; e != NULL && !touches_compound; e = e->next) {
+      const Value *ev = e->value;
+      if (ev == NULL)
+        continue;
+      if ((ev->kind == VAL_IVAL || ev->kind == VAL_FACE || ev->kind == VAL_DVAL) && ev->glue == NULL) {
+        if (ev->kind == VAL_DVAL ?
+            (ival_touches_clause(ev->args[0], &key->conj[0]) || ival_touches_clause(ev->args[1], &key->conj[0])) :
+            ival_touches_clause(ev, &key->conj[0]))
+          touches_simple = 1;
+      } else if (val_touches_clause(ev, &key->conj[0], &budget)) {
+        touches_compound = 1;
+      }
+    }
+    if (touches_compound) {
+      uint32_t saved_lvl, wall_lvl;
+      if (!enter_synth_level(m, &saved_lvl, &wall_lvl))
+        return NULL;
+      br = wall_on(m, wall_lvl, br, &key->conj[0]);
+      m->synth_level = saved_lvl;
+      if (br == NULL)
+        return NULL;
+    } else if (touches_simple) {
+      const Env *fenv = NULL;
+      if (!env_face(m, br->env, &key->conj[0], &fenv))
+        return NULL;
       v = eval_core(m, env_push(m, fenv, r), br->body);
       return glue_restrict_deep(m, v, key);
     }
   }
   v = line_at(m, br, r);
   return key != NULL ? glue_restrict_deep(m, v, key) : v;
+}
+
+const Value *val_sys_branch_at(Machine *m, const Value *br, const Value *key, const Value *r) {
+  return sys_branch_at(m, br, key, r);
 }
 
 /* Retain only the clauses that hold along the entire line. */
@@ -2125,18 +2287,12 @@ static int arity_ok(Machine *m, Op op, uint32_t inst, uint32_t n) {
     return n >= 1u;
   if (op == OP_ELIM)
     return n >= 2u && n - 2u == inst;
-  if (op == OP_CTOR) {
-    const CtorInfo *c;
-    if (inst >= m->ctor_count)
-      return 0;
-    c = &m->ctors[inst];
-    return c->family < m->family_count &&
-      n == m->families[c->family].param_count + c->field_count + c->interval_count;
-  }
+  if (op == OP_CTOR)
+    return cell_arity(m, op, inst, n);
   if (inst >= m->family_count)
     return 0;
   if (op == OP_FAMILY)
-    return n == m->families[inst].param_count;
+    return quotient_arity(m, op, inst, n);
   return op == OP_FOLD_FAMILY && n >= 2u && n - 2u == m->families[inst].ctor_count;
 }
 
@@ -2174,6 +2330,12 @@ static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, 
   if (!arity_ok(m, op, inst, n))
     return internal(m, "an operation with the wrong number of arguments");
   switch (op) {
+  case OP_REALIZE:
+    return realize(m, a[0], a[1]);
+  case OP_SIGMA:
+    return refuse_quotient(m, "Sigma needs a dependent observation");
+  case OP_WORD:
+    return refuse_quotient(m, "a word cell needs its exact label");
   case OP_NAT:
   case OP_FIN:
   case OP_FLAG:
@@ -2303,11 +2465,23 @@ static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, 
 }
 
 static const Value *eval_op(Machine *m, const Env *env, const Core *c) {
-  const Value **args = arena_alloc(m->arena, ((size_t)c->argc + 1u) * sizeof *args);
+  const Value **args;
+  int data = c->kind == CORE_CELL || c->kind == CORE_QUOT || c->op == OP_REALIZE;
   uint32_t i;
+  if (c->op == OP_REALIZE && (c->argc != 2u || c->inst || c->field))
+    return refuse_quotient(m, "realization requires one type and one cell");
+  if (c->argc != 0u && c->args == NULL)
+    return data ? refuse_quotient(m, "missing observation vector") :
+                  internal(m, "a missing operation argument vector");
+  if ((uint64_t)c->argc + 1u > SIZE_MAX / sizeof *args)
+    return oom(m);
+  args = arena_alloc(m->arena, ((size_t)c->argc + 1u) * sizeof *args);
   if (args == NULL)
     return oom(m);
   for (i = 0; i < c->argc; i++) {
+    if (c->args[i] == NULL)
+      return data ? refuse_quotient(m, "missing observation") :
+                    internal(m, "a missing operation argument");
     args[i] = eval_core(m, env, c->args[i]);
     if (args[i] == NULL)
       return NULL;
@@ -2340,8 +2514,11 @@ static const Value *eval_inner(Machine *m, const Env *env, const Core *c) {
     return env_lookup(m, env, c->index);
   case CORE_GLOBAL:
     return def_value(m, c->index);
-  case CORE_NAT:
-    return val_nat(m, c->nat);
+  case CORE_CELL:
+    if (operation_kind(c->op) != CORE_CELL || c->field || !cell_arity(m, c->op, c->inst, c->argc) ||
+        (c->argc && c->args == NULL) || c->a != NULL || c->b != NULL)
+      return refuse_quotient(m, "invalid cell label or arity");
+    return c->op == OP_WORD ? val_nat(m, c->nat) : eval_op(m, env, c);
   case CORE_UNIV:
     return val_univ(m, c->nat);
   case CORE_LAM:
@@ -2358,12 +2535,25 @@ static const Value *eval_inner(Machine *m, const Env *env, const Core *c) {
   case CORE_PI:
     return c->group > 1u ? val_closure_group(m, VAL_PI, c->names, c->group, eval_core(m, env, c->a), env, c->b)
                          : val_closure(m, VAL_PI, c->name, eval_core(m, env, c->a), env, c->b);
-  case CORE_SIGMA:
-    return c->group > 1u ? val_closure_group(m, VAL_SIGMA, c->names, c->group, eval_core(m, env, c->a), env, c->b)
-                         : val_closure(m, VAL_SIGMA, c->name, eval_core(m, env, c->a), env, c->b);
   case CORE_APP:
     return apply_value(m, eval_core(m, env, c->a), eval_core(m, env, c->b));
+  case CORE_QUOT:
+    if (core_sigma(c)) {
+      const Value *dom;
+      if (c->a == NULL || c->b == NULL || c->argc || c->inst || c->field ||
+          (c->group > 1u && c->names == NULL))
+        return refuse_quotient(m, "invalid dependent observation");
+      dom = eval_core(m, env, c->a);
+      return c->group > 1u ? val_closure_group(m, VAL_SIGMA, c->names, c->group, dom, env, c->b)
+                           : val_closure(m, VAL_SIGMA, c->name, dom, env, c->b);
+    }
+    if (!quotient_arity(m, c->op, c->inst, c->argc) || c->field != 0u ||
+        c->a != NULL || c->b != NULL || (c->argc && c->args == NULL))
+      return refuse_quotient(m, "missing or malformed data presentation");
+    return eval_op(m, env, c);
   case CORE_OP:
+    if (operation_kind(c->op) != CORE_OP)
+      return refuse_quotient(m, "raw data operation");
     return eval_op(m, env, c);
   case CORE_PLAM:
     return val_closure(m, VAL_PLAM, c->name, NULL, env, c->b);
@@ -2493,17 +2683,6 @@ static int conv_pair(Machine *m, uint32_t level, const Value *pair, const Value 
       && conv_values(m, level, pair->args[1], make(m, VAL_STUCK, second, 0, 1, neutral, NULL, NULL));
 }
 
-/* During reindexing, collect the actual free variables of a checked
-   wall in occurrence order. Ordinary, equality and directed variables
-   keep their own semantic sorts. This context is sparse even when a
-   transport comparison has used a fresh level above the user context. */
-typedef struct WallEnv {
-  uint32_t level;
-  uint32_t count;
-  const Env *head;
-  const Env **tail;
-} WallEnv;
-
 static int wall_var(Machine *m, Core *c, uint32_t level, const Value *v) {
   WallEnv *ctx = m->wall_env;
   Env *item;
@@ -2525,6 +2704,8 @@ static int wall_var(Machine *m, Core *c, uint32_t level, const Value *v) {
 static const Value *wall_on(Machine *m, uint32_t level, const Value *wall, const IConj *clause) {
   WallEnv ctx;
   WallEnv *saved = m->wall_env;
+  int saved_expand = m->quote_expand;
+  int saved_probe = m->has_probe;
   const Env *env;
   const Core *c;
   ctx.level = level;
@@ -2532,8 +2713,12 @@ static const Value *wall_on(Machine *m, uint32_t level, const Value *wall, const
   ctx.head = NULL;
   ctx.tail = &ctx.head;
   m->wall_env = &ctx;
+  m->quote_expand = 0;
+  m->has_probe = 0;
   c = quote_value(m, level, wall);
   m->wall_env = saved;
+  m->quote_expand = saved_expand;
+  m->has_probe = saved_probe;
   if (c == NULL || !env_face(m, ctx.head, clause, &env))
     return NULL;
   return eval_core(m, env, c);
@@ -2580,7 +2765,7 @@ static const Value *find_unglue_for(const Value *v, const Value *phi, unsigned d
     const Value *found = find_unglue_for(v->dom, phi, depth + 1u);
     return found != NULL ? found : find_unglue_for(v->arg, phi, depth + 1u);
   }
-  if (v->kind == VAL_OP || v->kind == VAL_STUCK ||
+  if (v->kind == VAL_OP || v->kind == VAL_QUOT || v->kind == VAL_STUCK ||
       ((v->kind == VAL_LAM || v->kind == VAL_PLAM) && v->tag != CLOS_CORE)) {
     for (i = 0; i < v->argc; i++) {
       const Value *found = find_unglue_for(v->args[i], phi, depth + 1u);
@@ -2694,6 +2879,7 @@ static int conv_loop(Machine *m, uint32_t level, const Value *a, const Value *b)
       a = a->arg;
       b = b->arg;
       break;
+    case VAL_QUOT:
     case VAL_OP:
     case VAL_STUCK:
       if (val_is(a, OP_SYSTEM) && val_is(b, OP_SYSTEM))
@@ -2768,8 +2954,11 @@ static Core *new_core(Machine *m, CoreKind kind) {
 
 static const Core *core_leaf(Machine *m, CoreKind kind, uint64_t nat) {
   Core *c = new_core(m, kind);
-  if (c != NULL)
+  if (c != NULL) {
     c->nat = nat;
+    if (kind == CORE_CELL)
+      c->op = OP_WORD;
+  }
   return c;
 }
 
@@ -2854,7 +3043,7 @@ static const Core *shift_body(Machine *m, const Core *c, uint32_t cutoff, uint32
   }
   if (c->a == NULL && c->b == NULL && c->argc == 0)
     return c;
-  if (c->kind == CORE_LAM || c->kind == CORE_PI || c->kind == CORE_SIGMA)
+  if (c->kind == CORE_LAM || c->kind == CORE_PI || core_sigma(c))
     next += c->group > 1u ? c->group : 1u;
   else if (c->kind == CORE_PLAM || c->kind == CORE_PATHP)
     next++;
@@ -2916,7 +3105,7 @@ static const Core *close_body(Machine *m, uint32_t level, const Env *env, uint32
   }
   if (c->a == NULL && c->b == NULL && c->argc == 0)
     return c;
-  if (c->kind == CORE_LAM || c->kind == CORE_PI || c->kind == CORE_SIGMA)
+  if (c->kind == CORE_LAM || c->kind == CORE_PI || core_sigma(c))
     next += c->group > 1u ? c->group : 1u;
   else if (c->kind == CORE_PLAM || c->kind == CORE_PATHP)
     next++;
@@ -2960,7 +3149,7 @@ static const Core *close_core(Machine *m, uint32_t level, const Env *env, uint32
 }
 
 static const Core *quote_binder(Machine *m, uint32_t level, const Value *v, CoreKind kind) {
-  int has_dom = kind == CORE_PI || kind == CORE_SIGMA ||
+  int has_dom = kind == CORE_PI || kind == CORE_QUOT ||
       (kind == CORE_LAM && (val_is(v->dom, OP_INTERVAL) || val_is(v->dom, OP_DIRECTED)));
   int interval = kind == CORE_PLAM || kind == CORE_PATHP;
   uint32_t rem = v->group > 1u ? v->group - v->group_pos : 1u;
@@ -2989,6 +3178,8 @@ static const Core *quote_binder(Machine *m, uint32_t level, const Value *v, Core
   c = new_core(m, kind);
   if (c == NULL)
     return NULL;
+  if (kind == CORE_QUOT)
+    c->op = OP_SIGMA;
   c->name = v->name;
   if (grouped) {
     c->names = v->group_names + v->group_pos;
@@ -3092,12 +3283,39 @@ static const Core *quote_op(Machine *m, uint32_t level, const Value *v) {
     oom(m);
     return NULL;
   }
-  for (i = 0; i < v->argc; i++) {
-    args[i] = quote_value(m, level, v->args[i]);
-    if (args[i] == NULL)
-      return NULL;
+  if (v->op == OP_SYSTEM && m->quote_expand) {
+    for (i = 0; i + 1u < v->argc; i += 2u) {
+      const Value *br = v->args[i + 1u];
+      const Value *body_val;
+      const Core *body_core;
+      Core *plam;
+      args[i] = quote_value(m, level, v->args[i]);
+      if (args[i] == NULL)
+        return NULL;
+      body_val = sys_branch_at(m, br, v->args[i], val_ivar(m, level));
+      body_core = quote_value(m, level + 1u, body_val);
+      if (body_core == NULL)
+        return NULL;
+      plam = new_core(m, CORE_PLAM);
+      if (plam == NULL)
+        return NULL;
+      plam->name = br->name;
+      plam->b = body_core;
+      args[i + 1u] = plam;
+    }
+    if (i < v->argc) {
+      args[i] = quote_value(m, level, v->args[i]);
+      if (args[i] == NULL)
+        return NULL;
+    }
+  } else {
+    for (i = 0; i < v->argc; i++) {
+      args[i] = quote_value(m, level, v->args[i]);
+      if (args[i] == NULL)
+        return NULL;
+    }
   }
-  c = new_core(m, CORE_OP);
+  c = new_core(m, operation_kind(v->op));
   if (c == NULL)
     return NULL;
   c->op = v->op;
@@ -3109,11 +3327,15 @@ static const Core *quote_op(Machine *m, uint32_t level, const Value *v) {
 }
 
 static const Core *quote_inner(Machine *m, uint32_t level, const Value *v) {
-  if (m->quote_expand && v->glue != NULL)
+  if (v->glue != NULL &&
+      (m->quote_expand ||
+       (m->wall_env != NULL && v->glue->raw != NULL && v->glue->raw->argc >= 3u &&
+        (ival_is_end(v->glue->raw->args[1], 0) ||
+         true_branch(m, v->glue->raw->args[2]) < v->glue->raw->args[2]->argc))))
     return quote_value(m, level, v->glue->raw);
   switch (v->kind) {
   case VAL_NAT:
-    return core_leaf(m, CORE_NAT, v->nat);
+    return core_leaf(m, CORE_CELL, v->nat);
   case VAL_DVAL:
     return quote_op(m, level, v);
   case VAL_FACE:
@@ -3129,7 +3351,8 @@ static const Core *quote_inner(Machine *m, uint32_t level, const Value *v) {
   case VAL_PI:
     return quote_binder(m, level, v, CORE_PI);
   case VAL_SIGMA:
-    return quote_binder(m, level, v, CORE_SIGMA);
+    return quote_binder(m, level, v, CORE_QUOT);
+  case VAL_QUOT:
   case VAL_OP:
   case VAL_STUCK:
     return quote_op(m, level, v);
@@ -3219,7 +3442,8 @@ static int is_glue(const Value *v) {
 }
 
 static int is_chain(const Value *v) {
-  return v != NULL && (v->kind == VAL_OP || v->kind == VAL_STUCK) && v->argc > 0 && v->op != OP_SYSTEM && v->op != OP_FIN_CASE && !is_glue(v);
+  return v != NULL && (v->kind == VAL_OP || v->kind == VAL_QUOT || v->kind == VAL_STUCK) &&
+         v->argc > 0 && v->op != OP_SYSTEM && v->op != OP_FIN_CASE && !is_glue(v);
 }
 
 static int print_name_taken(const Printer *p, const char *name) {
@@ -3304,6 +3528,7 @@ static void print_binder(Printer *p, const Value *v) {
   case VAL_DVAL:
   case VAL_FACE:
   case VAL_UNIV:
+  case VAL_QUOT:
   case VAL_OP:
   case VAL_VAR:
   case VAL_APP:
@@ -3517,6 +3742,7 @@ static void print_other(Printer *p, const Value *v, int atom) {
   case VAL_VAR:
     put(p, var_name(p, v->nat));
     return;
+  case VAL_QUOT:
   case VAL_OP:
   case VAL_STUCK:
     print_op_name(p, v);
@@ -3562,6 +3788,7 @@ static void print_other(Printer *p, const Value *v, int atom) {
   case VAL_DVAL:
   case VAL_FACE:
   case VAL_VAR:
+  case VAL_QUOT:
   case VAL_OP:
   case VAL_STUCK:
   case VAL_IVAL:

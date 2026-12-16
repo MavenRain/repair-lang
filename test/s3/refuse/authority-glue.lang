@@ -1,0 +1,3 @@
+def bad : (l : Language) -> (p : Program l) ->
+  (g : Context l p) -> (t : Ty l) -> (i : I) -> Type 0 :=
+  fun l p g t i => Glue Unit (is0 i) (fun (_ : I) => [ is0 i -> writable l p g t (bytes nil) ])

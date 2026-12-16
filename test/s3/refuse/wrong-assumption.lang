@@ -1,0 +1,4 @@
+def spec : Bytes -> Specification lean := fun b => frozenSpec lean (bytes nil) b
+def strengthen : (p : Program lean) ->
+  Satisfies lean p (spec (bytes (cons 7 nil))) ->
+  Satisfies lean p (spec (bytes nil)) := fun p e => e

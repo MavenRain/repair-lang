@@ -1,0 +1,1 @@
+def bad : Syntax rust -> Syntax rust := fun t => bad t
