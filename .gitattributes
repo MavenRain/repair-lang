@@ -1,0 +1,3 @@
+# Preserve the verbatim design files. Check trailing whitespace everywhere else.
+design/DESIGN.md whitespace=-blank-at-eol
+design/ADOPTION.md whitespace=-blank-at-eol
