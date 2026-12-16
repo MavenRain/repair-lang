@@ -1,35 +1,46 @@
 # repair-lang status
 
-S0 supplies the TinyCC Wasm kit, the [domain design](../design/DESIGN.md)
-and the [language plan](PLAN.md). Only the arithmetic sample in
-[domain](../domain/) runs today. Try the [sample commands](../README.md#try-the-sample).
+S1 recorded [14 decisions](PLAN.md#12-s1-rulings), specified the
+[repair language](../SPEC.md) and checked the host, interval and
+storage assumptions. Only the arithmetic kit runs in this compiler.
+[Validation](VALIDATION.md) gives the checkers and the limits of each
+result.
 
-## What works
+## What the Rust check established
 
-- The front end in `src/front/` parses, checks and evaluates the kit
-  examples. It lowers eligible entries to a first-order representation.
-- `src/wasm.c` writes Wasm modules. The Node runner calls their exports.
-  [Validation](VALIDATION.md) records the comparison with the evaluator.
+In the [planted fixture](../test/fixtures/m1/README.md), `bounded`
+uses `n <= limit`. When both arguments are the maximum u32, that
+branch attempts to increment the maximum. The unchanged law expects
+the limit itself.
 
-## Limits and next steps
+With the site and six alternatives supplied by hand, only `<` passed
+all three input pairs. The external Errand proof driver reported
+`PATH_END` at `lawBounded` for every other operator. S1 did not locate
+the site automatically, generate a patch or replay a search.
 
-The kit accepts programs that can trap on overflow. The run-time safety
-requirement is open. The compiler still needs the safety checks in the
-plan. A callable module also leaves the Wasm executable entry and
-resource limits open.
+## What runs today
 
-The repair domain, the source adapters, the search, the definition
-store and the proof systems do not exist yet. The `bounded` repair of
-the design has no checked answer. Which single edit repairs the
-function, and what shows that the edited program meets `lawBounded`,
-are both open. The probe in the design was manual. Its fixtures and
-tools are not in this repository.
+- The [kit](../README.md#try-the-sample) checks and evaluates sample
+  programs and lowers eligible entries to Wasm. Overflow can still
+  trap. The gate counts matching traps as agreement.
+- Errand checked path examples and fillings. It also accepts equality
+  reversal and lacks a separate directed sort. Vigil checked the
+  two-sort examples, including mixed substitution. Neither check
+  establishes a repair-lang kernel.
+- TinyCC built SQLite. Two connections saw complete revisions, and
+  an explicit single-file snapshot preserved the commit. A live
+  main-file copy missed it. The checked definition store is still
+  to be built.
 
-The cubical kernel, finite observational quotients, checked database,
-proof replay and execution provers are future work. The Wasm module for
-repairs and the Errand verification program are future work too. The
-first checked repair is planned for S5.
+## Next slices
 
-S1 starts with the [questions in section 12](PLAN.md#12-questions-for-s1).
-It fills [SPEC.md](../SPEC.md) and records [host probes](../probe/CAPABILITY.md).
-Both files are templates at S0.
+S2 ports the Errand kernel and checker. Equality uses a Dedekind
+interval with inversion by filling. Directed steps use twisted pairs.
+The compiler must refuse a program when it cannot prove safety.
+S3 checks the allowed quotients, including the base data.
+
+S4 builds the SQLite store before the typed comparison domain in S5
+(M0) and automated Rust repair in S6 (M1). S7 compares the three
+Wasm modules with the Errand verifier for the entire search. The
+[remaining slices](PLAN.md#10-slices) cover execution proofs, larger
+repairs, Lean and adoption. None of those results is claimed here.

@@ -7,27 +7,28 @@ program meets the law?
 
 The [design](design/DESIGN.md) answers with a typed edit plan, a
 unified diff and evidence for every obligation. The seed grammar has
-six comparison operators. The design reports a manual probe in which
-one operator passed and the other five failed at the same law. An
-obligation with no evidence stays open and is reported as unresolved.
+six comparison operators. In the [S1 check](docs/VALIDATION.md), only
+`<` passed the unchanged law on its three input pairs. The other five
+failed at that law. An obligation with no evidence stays open.
 
-**S0 seed.** Only the TinyCC Wasm kit's arithmetic sample runs today.
-It can trap on overflow. This checkout has no repair domain, no source
-adapter, no search and no proof system.
+**S1 specification and probes.** The compiler still runs the TinyCC
+Wasm kit's arithmetic sample. It can trap on overflow. The Rust check
+used an external driver and a supplied site. Automatic search, diff
+generation and replay remain future work.
 
 repair-lang will be the language of typed source repairs with
 evidence. The [plan](docs/PLAN.md) requires the compiler to reject
 every program that could fail at run time. It calls for a single file
-of checked definitions, a Wasm module, Errand verification programs
-and post-quantum zero-knowledge proofs of executions without lattice
-assumptions.
+of checked definitions, separate Wasm modules for search, apply-and-check
+and replay, and an Errand verifier for the whole search. Execution
+proofs must be post-quantum and zero-knowledge with no lattice assumption.
 
 ## When to use repair-lang
 
 | Task | Use | Example |
 |---|---|---|
 | Try the kit today | This checkout | Compare `addPrice` in the evaluator and Wasm. |
-| Propose a patch and show which requirements it meets | Read the design now. The first checked repair is planned for S5. | Change `n <= limit` to `n < limit` in `bounded`, then replay the search. |
+| Propose a patch and show which requirements it meets | Read the design now. The first automated Rust repair is planned for S6. | Change `n <= limit` to `n < limit` in `bounded`, then replay the search. |
 | Automate files, processes or HTTP today | errand-lang | Run a check and collect diagnostics. |
 | Edit source with no stated law to check | An ordinary editor | Rename a local variable. |
 
@@ -52,13 +53,15 @@ that gate leaves the run-time safety requirement open.
 ## Files
 
 - [AGENTS.md](AGENTS.md) lists working commands and planned slices.
-- [The plan](docs/PLAN.md) records requirements and questions for S1.
+- [The plan](docs/PLAN.md) records requirements, rulings and slice order.
 - [The design](design/DESIGN.md) gives the goal, the language
-  contract, the laws and the milestones M0 to M6. It names fixtures
-  and tools that are not in this repository yet.
+  contract, the laws and the milestones M0 to M6.
+- [The planted fixture](test/fixtures/m1/README.md) records the Rust
+  source, frozen claims and provenance.
 - [The adoption brief](design/ADOPTION.md) gives the agent tooling,
   discovery and funding criteria.
-- [SPEC.md](SPEC.md) and [the host probe](probe/CAPABILITY.md) are S1 templates.
+- [The specification](SPEC.md) defines the contract. The [host probe](probe/CAPABILITY.md)
+  records what the kit can do today.
 - [The kit guide](docs/host/README.md), [type formers](formers/FORMERS.md)
   and [Wasm support](formers/tcc-wasm.md) describe the starting kit.
 - [Status](docs/STATUS.md) and [validation](docs/VALIDATION.md) record

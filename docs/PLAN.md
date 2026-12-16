@@ -1,9 +1,9 @@
 # repair-lang plan
 
-Status: S0 seed, 2026-12-15. This plan records the requirements, the
-fixed choices, the readings that S1 must rule on, and the slices.
-Nothing in sections 3 to 9 exists in this checkout. Only the TinyCC
-Wasm kit runs.
+S1 sets the contract and records the decisions of 2026-12-15.
+The arithmetic kit runs. The [probes](VALIDATION.md) exercise the
+host, reference checkers, database and Rust fixture separately.
+The repair compiler and search remain future work.
 
 Words used here:
 
@@ -32,9 +32,9 @@ Words used here:
 Choices that the owner made on 2026-12-15:
 
 - Name: repair-lang.
-- Compilation targets: a Wasm module and an Errand verification
-  program. C99 source and Lean 4 proof obligations were offered and
-  not selected. Lean stays a target language of M6.
+- The compilation targets are Wasm and an Errand verification
+  program. Section 2.6 gives their roles. Lean stays a target
+  language of M6.
 - Proofs: a hash-based STARK with FRI first, then Ligero over the same
   trace.
 - The seed commit is public. The approval covered that commit only.
@@ -42,100 +42,127 @@ Choices that the owner made on 2026-12-15:
 Choice made in S0 without a question: the seed is the lang-template
 `tcc-wasm` kit.
 
-## 2. Readings for S1
+## 2. Design decisions
 
-Each reading below is a proposal. It is not a ruling until the owner
-answers the matching question in section 12.
+The decisions in [section 12](#12-s1-rulings) govern the work below.
+[SPEC.md](../SPEC.md) gives the types, laws and refusal cases.
 
 ### 2.1 The interval
 
-R3 asks for a Dedekind architecture and for twisted intervals as the
-computational interval. Proposed reading: two kinds of dimension.
+Use two kinds of dimension. Equality dimensions form a bounded
+distributive lattice with endpoints 0 and 1, meet and join. There is
+no reversal operator on this interval. Invert a path by filling a
+square. Use equality dimensions for `Path`, `PathP`, Glue, univalence,
+composition and transport. Keep local truncation.
 
-- Equality dimensions form a Dedekind interval: endpoints 0 and 1,
-  meet and join, no reversal. Path inversion comes from filling.
-  `Path`, `PathP`, Glue, univalence, composition and transport use
-  these dimensions.
-- Directed dimensions are twisted. A directed step from `a` to `b` is
-  a pair: the forward observation and the backward observation of the
-  same step. A `Transformation P Q` is a directed step. Reversal of a
-  twisted dimension exchanges the two sides of the pair.
-
-A sibling language, vigil-lang, has a ruling of this shape ("equality
-dimensions with inversion by filling, plus twisted pairs for directed
-steps"). The other reading is a twisted interval for every dimension.
+A directed step pairs its forward and backward observations.
+Reversal exchanges the two observations. A `Transformation P Q`
+describes a directed step. Swapping observations gives no proof that
+the edit can be undone. Mixed substitution must preserve both sorts.
 
 ### 2.2 The kernel to reuse
 
-The design says to reuse the existing kernel, checker infrastructure
-and surface syntax where possible. The seed kit has none of the three
-for a cubical kernel. Candidates: the errand-lang kernel (the design
-names Errand as the driver), or the kernel of a sibling language that
-already has the ruled interval. S0 did not compare them.
+Port the Errand kernel, checker and surface syntax from `4c93b48`. Its
+equality interval has De Morgan reversal (`~i`), and its evaluator uses
+internal `ival_neg` inside `transp` and `Glue`. Errand already defines
+`ua`, `isoToEquiv` and `Trunc1` (with kernel `fold`/`elim` on `Trunc1`
+and closed-value `uaBeta`), all relying on De Morgan `~i` faces. S2
+must audit and replace internal `ival_neg` uses, rewrite De Morgan `~i`
+faces across `hcomp`, `Glue`, `ua`, `Trunc1` and HITs to Dedekind
+endpoint faces, verify full univalence and a computing local truncation
+eliminator under the Dedekind interval, test filled inverses, reject
+equality reversal with a negative test, and add the directed dimension
+sort for twisted steps. Vigil provides a reference for checking both
+dimension sorts.
 
-### 2.3 Type formers and the indexed types of the design
+Errand `4c93b48` removed its Wasm writer (`src/wasm.c`) and
+`test/notraptool.c` in favor of C99 (`src/c99.c`, `src/native.c`) and
+changed `src/ir.h` and `src/target.h` (`target_write` dropped
+`TargetPart`; `IR_OP_MUL_CARRY`, `IR_OP_OR` and `IR_STMT_TRAP` were
+removed; `IR_OP_DIV`, `IR_OP_MOD` and `heap_words` were added). S2 must
+therefore adapt or rewrite `src/wasm.c` and add a Wasm no-trap scanner
+for the ported IR and target interface so `make check` stays green. The
+[S1 probes](VALIDATION.md) distinguish the reference checks from the
+repair-lang checker.
 
-The design uses indexed types: `Location P Gamma T`,
-`Expression Gamma T`, `Transformation P Q`, `Satisfies Q S`. R3
-admits only finite observational quotients of cell monads and their
-duals. The design also says that ordinary guest programs cannot
-declare new inductive families. Proposed reading:
+### 2.3 Type formers and indexed types
 
-- The repair domain is a closed set of types that the kernel gives.
-  Each one is presented by the formers of R3. A user program cannot
-  add an inductive family.
-- Naturals, lists, byte strings and syntax trees are base data.
-  Adapters produce them. User-defined type formers must be finite
-  observational quotients.
-- `Transformation` is the free category on checked edits, as a
-  quotient by what the admitted observers can tell apart. No
-  commutation or inverse equation is in the quotient until M0 can
-  witness independence or reversibility.
-- `Context` and `Location` are on the dual side: a location is a
-  focus in a program together with its scope.
+The kernel supplies a closed set of indexed repair types. A program
+cannot add an inductive family. Every data type must use a first-class
+finite observational quotient of a cell monad or its dual. This
+includes naturals, lists, byte strings and syntax trees, even when an
+adapter supplies them. An eliminator must respect agreement under all
+admitted observers. The observations must preserve the distinctions
+needed to check revisions, scope, target types and evidence.
 
-### 2.4 Safety and the outside world
+Present checked transformations as composable edits modulo admitted
+observations. The identity, units and associativity hold in this
+quotient. Neither commutation nor an inverse is available without a
+witness of independence or reversibility. On the dual side a location
+focuses a program at a site in its scope.
 
-The search calls parsers, compilers and extractors. They can fail.
-Proposed reading: every repair-lang program is total. The Errand
-driver does all effects. Each outside failure is a value of an
-outcome type: failed extraction, unsupported semantics, exhausted
-budget, stale revision, tool refusal. A budget is a value and the
-checker bounds every loop by it.
+### 2.4 Safety and outside tools
 
-### 2.5 What an execution is
+Every repair-lang program must be total. The checker bounds search
+by checked budget values. Errand owns effects. Treat failed extraction,
+unsupported semantics, exhausted budgets, stale revisions and tool
+refusals as distinct typed outcomes. Preserve open obligations.
 
-Proposed reading: an execution is one run of a compiled repair-lang
-program: typing edits, composing transformations, interpreting a
-grammar, enumerating candidates, and checking observations against
-frozen laws. Outside tools are not in the trace. Their inputs and
-outputs enter as data with a hash. The proof then says that the run
-followed the program on those committed inputs. It does not say that
-an outside tool was right. Every evidence record must state this.
+### 2.5 Execution and privacy
 
-### 2.6 The two targets
+An execution is a run of the compiled program on committed inputs.
+Its trace covers typing and composing edits, interpreting the grammar,
+enumerating candidates and checking observations against frozen laws.
+Commit the inputs and outputs of outside tools as data. Each evidence
+record states that the execution proof leaves tool correctness outside
+its claim.
 
-- Wasm module: the execution target. One module, explicit host
-  imports, no reachable trap.
-- Errand verification program: an errand-lang program that the
-  compiler emits for a plan and its laws. The Errand checker must
-  accept it. Proposed scope: the law checks and the replay of one
-  selected plan, not the whole search.
+Keep the source and candidates private. Show only hashes, law digests
+and verdicts in the public proof. Retain the inputs needed for private
+replay. Measure proving and verification costs before choosing hash
+functions for commitments and proofs.
 
-Both targets must agree on shared fixtures.
+### 2.6 The two compilation targets
 
-### 2.7 Fixtures of M1
+Wasm has a separate module for each of search, apply-and-check, and
+replay. Each module declares its host imports and must have no
+reachable trap. The seed `src/wasm.c` lacks `SECTION_IMPORT` (required
+for S7 host imports) and emits `OP_UNREACHABLE` traps not only for
+`IR_STMT_TRAP` (lazy Nat overflow) but also on `memory.grow` failure,
+`Flag` arguments larger than 1 (asserted as `trap` by `test/gate.sh`),
+switch defaults and trailing entry exit. S2 and S7 must remove or
+statically preclude every such trap under R1.
 
-The design names a counter example, the function `bounded`, the law
-`lawBounded`, a six-candidate probe, an existing proof driver,
-rust-llbc-graph at `d060dd3` and a Lean fixture at `f60c998`. None is
-in this repository. S0 did not find or run them. S1 must find them and
-ask whether to copy the planted fixture into the repository.
+The generated Errand verification program must pass the Errand
+checker and replay the entire search, including all candidates, the
+law checks, the stopping reason and the verdicts. Compare both targets
+on the same fixtures.
+
+### 2.7 The M1 fixture
+
+Keep the [planted Rust input and unchanged claims](../test/fixtures/m1/README.md)
+in this repository with their provenance. They come from
+`rust-llbc-graph` at `d060dd3`. Only the comparison in `bounded`
+changed. The original six-candidate runner was not located. S1 used
+the existing proof driver directly on six supplied candidates.
+[Validation](VALIDATION.md) records the bounded results. M1 must
+locate the site, emit a diff and replay from a fresh broken copy.
+Keep this example out of benchmark scores. The separate Lean fixture
+is in `lean4-olean-graph` at `f60c998`.
+
+### 2.8 Store and order
+
+Build the SQLite definition store after the kernel and formers,
+before M0 and M1. An explicit snapshot is the single portable file.
+A copy of the main file alone can miss committed changes in a live
+write-ahead log. See [the transaction rules](#6-database-and-transactions-r7-r8).
 
 ## 3. Minimum base types and operations (R4)
 
-From the language contract of the design. Syntax and universe levels
-are open.
+From the language contract of the design. Base surface syntax is ported
+from Errand (ruling 2); concrete surface forms for the repair types and
+extensions, along with universe levels, remain to be fixed with checked
+examples.
 
 | Type | Meaning |
 |---|---|
@@ -173,19 +200,35 @@ and composition across different revisions.
 
 ## 4. Type formers (R3)
 
+Admitted data type formers (the only routes that form data types,
+including adapter-supplied base data such as naturals, lists, byte
+strings and syntax trees under ruling 3 and section 2.3):
+
 - Cell monad: a monad given by cells (operations with arities) and
   equations. Its dual is the matching comonad.
 - Finite observational quotient: a quotient of such a type by "no
   admitted observer tells the two apart", where the observers are a
   finite set. The quotient is a first-class type with a computing
   eliminator.
-- Twisted finite monoid: a finite monoid with a twist that relates
-  the forward and backward readings of an observation.
-- Kept in the kernel: Glue, univalence, computational paths, local
-  truncation.
 
-S3 must show each former with a checked example and a refused
-counterexample. It must also show that nothing else forms a type.
+Bidirectional observation structures presented over those formers:
+
+- Twisted finite monoid: a finite monoid (carrier presented by an
+  admitted former) with a twist involution relating the forward and
+  backward readings of an observation.
+
+Kernel primitives kept outside user data formation:
+
+- Glue, univalence, computational paths, local truncation, core
+  dependent function and universe formers, and the closed
+  kernel-defined repair types from section 2.3.
+
+S3 must exhibit finite observational quotient presentations, observer
+sets and computing eliminators for every admitted data type including
+base data, show positive and negative examples for each admitted data
+type former and for twisted finite monoids, and reject any other data
+type formation route (such as guest inductive or coinductive families
+or non-quotient data definitions).
 
 ## 5. Safety (R1)
 
@@ -200,21 +243,26 @@ The compiler must refuse a program when it cannot show all of these:
 - Every failure of an outside tool is a value (section 2.4).
 - The emitted Wasm has no reachable trap.
 
-The kit sample traps on overflow. S0 does not meet R1.
+The kit sample traps on overflow. S1 still does not meet R1; S2 enforces it.
 
 ## 6. Database and transactions (R7, R8)
 
-- One portable file holds every typed, resolved and checked
-  definition. A copy of the file is the whole codebase.
+- One explicit SQLite snapshot holds the whole codebase at a
+  committed revision. It includes every typed, resolved and checked
+  definition. Verify that the snapshot opens on its own.
 - The identity of a definition is the hash of its resolved, checked
-  term. Callers refer to the hash.
+  term. Callers refer to the hash. S4 fixes and versions the
+  definition-store content hash algorithm independently of the S8 and
+  S9 commitment and proof hash benchmarks, tagging digests by algorithm
+  so public proof claims can bind or re-hash them cleanly without
+  blocking S4.
 - A name is a metadata row. A rename changes that row only.
 - Text is input. The store keeps terms. `langc fmt` prints them back
   in the one canonical form.
-- An update is one transaction. The checker finds the affected
-  definitions by hash, reuses stored typing for the rest, and runs
-  every affected test, contract and proof. One failure refuses the
-  whole update.
+- An update is one transaction. The checker finds affected
+  definitions by hash. Reuse typing for unchanged types and check
+  changed bodies. Run every affected test, contract and proof. One
+  failure refuses the whole update.
 - Queries: type of a definition, callers, dependents, definitions by
   signature, obligations by status.
 - Frozen laws, the harness and mined grammars are in the store and
@@ -222,8 +270,9 @@ The kit sample traps on overflow. S0 does not meet R1.
 
 ## 7. Targets (R2, R5)
 
-TinyCC builds the compiler. The compiler emits a Wasm module and an
-Errand verification program (section 2.6). The design lists a
+TinyCC builds the compiler. The compiler emits three Wasm modules and
+an Errand verification program for the whole search (section 2.6).
+The design lists a
 machine-readable plan, a source diff and an evidence trace as the
 first outputs of a run. They are data that a program returns. They
 are not compilation targets.
@@ -233,7 +282,7 @@ are not compilation targets.
 One trace format for every execution (section 2.5). First a
 hash-based STARK with FRI. Then Ligero over the same trace. The only
 assumption is a hash function. No lattice problem, no pairing, no
-discrete logarithm. S1 asks what the proof hides.
+discrete logarithm. Only hashes, law digests and verdicts are public.
 
 ## 9. Agent adoption, discovery and funding (R9)
 
@@ -251,13 +300,13 @@ to 0.20 per use is provisional. Measure use before larger work.
 
 | Slice | Work | Covers |
 |---|---|---|
-| S1 | Rulings, specification, host probe, store probe, interval probe, M1 fixture search | all |
-| S2 | Kernel with the ruled interval. Refuse unsafe programs. | R1, R3 |
-| S3 | Cell monads, duals, finite observational quotients, twisted finite monoids | R3 |
-| S4 | M0: the minimal repair domain, six operators, laws, three negative fixtures, the trusted boundary with the Rust adapter | R4 |
-| S5 | M1: the Rust proof loop on the planted case, with replay | R4 |
-| S6 | Store, transactions and queries | R7, R8 |
-| S7 | Wasm module and Errand verification program, compared on shared fixtures | R5 |
+| S1 | Rulings, specification, host probe, store probe, interval probe, planted M1 Rust fixture copy with provenance and manual six-candidate check | all |
+| S2 | Kernel with the ruled interval; rewrite Errand `ival_neg` and De Morgan faces; adapt `src/wasm.c` and add a Wasm no-trap scanner for Errand's R1 IR/target interface; refuse unsafe programs | R1, R2, R3 |
+| S3 | Cell monads, duals, finite observational quotients (including base data), twisted finite monoids | R3 |
+| S4 | SQLite store with versioned content hash, checked transactions, single-file snapshots and queries | R2, R7, R8 |
+| S5 | M0. Minimal repair domain, six operators, laws, three negative fixtures and Rust adapter boundary | R4 |
+| S6 | M1. Rust proof loop on the planted case, with replay | R4 |
+| S7 | Three Wasm modules (adding `SECTION_IMPORT` host imports and zero reachable traps) and an Errand verification program for all candidates, compared on shared fixtures | R2, R5 |
 | S8 | STARK with FRI | R6 |
 | S9 | Ligero over the same trace | R6 |
 | S10 | M2: locate edits from the issue | R4 |
@@ -265,25 +314,27 @@ to 0.20 per use is provisional. Measure use before larger work.
 | S12 | M4: compile issue requirements into laws | R4 |
 | S13 | M5: evaluate on held-out Telcoin changes | R4 |
 | S14 | M6: Lean, and agreement across backends | R4 |
-| S15 | `langc fmt`, `langc check --json`, `SKILL.md`, `langc mcp`, token comparison | R9 |
+| S15 | `langc fmt`, `langc check --json`, `SKILL.md`, TinyCC-built `langc mcp`, token comparison | R2, R9 |
 | S16 | Discovery, pricing, funding, one paid endpoint, usage measurement | R9 |
 
-The design says to start at M0 and M1. This order puts them directly
-after the kernel and the formers. Question 13 asks whether the store
-goes first.
+R2 (TinyCC host compilation) is a standing requirement verified on every
+slice from S2 through S16. M0 and M1 are the first repair milestones.
+The store comes first under ruling 13. It follows the kernel and the
+formers.
 
 ## 11. Risks and release checks
 
 Risks:
 
-- R3 and the indexed types of the design may not fit without the
-  closed domain of section 2.3.
+- The quotient presentations must retain every index and source
+  distinction needed for safe application, including in base data.
 - A search is hard to bound. R1 needs a budget type that the checker
   can use.
 - A proof of a search over many candidates can be large. The cost is
   not measured.
 - The proof covers the run and not the outside tools (section 2.5).
-- The design's evidence was not reproduced in S0 (section 2.7).
+- The supplied-site probe leaves automatic location, diff generation
+  and replay to M1 (section 2.7).
 - The planted M1 case is not a benchmark result.
 - The kit test scripts use ripgrep and awk.
 
@@ -296,47 +347,34 @@ Release checks for every slice:
 - A token comparison is measured, not estimated.
 - No law is weaker than its first written form.
 
-## 12. Questions for S1
+## 12. S1 rulings
 
-Fourteen questions. The proposed reading is the first option of each.
+The owner answered all 14 questions on 2026-12-15. The numbers
+follow the original dialog order.
 
-1. Interval. Dedekind equality dimensions plus twisted pairs for
-   directed steps (section 2.1), or a twisted interval only?
-2. Kernel. Port the kernel, checker and syntax from errand-lang, port
-   them from a sibling language with the ruled interval, or write
-   them on the kit?
-3. Base data. Allow naturals, lists, byte strings and syntax trees as
-   base data and require finite observational quotients for
-   user-defined formers?
-4. Indexed types. Is the repair domain a closed set of kernel types
-   that users cannot extend (section 2.3)?
-5. Totality. Is every program total, with outside failures as values
-   and budgets as values (section 2.4)?
-6. Executions. Does a proof cover the repair-lang run on committed
-   tool outputs, with the tools outside the trace (section 2.5)?
-7. Privacy. Does the proof hide the source and the candidates and
-   show only hashes, law digests and verdicts, or does it hide
-   nothing and serve only as a short proof?
-8. Hash policy. Choose the hash functions after a measurement of
-   proof and verification cost, or fix one now?
-9. Database. SQLite with a portable single-file snapshot, or a
-   custom file format?
-10. Errand target. Emit the law checks and the replay of one plan, or
-    the whole search (section 2.6)?
-11. Wasm. One module with roles for search, apply-and-check and
-    replay, with explicit host imports, or one module per role?
-12. Fixtures. Copy the planted `bounded` fixture and its law into the
-    repository, or keep them outside and pin them by hash?
-13. Order. M0 and M1 before the store (section 10), or the store
-    first?
-14. Prices and endpoints. Wait until S16 and keep USD 0.01 to 0.20
-    provisional, or fix them earlier?
+| No. | Topic | Decision |
+|---|---|---|
+| 1 | Interval | Dedekind equality with meet and join, inversion by filling, and twisted pairs for directed steps. |
+| 2 | Kernel | Port the Errand kernel, checker and syntax. Supply the missing rules. |
+| 3 | Base data | Require the same finite observational quotients of cell monads or their duals for base data. |
+| 4 | Indexed types | Keep a closed set of kernel-defined repair types. |
+| 5 | Totality | Check budgets as values. Keep effects in Errand and represent outside failures as typed outcomes. |
+| 6 | Execution | Prove the run on committed tool inputs and outputs. Tool correctness lies outside the claim. |
+| 7 | Privacy | Hide source and candidates. Reveal only hashes, law digests and verdicts. |
+| 8 | Hash policy | Measure proving and verification costs before choosing hash functions for commitments and proofs. |
+| 9 | Store | Use SQLite with an explicit single-file snapshot for copying. |
+| 10 | Errand | Replay the entire search, including all candidates. |
+| 11 | Wasm | Emit separate search, apply-and-check and replay modules with explicit imports. |
+| 12 | Fixtures | Copy the planted Rust fixture and its unchanged law into the repository with provenance. |
+| 13 | Order | Build the store before M0 and M1. |
+| 14 | Prices and endpoints | Keep USD 0.01 to 0.20 provisional. Decide at S16. |
 
 ## 13. Sources
 
 - The owner's request of 2026-12-15. It is not in this repository.
 - `design/DESIGN.md`: the concept and build plan, verbatim.
-- `design/ADOPTION.md`: the adoption brief, verbatim.
+- `design/ADOPTION.md` contains the adoption brief with the single
+  punctuation change recorded in its header.
 - The lang-template `tcc-wasm` kit: `docs/host/README.md`,
   `formers/FORMERS.md`, `formers/tcc-wasm.md`.
-- vigil-lang (public sibling): the interval ruling quoted in 2.1.
+- The interval comparison uses errand-lang and vigil-lang (section 2.2).

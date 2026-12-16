@@ -1,11 +1,11 @@
-# Working on repair-lang at S0
+# Working on repair-lang at S1
 
-Only the arithmetic sample in [domain](domain/) runs. Start with
+The bundled compiler still runs the arithmetic sample in [domain](domain/). Start with
 [when to use repair-lang](README.md#when-to-use-repair-lang).
 Keep the two files in [design](design/) byte for byte. Use plain
 English and ASCII hyphens in the other files.
 
-## Commands at S0
+## Kit commands
 
 Work from the repository root. Use this checkout's `build/langc`.
 A bare `langc` may run a different language. See [PIN](PIN) for
@@ -23,8 +23,9 @@ versions and the [kit guide](docs/host/README.md) for background.
 Keep the trap cases in the comparison. Report any mismatch with the
 input, expected result and actual result. A matching overflow trap
 shows why the safety work is still needed. The examples under
-`examples/` belong to the kit. The repair examples in the design
-describe future checks.
+`examples/` belong to the kit. The [Rust fixture](test/fixtures/m1/README.md)
+uses the external proof driver. Freeze the claims and harness before
+search. Change only disposable copies of the planted input.
 
 ## Rules for changes
 
@@ -37,18 +38,18 @@ describe future checks.
 
 ## Planned slices
 
-These are milestones in [the plan](docs/PLAN.md), including commands
-that do not exist in S0. M0 to M6 are the milestones of the design.
+Follow the [S1 rulings](docs/PLAN.md#12-s1-rulings) and [contract](SPEC.md).
+M0 to M6 are the design milestones. S2 and later are planned work.
 
 | Slice | Planned work |
 |---|---|
-| S1 | Settle the open questions, fill the specification, probe the host, the store and the interval, and find the M1 fixtures. |
-| S2 | Pin the cubical kernel with the ruled interval and reject unsafe programs. |
-| S3 | Check cell monads, duals, finite observational quotients and twisted finite monoids. |
-| S4 | M0. Check the minimal repair domain, the seed grammar of six operators, its laws and three negative fixtures. |
-| S5 | M1. Close the Rust proof loop on the planted `bounded` case and replay it. |
-| S6 | Store checked definitions in one file and update them in transactions. Query types, callers, dependents and obligations. |
-| S7 | Emit the Wasm module and the Errand verification program. Compare them on shared fixtures. |
+| S1 | Record the rulings, specification and [probe results](docs/VALIDATION.md). |
+| S2 | Port the Errand kernel, adapt `src/wasm.c` for its IR and add a Wasm no-trap scanner. Use Dedekind equality and twisted steps. Refuse unsafe programs. |
+| S3 | Check cell monads, duals, finite observational quotients including base data, and twisted finite monoids. |
+| S4 | Build the checked SQLite store with transactions, snapshots and queries. |
+| S5 | M0. Check the minimal repair domain, the seed grammar of six operators, its laws and three negative fixtures. |
+| S6 | M1. Close the Rust proof loop on the planted `bounded` case and replay it. |
+| S7 | Compare separate Wasm modules for search, apply-and-check and replay with the Errand replay of all candidates. |
 | S8 | Prove executions with a hash-based STARK and FRI. |
 | S9 | Add Ligero over the same trace. |
 | S10 | M2. Locate edits from the issue text. |

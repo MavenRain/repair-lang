@@ -1,0 +1,26 @@
+-- Run with the graph and LLBC extracted from counter.rs.
+def counters : Result Text LWorld := lPrepare graphText llbcText
+def counterFn : Text -> LSelection := fun (name : Text) => lSelect counters lStrict "counter::{name}"
+def counterAt : Text -> Int -> LOutcome := fun (name : Text) (n : Int) => lEval (counterFn name) 1 (cons (lWord n) lNoArgs)
+def boundAt : Int -> Int -> LOutcome := fun (n limit : Int) => lEval (counterFn "bounded") 2 (cons (lWord n) (cons (lWord limit) lNoArgs))
+
+def lawIncrement : Path (Prod LOutcome LOutcome) (pair (counterAt "step" 41) (counterAt "step" 4294967295)) (pair (lOk (lWord 42)) lPanic) := refl
+def lawBounded : Path (Prod LOutcome (Prod LOutcome LOutcome)) (pair (boundAt 4 8) (pair (boundAt 9 8) (boundAt 4294967295 4294967295))) (pair (lOk (lWord 5)) (pair (lOk (lWord 8)) (lOk (lWord 4294967295)))) := refl
+def lawCountdown : Path (Prod LOutcome LOutcome) (pair (lEval (counterFn "countdown") 5 (cons (lWord 4) lNoArgs)) (lEval (counterFn "countdown") 4 (cons (lWord 4) lNoArgs))) (pair (lOk (lWord 0)) lExhausted) := refl
+def lawShared : Path (Prod LOutcome LOutcome) (pair (counterAt "shared" 0) (counterAt "shared" 4294967295)) (pair (lOk (lWord 0)) (lOk (lWord 4294967295))) := refl
+def lawUpdate : Path (Prod LOutcome (Prod LOutcome LOutcome)) (pair (counterAt "update" 0) (pair (counterAt "update" 41) (counterAt "update" 4294967295))) (pair (lOk (lWord 1)) (pair (lOk (lWord 42)) lPanic)) := refl
+
+-- These controls preserve the recorded call edges.
+def changedUpdate : Text -> Bool := fun (src : Text) => lLinked (lSelect (lPrepare graphText src) lStrict "counter::update")
+def lawRejectSharedWrite : Path (Prod Bool Bool) (pair (changedUpdate (textReplace "\"Mut\"" "\"Shared\"" llbcText)) (changedUpdate (textReplace "\"ptr_metadata\"" "\"missing\"" llbcText))) (pair false false) := refl
+
+def boolSig : LSig := pair (cons lbool (cons lbool lNoTypes)) lbool
+def boolArgs : Bool -> Bool -> LInputs boolSig := fun (x y : Bool) => pack (cons (lBit x) (cons (lBit y) lNoArgs)) refl
+def directEq : LSelection := counterFn "same_flag"
+def nestedEq : LSelection := counterFn "relay"
+
+-- Both arguments are arbitrary. The endpoints include the decoded signature.
+def lawAllFlags : (x y : Bool) -> LBehavior directEq boolSig 2 (boolArgs x y) (lTypedBit (boolEq x y)) := fun (x y : Bool) => refl
+def lawRelayAgrees : (x y : Bool) -> LAgreement directEq nestedEq boolSig 2 (boolArgs x y) := fun (x y : Bool) => refl
+def lawRelay : (x y : Bool) -> LBehavior nestedEq boolSig 2 (boolArgs x y) (lTypedBit (boolEq x y)) := fun (x y : Bool) => lPreserve directEq nestedEq boolSig 2 (boolArgs x y) (lTypedBit (boolEq x y)) (lawRelayAgrees x y) (lawAllFlags x y)
+def lawRelayPath : (x y : Bool) -> PathP (fun (i : I) => LClaim boolSig (lTypedBit (boolEq x y)) (second (lawRelayAgrees x y @ i))) (lawAllFlags x y) (lawRelay x y) := fun (x y : Bool) => lPreserveP directEq nestedEq boolSig 2 (boolArgs x y) (lTypedBit (boolEq x y)) (lawRelayAgrees x y) (lawAllFlags x y)

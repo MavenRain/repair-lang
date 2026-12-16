@@ -1,4 +1,123 @@
-# S0 validation
+# Validation
+
+S1 ran on 2026-12-15 on AArch64 Darwin with the [pinned kit tools](../PIN).
+All timings and memory figures are observations from this host.
+
+## S1 kit gate
+
+The gate ran `make clean` followed by `make check`. TinyCC built
+`build/domain.c`, `build/langc` and `build/fronttool`. Clang checked
+the C sources with warnings treated as errors. The review and domain
+regressions passed.
+
+| Check | Observed |
+|---|---|
+| Sample checks | 10 accepted, 0 failed |
+| Expected refusals | 9 parser, 19 checker |
+| Evaluations and lowering | 32 evaluations, 10 lowered |
+| Wasm | 13 valid modules |
+| Evaluator versus Wasm | 813 cases, 0 mismatches |
+| Gate | 0 failures |
+
+Matching overflow traps count as agreement. The kit does not yet
+establish run-time safety. Its lexer refuses the Errand interval source
+at `@` (`LEX_CHAR`) before checking any cubical law.
+The [host report](../probe/CAPABILITY.md) records the separate TinyCC
+build, 64-bit arithmetic, memory limits and Wasm measurements.
+
+## Rust comparison fixture
+
+The original six-candidate runner was not located. S1 independently
+checked the six supplied comparisons with the existing driver. See
+[fixture provenance](../test/fixtures/m1/README.md) for the exact
+inputs, changes and digests. No sibling repository was modified.
+
+Use a disposable `rust-llbc-graph` checkout at
+`d060dd39b6a63d1069eb986d1e1945f192097b35`. For each operator,
+start with a fresh copy of the planted source and replace only the
+comparison in `bounded`. From the disposable checkout use the following
+command. Substitute the Errand compiler for LANGC, Charon for CHARON,
+the candidate path for SOURCE and the unchanged `counter.lang` for LAW.
+
+```text
+LANGC run theory/prove.lang rust LANGC CHARON counter SOURCE LAW
+```
+
+The fixture check used the installed Errand compiler with SHA-256
+`d5efcc6c297462eeb50f0363b5b4957f225513e10c76c098cd0b70d20dcb631f`.
+The driver ran Charon 0.1.225 on nightly-2026-06-01 with Rust 2021
+and overflow checks on. Each invocation extracted fresh LLBC, rebuilt
+the graph and checked the same claims against the candidate. MAX
+stands for 4294967295. The law requires the row `5, 8, MAX`.
+
+| Operator | (4, 8) | (9, 8) | (MAX, MAX) | Result at lawBounded |
+|---|---|---|---|---|
+| `<` | 5 | 8 | MAX | Accepted |
+| `<=` | 5 | 8 | panic | PATH_END |
+| `>` | 8 | 10 | MAX | PATH_END |
+| `>=` | 8 | 10 | panic | PATH_END |
+| `==` | 8 | 8 | panic | PATH_END |
+| `!=` | 5 | 10 | MAX | PATH_END |
+
+The passing check typed all 414 definitions and exited 0. Each
+refusal exited 1 with the named endpoint diagnostic. The largest
+sampled process tree used 253.4 MiB. Errand reports `counts.laws = 0`
+because that counter tracks `law def` declarations. Here `lawBounded`
+is an ordinary definition with an outer `Path`, checked when its
+body is typed.
+
+This evidence covers the three inputs in the supported LLBC fragment.
+It relies on the extractor, graph builder, interpreter and checker.
+The operator and site were supplied. Locating the site, emitting a diff,
+applying it to a fresh copy and replaying the search remain M1 work.
+The planted case is excluded from benchmark scores.
+
+S1 also located the Lean source, compiled fixture and oracle in
+`lean4-olean-graph` at `f60c9986cb2735803b620c53e749f3d2fc58b596`.
+No Lean check ran in this slice.
+
+## Interval
+
+The [interval probes](../probe/CAPABILITY.md#11-ruled-interval-and-the-errand-boundary)
+exercise endpoints, meet, join, filling, reversal of directed pairs,
+mixed substitution and composition. The separate Errand checkout
+at `4c93b48` checked open equality observations and explicit `hcomp`
+fillings using De Morgan `~i` faces. Its internal `transp` and `Glue`
+rules also depend on `ival_neg`. It accepted `p @ ~i` and refused the
+separate sort `D`. Its surface syntax differs from Vigil's `hcom`. A
+spelling refusal alone cannot show that filling is absent.
+
+Vigil `2bf102b` checked the two sorts, a bundled lattice law, explicit
+inverse and composition squares, and directed reversal. Substitution
+under both orders of equality and directed binders passed. The negative
+controls caught a wrong dimension sort, a bad cap, an unbound dimension
+name and a false lattice equation. Repeat these reference checks in the
+repair-lang port, add real binder-escape controls (referencing a bound
+dimension after its scope closes) and test that the new checker refuses
+equality reversal.
+
+## SQLite
+
+TinyCC built the SQLite 3.54.1 amalgamation. Two connections on one
+thread observed the following sequence.
+
+| Point in the transaction | Writer | Reader |
+|---|---|---|
+| After one update | 2,1 | 1,1 |
+| Before commit | 2,2 | 1,1 |
+| After commit | not queried (committed 2,2) | 1,1 in the open read transaction |
+| New read after commit | not queried (committed 2,2) | 2,2 |
+| Later partial update and rollback | 3,2 before rollback (not queried after; reopened file is 2,2) | 2,2 before and after rollback |
+
+With a 4152-byte live write-ahead log, a copy of the main file alone
+passed the integrity check but reopened at 1,1. A completed backup
+closed in DELETE journal mode opened at 2,2 without sidecars. A second
+SQLite reader confirmed 2,2 from a copy of that snapshot alone.
+The [store probe](../probe/CAPABILITY.md#12-sqlite-and-portable-snapshots)
+covers this interleaving and rollback. Crash recovery, concurrency
+under load and checked definition updates remain untested.
+
+## S0 gate history
 
 On 2026-12-15, `make check` exited with status 0 on AArch64 Darwin
 using the [versions in PIN](../PIN). TinyCC built
@@ -29,7 +148,8 @@ open. Matching traps count as agreement in this gate. These tests cover
 the kit alone. They check no repair domain, no source adapter, no
 search, no definition store, no proof and no repair of `bounded`.
 
-The verbatim part of each design file has this SHA-256 and line count:
+S0 recorded the following SHA-256 digests and line counts for the
+design text after its headers.
 
 | File | First verbatim line | Lines | SHA-256 |
 |---|---|---|---|
@@ -39,5 +159,4 @@ The verbatim part of each design file has this SHA-256 and line count:
 The verbatim part of ADOPTION.md differs from the saved request in one
 character: U+2013 at line 24 is now U+002D.
 
-S0 records the hashes so that a later edit shows. S0 does not compare
-them with any other copy of the design.
+The S1 changes leave both design files untouched.
