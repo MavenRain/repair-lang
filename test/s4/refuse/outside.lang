@@ -1,0 +1,4 @@
+law def outsideIsOpen : (l : Language) -> (p : Program l) ->
+  (s : Specification l) -> Path (Outcome (Option (Satisfies l p s)))
+    (toolRefusal (Option (Satisfies l p s)))
+    (succeeded (Option (Satisfies l p s)) none) := fun l p s => refl

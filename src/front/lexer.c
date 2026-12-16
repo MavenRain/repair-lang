@@ -121,6 +121,14 @@ static TokKind keyword_kind(const char *text, size_t len) {
   return TOK_IDENT;
 }
 
+int identifier_valid(const char *text, size_t len) {
+  size_t i;
+  if (!len || !is_ident_start(text[0])) return 0;
+  for (i = 1; i < len; i++)
+    if (!is_ident_char(text[i])) return 0;
+  return keyword_kind(text, len) == TOK_IDENT;
+}
+
 static int lex_ident(Lexer *lx) {
   size_t start = lx->pos;
   int line = lx->line;

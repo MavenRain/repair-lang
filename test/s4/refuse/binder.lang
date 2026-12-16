@@ -1,0 +1,2 @@
+-- A body must not bind the directed sort, even on a resubmission.
+def grouped : (A : Type 0) -> (x y : A) -> Prod A A := fun D (x y : D) => pair y x

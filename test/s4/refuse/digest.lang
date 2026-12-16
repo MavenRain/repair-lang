@@ -1,0 +1,1 @@
+def outOfRange : Fin 32 -> Fin 256 := fun i => 256

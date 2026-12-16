@@ -1,0 +1,16 @@
+-- The same decision applies to the entire revision, including its checks.
+def CheckResults : Type 0 := Prod Flag (Prod Flag Flag)
+
+def publish : (A : Type 0) -> A -> A -> CheckResults -> A :=
+  fun A old next checks =>
+    flagIf (first checks)
+      (flagIf (first (second checks))
+        (flagIf (second (second checks)) next old) old) old
+
+law def visibility : (A : Type 0) -> (old next : A) ->
+  Path (Prod A (Prod A (Prod A A)))
+    (pair (publish A old next (pair flagYes (pair flagYes flagYes)))
+      (pair (publish A old next (pair flagNo (pair flagYes flagYes)))
+        (pair (publish A old next (pair flagYes (pair flagNo flagYes)))
+              (publish A old next (pair flagYes (pair flagYes flagNo))))))
+    (pair next (pair old (pair old old))) := fun A old next => refl

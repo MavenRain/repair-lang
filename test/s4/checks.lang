@@ -1,0 +1,23 @@
+-- An update reaches each kind of check. Each has a distinct counterexample.
+def inputValue : Nat := 4
+def forwarded : Nat := inputValue
+def otherEdge : Nat := natSub inputValue 0
+def together : Flag := natEq forwarded otherEdge
+def checkTest : Flag := flagIf together (flagIf (natEq forwarded 9) flagNo flagYes) flagNo
+def checkContract : Flag := flagIf (natEq otherEdge 8) flagNo flagYes
+law def checkProof : Path Flag (natEq forwarded 7) flagNo := refl
+def ordinaryProof : Path Flag (natEq otherEdge 6) flagNo := refl
+
+-- Small, checked stand-ins for the three pin roles. No search is run.
+def harnessInput : Fin 6 := 2
+def testHarness : Fin 6 -> Flag := fun k => natEq (finValue 6 k) (finValue 6 harnessInput)
+law def fixedClaim : Path Flag (testHarness harnessInput) flagYes := refl
+def grammarData : List (Fin 6) := cons 2 (cons 3 nil)
+def pending : Specification rust := frozenSpec rust (bytes (cons 97 nil)) (bytes nil)
+
+-- The dependency in the type must participate even when the body is a literal.
+def boundedIndex : Fin inputValue := 3
+def keepIndex : Fin inputValue := boundedIndex
+def grouped : (A : Type 0) -> (x y : A) -> Prod A A := fun A (x y : A) => pair y x
+law def boundPair : (A : Type 0) -> (x y : A) ->
+  Path (Prod A A) (grouped A x y) (pair y x) := fun A x y => refl

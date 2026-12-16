@@ -11,6 +11,10 @@ six comparison operators. In the [S1 check](docs/VALIDATION.md), only
 `<` passed the unchanged law on its three input pairs. The other five
 failed at that law. An obligation with no evidence stays open.
 
+**S4 checked definitions.** The [SQLite store](docs/STORE.md) checks
+updates atomically, follows dependencies by hash and exports a
+standalone file. Use `snapshot` to copy a committed revision.
+
 **S3 data and observations.** This checkout checks [cell monads, their
 duals and finite observational quotients](docs/FORMERS.md). Bytes and
 syntax trees follow the same rules as words and lists. A proposed edit
@@ -35,13 +39,15 @@ proofs must be post-quantum and zero-knowledge with no lattice assumption.
 | Task | Use | Example |
 |---|---|---|
 | Check a law or try bounded arithmetic | This checkout | Compare `priceOr` in the evaluator and Wasm. |
+| Check a change against stored callers and laws | [The definition store](docs/STORE.md) | Use `--db` to update a definition or query its dependents. |
 | Propose a patch and show which requirements it meets | Read the design now. The first automated Rust repair is planned for S6. | Change `n <= limit` to `n < limit` in `bounded`, then replay the search. |
 | Automate files, processes or HTTP today | errand-lang | Run a check and collect diagnostics. |
 | Edit source with no stated law to check | An ordinary editor | Rename a local variable. |
 
 ## Try the sample
 
-From the repository root, use the tools in [PIN](PIN).
+From the repository root, use the tools in [PIN](PIN). The host
+needs SQLite headers and the SQLite 3 library.
 
 ```text
 make build

@@ -1,0 +1,12 @@
+-- Two names for the same checked definition, used under a binder.
+def sizeOne : Nat := 17
+def sizeTwo : Nat := 17
+def selectA : Nat -> Nat := fun n => natSub sizeOne n
+def selectB : Nat -> Nat := fun k => natSub sizeTwo k
+def leftIndex : Fin sizeOne := 4
+def rightIndex : Fin sizeTwo := 4
+
+law def aliasIndices : Path (Prod (Fin sizeOne) (Fin sizeTwo))
+  (pair leftIndex rightIndex) (pair rightIndex leftIndex) := refl
+
+law def aliasCalls : (n : Nat) -> Path Nat (selectA n) (selectB n) := fun n => refl

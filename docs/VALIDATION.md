@@ -1,5 +1,77 @@
 # Validation
 
+## S4 checked store
+
+`make check` includes the two [store](STORE.md) checks below.
+`make check-sanitize` runs them with Clang UBSan. The S4 host uses
+the system SQLite library in [PIN](../PIN). The earlier S1 probe
+used a separate build.
+
+### Checked revisions
+
+`make check-store` builds [the C database test](../test/storetool.c)
+with TinyCC. It calls the actual command driver and opens separate
+SQLite readers. The entry driver rejected `--db` with `USAGE`. The
+first binding, publication and receipt laws failed at the missing
+definitions `relabel`, `publish` and `statusOf`. See the
+[guest laws and negative controls](../test/s4/).
+
+- Check SHA-256 against the empty, `abc` and two-block padding
+  vectors. Check alias identity across binder spellings. Deny reads
+  of objects and edges during a rename with 131 caller hashes.
+  Require one changed row and unchanged caller hashes.
+- Interrupt the first step of the metadata read. Require an outside
+  SQLite error. Check that an ordinary proof under one group of 193
+  binders is listed and cannot be replaced by data.
+- Resubmit a matching type and body with forbidden binders. Both
+  dimension sorts must be checked before local spellings are erased
+  for the cache comparison.
+- In the [17-binding graph](../test/s4/checks.lang), change 4 to 5.
+  The candidate reuses 13 types and checks 10 affected bodies,
+  including one test, one contract and two proofs. Change the input
+  separately to 9, 8, 7, 6 and 3. Require a failure at the test,
+  contract, marked proof, ordinary proof and finite index respectively.
+  Check frozen content directly and through its dependencies.
+- Hold one read transaction at revision 1 while the writer commits
+  revision 2. Compare all four tables with a snapshot of revision 1
+  on both sides of the commit. A fresh reader sees 2. Start a second
+  reader at revision 1 and delay its backup until after the commit.
+  Its export must still match revision 1 in every table. Deny the
+  last metadata write of another update after ten binding changes. At
+  each write an independent reader must still see all of revision 2.
+  Roll back and compare the four tables again after reopening.
+- With committed changes in a live WAL, copy the explicit snapshot
+  alone to an empty directory. Check for absent sidecars. Compare both
+  directions of the row differences, including the checked library,
+  all definitions, bindings, edges, pins and statuses. Repeat type,
+  caller, dependent, signature and obligation queries after rename,
+  commit, refusal and isolated copy. Check occupied outputs, a
+  missing directory and a pre-existing sidecar.
+- In disposable copies change the format, algorithm, checked bytes,
+  resolved references, claims, pins, names, dependencies or schema.
+  SQLite integrity must still report `ok`. The store must refuse the
+  inconsistent revisions. The tests also cover unsupported residuals,
+  an open fold bound, a trap, a forged receipt and the binding cap.
+
+These checks exercise controlled interleavings on one host. They do
+not measure concurrency under load, simulate power loss or prove
+correctness of the C implementation or the SQLite library.
+
+### Canonical view
+
+`make check-roundtrip` runs [the second C driver](../test/storecases.c).
+For every accepted guest it checks the source into one database,
+prints the canonical view and checks that view into a new database.
+Both must have identical library bytes, resolved inputs, type and
+body cores, names, graph and revision digest. The corpus contains
+48 earlier programs and seven S4 programs. The nine S4 refusals
+must give the expected diagnostic in both `check` and `update`.
+
+This found two binding errors. Glue requires its anonymous tube
+marker. A [shadowed face key](../test/s4/tube.lang) belongs to the
+outer scope. The codec preserves both rules. The view carries the
+declarations. The checked snapshot also preserves the role metadata.
+
 ## S2 kernel and S3 data formers
 
 Run `make check` at the repository root. TinyCC builds the driver,
@@ -71,8 +143,8 @@ truncated modules, type and index errors, stack and control limits,
 unreachable instructions in a branch and unsafe divisors. Writer
 tests reject unsupported statements and nonzero heap use. The
 scanner covers the closed scalar instruction set. It does not
-certify foreign imports or arbitrary Wasm. No search, repair replay
-or SQLite kernel ran as part of this gate.
+certify foreign imports or arbitrary Wasm. No search or repair
+replay runs as part of this gate.
 
 ## S1 record
 
@@ -189,8 +261,8 @@ passed the integrity check but reopened at 1,1. A completed backup
 closed in DELETE journal mode opened at 2,2 without sidecars. A second
 SQLite reader confirmed 2,2 from a copy of that snapshot alone.
 The [store probe](../probe/CAPABILITY.md#12-sqlite-and-portable-snapshots)
-covers this interleaving and rollback. Crash recovery, concurrency
-under load and checked definition updates remain untested.
+covers this interleaving and rollback. S4 adds the checked updates
+above. The S1 probe did not exercise them.
 
 ## S0 gate history
 

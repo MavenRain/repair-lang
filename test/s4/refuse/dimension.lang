@@ -1,0 +1,2 @@
+-- Same resolved structure as grouped in checks.lang. I is reserved.
+def grouped : (I : Type 0) -> (x y : I) -> Prod I I := fun A (x y : A) => pair y x

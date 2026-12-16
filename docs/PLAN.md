@@ -4,8 +4,8 @@ S1 set the contract and recorded the decisions of 2026-12-15.
 S2 checks the [kernel](KERNEL.md) and emits bounded scalar Wasm.
 S3 checks the [data formers](FORMERS.md) and indexed repair types.
 The [validation notes](VALIDATION.md) separate these checks from
-the reference checkers, database probe and Rust fixture. S4 builds
-the checked store. The comparison grammar and automatic search
+the reference checkers, database probe and Rust fixture. S4 adds
+the [checked store](STORE.md). The comparison grammar and automatic search
 remain due at M0 and M1.
 
 Words used here:
@@ -258,14 +258,12 @@ entry representation and import.
   committed revision. It includes every typed, resolved and checked
   definition. Verify that the snapshot opens on its own.
 - The identity of a definition is the hash of its resolved, checked
-  term. Callers refer to the hash. S4 fixes and versions the
-  definition-store content hash algorithm independently of the S8 and
-  S9 commitment and proof hash benchmarks, tagging digests by algorithm
-  so public proof claims can bind or re-hash them cleanly without
-  blocking S4.
+  term. Callers refer to the hash. [Store format 1](STORE.md) fixes
+  SHA-256 and tags each digest by algorithm. S8 and S9 will benchmark
+  commitment and proof hashes independently.
 - A name is a metadata row. A rename changes that row only.
-- Text is input. The store keeps terms. `langc fmt` prints them back
-  in the one canonical form.
+- Text is input. The store keeps terms. `query view` prints a
+  canonical declaration view. S15 supplies `langc fmt`.
 - An update is one transaction. The checker finds affected
   definitions by hash. Reuse typing for unchanged types and check
   changed bodies. Run every affected test, contract and proof. One

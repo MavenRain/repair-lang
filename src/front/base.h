@@ -25,7 +25,7 @@ void arena_release(Arena *arena);
 typedef struct {
   int set;
   const char *code;
-  char def[64];
+  char def[256];
   char msg[512];
 } Diag;
 

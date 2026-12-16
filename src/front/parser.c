@@ -582,6 +582,19 @@ static int parse_decl(Parser *p, Decl *d) {
   return fail_at(p, tok, "'def', 'axiom' or 'family'");
 }
 
+const Term *parse_expression(Arena *arena, const TokenList *toks, Diag *diag) {
+  Parser p = {
+    .toks = toks->items, .count = toks->count, .pos = 0, .arena = arena, .diag = diag,
+    .source = "signature", .def = NULL, .origin = ORIGIN_PROGRAM, .depth = 0,
+  };
+  const Term *t = parse_term(&p);
+  if (t && !at(&p, TOK_EOF)) {
+    fail_at(&p, cur(&p), "end of signature");
+    return NULL;
+  }
+  return t;
+}
+
 int parse_source(Arena *arena, const char *source, Origin origin, const TokenList *toks, DeclList *list, Diag *diag) {
   Parser p = {
     .toks = toks->items, .count = toks->count, .pos = 0, .arena = arena, .diag = diag,

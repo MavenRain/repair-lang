@@ -1,0 +1,3 @@
+def inputValue : Nat := 7
+def forwarded : Nat := inputValue
+law def boundedProof : Path Flag (natLe forwarded 6) flagYes := refl

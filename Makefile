@@ -5,11 +5,15 @@ CFLAGS = -std=c99 -Wall -Werror -Isrc
 CLANG_FLAGS = -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only -Isrc
 FRONT = src/front/base.c src/front/lexer.c src/front/parser.c src/front/front.c src/front/eval.c src/front/check.c src/front/lower.c
 TARGET = src/wasm.c src/notrap.c
-DRIVER = src/driver.c $(FRONT) $(TARGET)
+STORE = src/store/hash.c src/store/terms.c src/store/check.c src/store/database.c src/store/snapshot.c src/store/query.c src/store.c
+DRIVER = src/driver.c $(FRONT) $(TARGET) $(STORE)
+SQLITE_LIBS ?= -lsqlite3
 SRC = src/main.c $(DRIVER)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
-HEADERS = $(wildcard src/*.h src/front/*.h src/front/*.inc)
-GUEST_FILES = examples/checked.lang examples/universes.lang $(wildcard test/s2/*.lang test/s3/*.lang) \
+HEADERS = $(wildcard src/*.h src/front/*.h src/front/*.inc src/store/*.h)
+GUEST_GOOD = examples/checked.lang examples/universes.lang $(wildcard test/s2/*.lang test/s3/*.lang)
+STORE_GUESTS = $(GUEST_GOOD) $(wildcard test/s4/*.lang)
+GUEST_FILES = $(GUEST_GOOD) \
               -- $(wildcard test/s2/refuse/*.lang) -- $(wildcard test/s3/refuse/*.lang)
 SANITIZE = $(CFLAGS) -Wextra -Wswitch-enum -O1 -fsanitize=undefined -fno-sanitize-recover=undefined
 
@@ -22,14 +26,27 @@ build/domain.c: domain/domain.lang gen/embed.c
 	$(TCC) -run gen/embed.c domain/domain.lang build/domain.c
 
 build/langc: $(SRC) $(HEADERS) build/domain.c
-	$(TCC) $(CFLAGS) -o build/langc $(SRC) build/domain.c
+	$(TCC) $(CFLAGS) -o build/langc $(SRC) build/domain.c $(SQLITE_LIBS)
 
 build/fronttool: $(FRONT_TOOL) $(HEADERS)
 	mkdir -p build
 	$(TCC) $(CFLAGS) -o build/fronttool $(FRONT_TOOL)
 
 build/guesttool: test/guesttool.c $(DRIVER) $(HEADERS) build/domain.c
-	$(TCC) $(CFLAGS) -o $@ test/guesttool.c $(DRIVER) build/domain.c
+	$(TCC) $(CFLAGS) -o $@ test/guesttool.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
+
+build/storetool: test/storetool.c $(DRIVER) $(HEADERS) build/domain.c
+	$(TCC) $(CFLAGS) -o $@ test/storetool.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
+
+build/storecases: test/storecases.c $(DRIVER) $(HEADERS) build/domain.c
+	$(TCC) $(CFLAGS) -o $@ test/storecases.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
+
+.PHONY: check-store check-roundtrip
+check-store: build/storetool
+	build/storetool
+
+check-roundtrip: build/storecases
+	@build/storecases $(STORE_GUESTS)
 
 build/vectors: test/vectors.c $(FRONT) $(TARGET) $(HEADERS) build/domain.c
 	$(TCC) $(CFLAGS) -o $@ test/vectors.c $(FRONT) $(TARGET) build/domain.c
@@ -54,15 +71,19 @@ check-dashes: build/dashtool
 check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) $(SRC) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
-	$(CC) $(CLANG_FLAGS) test/guesttool.c test/notraptool.c test/vectors.c test/resourcetool.c test/dashtool.c
+	$(CC) $(CLANG_FLAGS) test/guesttool.c test/notraptool.c test/vectors.c test/resourcetool.c test/dashtool.c test/storetool.c test/storecases.c
 
 check-guests: build/guesttool
 	@build/guesttool $(GUEST_FILES)
 
 # Optional second implementation of the C checks for a host with UBSan.
 check-sanitize: build/domain.c
-	$(CC) $(SANITIZE) -o build/guest-sanitize test/guesttool.c $(DRIVER) build/domain.c
+	$(CC) $(SANITIZE) -o build/guest-sanitize test/guesttool.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
 	@build/guest-sanitize $(GUEST_FILES)
+	$(CC) $(SANITIZE) -o build/store-sanitize test/storetool.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
+	build/store-sanitize
+	$(CC) $(SANITIZE) -o build/cases-sanitize test/storecases.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
+	@build/cases-sanitize $(STORE_GUESTS)
 	$(CC) $(SANITIZE) -o build/front-sanitize $(FRONT_TOOL)
 	build/front-sanitize
 	$(CC) $(SANITIZE) -o build/scan-sanitize test/notraptool.c $(TARGET)
@@ -125,7 +146,7 @@ check-wasm: build/langc build/vectors
 	cmp build/limits.got test/limits.want
 	node test/runner-test.mjs
 
-check: build/langc build/fronttool build/notraptool check-clang check-dashes check-guests check-wasm check-resources
+check: build/langc build/fronttool build/notraptool check-clang check-dashes check-guests check-wasm check-resources check-store check-roundtrip
 	build/fronttool
 	build/notraptool
 

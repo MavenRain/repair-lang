@@ -452,13 +452,18 @@ static const char *show(Checker *c, const Value *v) {
   return buf;
 }
 
+int check_binder_name(Diag *diag, const char *def, const char *name) {
+  if (name != NULL && (strcmp(name, "I") == 0 || strcmp(name, "D") == 0))
+    return diag_fail(diag, "DIM_KIND", def, "a dimension sort cannot be shadowed");
+  return 1;
+}
+
 static int push_value(Checker *c, const char *name, const Value *type, const Value *value) {
   Scope *s;
   const Env *e;
   if (c->level >= EVAL_DEPTH_LIMIT)
     return FAIL(c, "SCOPE_LIMIT", "too many active binders");
-  if (name != NULL && (strcmp(name, "I") == 0 || strcmp(name, "D") == 0))
-    return FAIL(c, "DIM_KIND", "a dimension sort cannot be shadowed");
+  if (!check_binder_name(c->m->diag, c->m->def, name)) return 0;
   s = arena_alloc(c->m->arena, sizeof *s);
   e = env_push(c->m, c->env, value);
   if (type == NULL || value == NULL || s == NULL || e == NULL)
@@ -4838,28 +4843,58 @@ static int check_family(Checker *c, const Decl *d) {
   return 1;
 }
 
-static int check_def(Checker *c, const Decl *d) {
-  Machine *m = c->m;
-  uint64_t level = 0;
-  const Core *t = check_type(c, d->type, &level);
-  const Value *tv = here(c, t);
-  const Core *body = check(c, d->body, tv);
-  if (m->def_count >= m->def_cap) return FAIL(c, "DEF_LIMIT", "too many definitions");
-  if (d->is_law) {
-    const Value *result = tv;
-    uint32_t depth = 0;
-    while (result && result->kind == VAL_PI && depth < CHECK_DEPTH_LIMIT) {
-      result = closure_apply(m, result, val_fresh(m, depth, result->dom));
-      depth++;
-    }
-    if (!result || result->kind != VAL_PATHP)
-      return FAIL(c, "LAW_TYPE", "a law must conclude with Path or PathP");
+const Core *check_signature(Machine *m, const Term *term, uint64_t *level) {
+  Checker c;
+  DeclList empty = {0};
+  memset(&c, 0, sizeof c);
+  c.m = m;
+  c.decls = &empty;
+  c.self = NO_FAMILY;
+  m->def = "signature";
+  return check_type(&c, term, level);
+}
+
+int check_available(Machine *m, const char *name) {
+  Checker c;
+  memset(&c, 0, sizeof c);
+  c.m = m;
+  m->def = name;
+  return name_free(&c, name);
+}
+
+int check_proposition(Machine *m, const Value *type) {
+  uint32_t depth = 0;
+  /* One telescope node may introduce many binders. Use the scope
+     budget, and refuse an unknown conclusion instead of losing a proof. */
+  while (type && type->kind == VAL_PI) {
+    const Value *arg;
+    if (depth >= EVAL_DEPTH_LIMIT)
+      return diag_fail(m->diag, "SCOPE_LIMIT", m->def, "proof telescope exceeds the scope bound");
+    arg = val_fresh(m, depth, type->dom);
+    if (!arg) return 0;
+    type = closure_apply(m, type, arg);
+    depth++;
   }
+  return type && type->kind == VAL_PATHP;
+}
+
+static int check_def(Checker *c, const Decl *d, const CheckReuse *reuse) {
+  Machine *m = c->m;
+  const DefInfo *old = reuse && d->origin == ORIGIN_PROGRAM ? reuse->prior : NULL;
+  uint64_t level = old ? old->universe : 0;
+  const Core *t = old ? old->checked_type : check_type(c, d->type, &level);
+  const Value *tv = here(c, t);
+  const Core *body = old && reuse->use_body ? old->body : check(c, d->body, tv);
+  if (m->def_count >= m->def_cap) return FAIL(c, "DEF_LIMIT", "too many definitions");
+  if (d->is_law && !check_proposition(m, tv))
+    return FAIL(c, "LAW_TYPE", "a law must conclude with Path or PathP");
   DefInfo *info = &m->defs[m->def_count];
   if (body == NULL)
     return 0;
   info->name = d->name;
   info->origin = d->origin;
+  info->checked_type = t;
+  info->universe = level;
   info->body = body;
   info->type = tv;
   info->value = NULL;
@@ -4868,7 +4903,7 @@ static int check_def(Checker *c, const Decl *d) {
   return 1;
 }
 
-static int check_decl(Checker *c, const Decl *d) {
+static int check_decl(Checker *c, const Decl *d, const CheckReuse *reuse) {
   if (d->kind == DECL_FAMILY && d->origin == ORIGIN_PROGRAM)
     return FAIL(c, "REFUSE_DATA", "a guest cannot extend the repair domain");
   if (d->kind == DECL_AXIOM)
@@ -4877,10 +4912,15 @@ static int check_decl(Checker *c, const Decl *d) {
     return FAIL(c, "REFUSE_REC", "use a bounded fold or unfold");
   if (!name_free(c, d->name))
     return 0;
-  return d->kind == DECL_FAMILY ? check_family(c, d) : check_def(c, d);
+  return d->kind == DECL_FAMILY ? check_family(c, d) : check_def(c, d, reuse);
 }
 
 int check_program(Arena *arena, const DeclList *decls, Machine *m, Diag *diag) {
+  return check_incremental(arena, decls, m, diag, NULL);
+}
+
+int check_incremental(Arena *arena, const DeclList *decls, Machine *m, Diag *diag,
+                      const CheckReuse *reuse) {
   Checker c;
   size_t ctors = 0;
   size_t i;
@@ -4911,7 +4951,7 @@ int check_program(Arena *arena, const DeclList *decls, Machine *m, Diag *diag) {
     c.depth = 0;
     c.self = NO_FAMILY;
     m->def = decls->items[i].name;
-    if (!check_decl(&c, &decls->items[i]) || diag->set) return 0;
+    if (!check_decl(&c, &decls->items[i], reuse ? &reuse[i] : NULL) || diag->set) return 0;
   }
   m->def = NULL;
   return 1;

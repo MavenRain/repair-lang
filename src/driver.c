@@ -8,6 +8,7 @@
 #include "front/lower.h"
 #include "target.h"
 #include "driver.h"
+#include "store.h"
 
 #define ARENA_LIMIT_BYTES ((size_t)1 << 30)
 
@@ -45,7 +46,8 @@ static int usage(FILE *err) {
         "       langc eval PROG NAME [ARGS...]\n"
         "       langc ir PROG\n"
         "       langc abi PROG\n"
-        "       langc build PROG -o OUT [--runtime]\n", err);
+        "       langc build PROG -o OUT [--runtime]\n"
+        "       langc --db DB update|rename|query|verify|snapshot ...\n", err);
   return 2;
 }
 
@@ -102,7 +104,7 @@ static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
   return 0;
 }
 
-static int read_source(Arena *arena, const char *path, char **out, size_t *len, Diag *diag) {
+int read_source(Arena *arena, const char *path, char **out, size_t *len, Diag *diag) {
   FILE *file = fopen(path, "rb");
   if (file == NULL) return diag_fail(diag, "IO", NULL, "cannot open %s", path);
   char *buf = arena_alloc(arena, SOURCE_MAX_BYTES + 1);
@@ -185,6 +187,8 @@ static int run(const Options *opt, Arena *arena, Diag *diag, FILE *out, FILE *er
 }
 
 int langc_run(int argc, char **argv, FILE *out, FILE *err) {
+  if (argc >= 2 && strcmp(argv[1], "--db") == 0)
+    return store_command(argc - 2, argv + 2, out, err);
   Diag diag;
   diag_init(&diag);
   Options opt;

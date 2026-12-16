@@ -8,5 +8,6 @@
 /* Appends the declarations of one source to LIST. Returns 1, or 0 after a
    diagnostic. */
 int parse_source(Arena *arena, const char *source, Origin origin, const TokenList *toks, DeclList *list, Diag *diag);
+const Term *parse_expression(Arena *arena, const TokenList *toks, Diag *diag);
 
 #endif

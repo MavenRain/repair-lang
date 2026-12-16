@@ -1,0 +1,3 @@
+law def missingIsProof : (l : Language) -> (p : Program l) ->
+  (s : Specification l) -> (e : Satisfies l p s) ->
+  Path (Option (Satisfies l p s)) none (some e) := fun l p s e => refl

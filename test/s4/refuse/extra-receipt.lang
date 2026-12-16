@@ -1,0 +1,2 @@
+def forged : (l : Language) -> (p : Program l) -> (s : Specification l) ->
+  (r : Bytes) -> Satisfies l p s := fun l p s r => certified l p s r

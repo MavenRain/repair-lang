@@ -1,0 +1,24 @@
+def CheckStatus : (l : Language) -> Program l -> Specification l -> Type 0 :=
+  fun l p s => Outcome (Option (Satisfies l p s))
+
+def statusOf : (l : Language) -> (p : Program l) -> (s : Specification l) ->
+  Option (Satisfies l p s) -> CheckStatus l p s :=
+    fun l p s => succeeded (Option (Satisfies l p s))
+
+law def states : (l : Language) -> (p : Program l) -> (s : Specification l) ->
+  (e : Satisfies l p s) ->
+  Path (Prod (CheckStatus l p s) (Prod (CheckStatus l p s) (CheckStatus l p s)))
+    (pair (statusOf l p s (some e))
+      (pair (statusOf l p s none) (toolRefusal (Option (Satisfies l p s)))))
+    (pair (succeeded (Option (Satisfies l p s)) (some e))
+      (pair (succeeded (Option (Satisfies l p s)) none)
+            (toolRefusal (Option (Satisfies l p s))))) :=
+  fun l p s e => refl
+
+law def alongClaim : (l : Language) -> (p : Program l) ->
+  (s t : Specification l) -> (a : Path (Specification l) s t) ->
+  (x : Satisfies l p s) -> (y : Satisfies l p t) ->
+  (b : PathP (fun i => Satisfies l p (a @ i)) x y) ->
+  PathP (fun i => CheckStatus l p (a @ i))
+    (statusOf l p s (some x)) (statusOf l p t (some y)) :=
+  fun l p s t a x y b i => statusOf l p (a @ i) (some (b @ i))

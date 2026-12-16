@@ -4,6 +4,7 @@ S1 recorded [14 decisions](PLAN.md#12-s1-rulings), specified the
 [repair language](../SPEC.md) and checked the host, interval and
 storage assumptions. S2 added the [kernel and bounded Wasm target](KERNEL.md).
 S3 added the [data presentations and indexed observations](FORMERS.md).
+S4 added the [checked SQLite store](STORE.md).
 [Validation](VALIDATION.md) gives the checkers and the limits of each
 result.
 
@@ -44,15 +45,16 @@ the site automatically, generate a patch or replay a search.
 - The [sample](../README.md#try-the-sample) uses a checked fit test.
   Only bounded scalar entries reach Wasm. Each command checks the
   emitted bytes. The original overflow inputs are now refusals.
-- TinyCC built SQLite. Two connections saw complete revisions, and
-  an explicit single-file snapshot preserved the commit. A live
-  main-file copy missed it. The checked definition store is still
-  to be built.
+- The TinyCC host stores checked definitions by SHA-256. Callers
+  keep their hashes on rename. The checker verifies affected bodies,
+  tests, contracts and proofs and refuses changes to pinned content.
+  Query the graph and open claims with `--db`. Use `snapshot` for a
+  standalone file, including committed changes still in the WAL.
 
 ## Next slices
 
-S4 builds the SQLite store before the typed comparison domain in S5
-(M0) and automated Rust repair in S6 (M1). S7 compares the three
+S5 builds the typed comparison domain (M0). S6 automates the Rust
+repair (M1). S7 compares the three
 Wasm modules with the Errand verifier for the entire search. The
 [remaining slices](PLAN.md#10-slices) cover execution proofs, larger
 repairs, Lean and adoption. None of those results is claimed here.

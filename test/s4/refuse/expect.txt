@@ -1,0 +1,9 @@
+binder.lang DIM_KIND
+digest.lang FIN_CASE
+dimension.lang DIM_KIND
+extra-receipt.lang REFUSE_AUTHORITY
+false-proof.lang PATH_END
+open.lang PATH_END
+outside.lang PATH_END
+reserved.lang REFUSE_NAME
+wrong-claim.lang TYPE_MISMATCH

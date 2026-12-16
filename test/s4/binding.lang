@@ -1,0 +1,11 @@
+-- A label is separate from the definition and its retained witness.
+def ContentKey : Type 0 := Fin 32 -> Fin 256
+
+def Binding : Type 0 -> Type 0 := fun A => Prod Bytes (Prod ContentKey A)
+
+def relabel : (A : Type 0) -> Bytes -> Binding A -> Binding A :=
+  fun A label b => pair label (second b)
+
+law def metadataOnly : (A : Type 0) -> (newName : Bytes) -> (b : Binding A) ->
+  Path (Binding A) (relabel A newName b) (pair newName (second b)) :=
+    fun A newName b => refl

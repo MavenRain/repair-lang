@@ -2,6 +2,7 @@
 
 S1 fixed the contract on 2026-12-15. S2 implements the kernel and
 a bounded execution profile. S3 checks the [data formers](docs/FORMERS.md).
+S4 adds the [checked SQLite store](docs/STORE.md).
 The [validation record](docs/VALIDATION.md)
 separates checks in this checkout from the S1 reference probes.
 
@@ -367,30 +368,36 @@ program must state that trust boundary and its supported semantics.
 
 ### Checked updates and snapshots
 
-SQLite stores typed, resolved and checked terms. The hash of a
-resolved, checked term identifies its definition. S4 fixes and versions
-the store content hash algorithm independently of the S8 and S9
-commitment and proof hash benchmarks, tagging digests by algorithm so
-public proof claims can either bind store hashes directly or re-hash
-under the benchmarked proof hash without invalidating stored
-definitions. Callers refer to the hash. Names are metadata. A rename
-changes the name row in constant time with respect to the number of
-callers. Text is input. Each operation has one canonical form, and
-`langc fmt` prints that canonical text view. Pin laws, the harness and
-mined grammars by hash in the store.
+The [format 1 store](docs/STORE.md) uses SHA-256 with the tag
+`sha256:`. It hashes the checked type, body and resolved inputs
+under the checked library digest. The inputs retain references that
+can disappear during computation. Bound variables use de Bruijn
+indices. Program references use definition hashes in both forms.
+Names are metadata. A rename changes one indexed row regardless of
+caller count. All aliases of one hash move together on replacement.
+Text is input. The store reconstructs the canonical declaration
+view that `langc fmt` will print in S15. The S8 and S9 benchmarks
+can choose other hashes for commitments and proofs. A public claim
+may bind the tagged store digest directly or rehash the canonical
+bytes with the chosen proof hash. Neither changes a stored identity.
 
-An update is one transaction. Locate dependents by hash. Reuse typing
-for unchanged types, check changed bodies and run every affected test,
-contract and proof. Any failure rejects the whole update. Identify
-the failed check and the definition it concerns. A reader sees a
-complete version. Provide queries for types, callers, dependents,
-definitions by signature and obligations by status.
+An update takes one SQLite write transaction. Resolve against the
+committed graph, including type dependencies. Reuse verified typing
+for unchanged types and check changed bodies and transitive callers.
+Run every affected test, contract and proof. The store checks both
+marked laws and ordinary path proofs. Pin frozen laws, the harness
+and mined grammar definitions by content hash. A change through a
+dependency also breaks a pin. A failure reports its check and
+definition and rejects the transaction. Recheck the actual stored
+rows from scratch before commit. An open specification stays open.
 
-Export an explicit, consistent SQLite snapshot at a committed
-revision. The snapshot must open on its own and contain the complete
-codebase. The [store probe](docs/VALIDATION.md#sqlite) found that
-a copy of the live main file alone could pass an integrity check
-while missing a committed update in its write-ahead log.
+Readers query one complete revision for types, direct callers,
+transitive dependents, matching signatures, pins and obligation
+status. Export with `snapshot`. It verifies a closed, standalone
+SQLite file against the committed read transaction before publishing
+it at a new path. The [S1 probe](docs/VALIDATION.md#sqlite) found
+that a copy of a live main file could pass an integrity check while
+missing a commit in its write-ahead log.
 
 ### Compilation targets
 
@@ -477,10 +484,9 @@ the S1 questions. The remaining choices have explicit checks.
 - O2. The [S3 data rules](docs/FORMERS.md) give the observers,
   eliminators and evidence for the admitted formers and twisted finite
   monoids. Future data must pass the same checks.
-- O3. S4 must fix and version the store content hash independently of
-  S8 and S9 proof hash benchmarks, and validate complete snapshots and
-  atomic updates of checked definitions, including rejection when an
-  obligation fails.
+- O3. S4 pins SHA-256 for store format 1. The [database checks](docs/VALIDATION.md#s4-checked-store)
+  cover independent readers, failed obligations, rollback after SQL
+  writes and an isolated copy of a snapshot.
 - O4. Section 5 fixes the levels for the current repair types.
   Check future domain signatures and their levels with examples.
   Compare target encodings on shared fixtures.

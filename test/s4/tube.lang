@@ -1,0 +1,5 @@
+-- The key is in the outer scope. The branch is under the tube binder.
+def wall : (i : I) -> Nat :=
+  fun i => hcomp Nat (is0 i) (fun i => [ is0 i -> 23 ]) 23
+
+law def wallAtZero : Path Nat (wall i0) 23 := refl

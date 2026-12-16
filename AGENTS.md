@@ -1,4 +1,4 @@
-# Working on repair-lang at S3
+# Working on repair-lang at S4
 
 Start with [when to use repair-lang](README.md#when-to-use-repair-lang).
 Keep the two files in [design](design/) byte for byte. Use plain
@@ -20,6 +20,8 @@ versions and the [kernel guide](docs/KERNEL.md) for the syntax and limits.
 | `build/langc check test/s2/refuse/carry.lang` | The compiler refuses the addition with `REFUSE_TRAP`. |
 | `build/langc check test/s3/quotient.lang` | The checker accepts the agreement and elimination laws. |
 | `build/langc check test/s3/refuse/leak.lang` | The checker refuses the mark observer with `PATH_END`. |
+| `make check-store` | The host checks SQLite updates, queries, refusals and standalone copies. |
+| `make check-roundtrip` | The canonical views reload with identical checked terms. |
 | `make check` | The full gate exits with status 0. Run it before handoff. |
 | `make check-sanitize` | Clang checks for undefined behavior on supported hosts. |
 
@@ -41,9 +43,10 @@ Change only disposable copies of the planted input.
 ## Planned slices
 
 Follow the [S1 rulings](docs/PLAN.md#12-s1-rulings) and [contract](SPEC.md).
-M0 to M6 are the design milestones. S1 through S3 have
+M0 to M6 are the design milestones. S1 through S4 have
 [validation notes](docs/VALIDATION.md). Read the [formation rules](docs/FORMERS.md)
-before adding data. The next slice is S4.
+before adding data. Read the [store format](docs/STORE.md) before
+changing a core tag or signature. The next slice is S5.
 
 | Slice | Planned work |
 |---|---|

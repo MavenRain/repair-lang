@@ -51,5 +51,6 @@ typedef struct {
 /* SOURCE names the input in diagnostics. Returns 1, or 0 after a diagnostic. */
 int lex_source(Arena *arena, const char *source, const char *text, size_t len, TokenList *out, Diag *diag);
 const char *tok_kind_name(TokKind kind);
+int identifier_valid(const char *text, size_t len);
 
 #endif

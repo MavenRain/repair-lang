@@ -325,6 +325,8 @@ typedef struct {
 typedef struct {
   const char *name;
   Origin origin;
+  const Core *checked_type;
+  uint64_t universe;
   const Core *body;
   const Value *type;
   const Value *value; /* computed when first used */
