@@ -11,6 +11,12 @@ six comparison operators. In the [S1 check](docs/VALIDATION.md), only
 `<` passed the unchanged law on its three input pairs. The other five
 failed at that law. An obligation with no evidence stays open.
 
+**S5 typed comparisons.** The [bounded example](examples/bounded.lang)
+enumerates the six edits in order at one fixed site. It keeps the
+unchanged input once. The [M0 laws](docs/M0.md) check composition and
+read the replacement back from a separate artifact. Each candidate
+still owes the Rust check.
+
 **S4 checked definitions.** The [SQLite store](docs/STORE.md) checks
 updates atomically, follows dependencies by hash and exports a
 standalone file. Use `snapshot` to copy a committed revision.

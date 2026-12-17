@@ -1,0 +1,3 @@
+def moveClaim : (e : Edit rust m0Source) ->
+  (s t : Specification rust) -> Pending rust m0Source e m0Source s ->
+  Pending rust m0Source e m0Source t := fun e s t w => w

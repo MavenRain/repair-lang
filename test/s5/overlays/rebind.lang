@@ -1,0 +1,2 @@
+law def originalBindings : Path ReadResult (readHere (some swappedNames))
+  (inr (pack (m0Bool rust) (proposedExpression cmpLt))) := refl

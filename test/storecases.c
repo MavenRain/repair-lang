@@ -101,6 +101,75 @@ static int refusals(char *a) {
   return ok && count >= 9 && printf("store refusals: %u checked in both check and update\n", count) > 0;
 }
 
+/* The short path and reason have to survive the public diagnostic,
+   even when the source at the mismatched index is a long byte string. */
+typedef struct {
+  const char *base;
+  const char *reason;
+} Refusal;
+
+static int comparison_checks(char *db, char *copy, char *output) {
+  static const Refusal standalone[] = {
+    {"operand", "TYPE_MISMATCH: wrongOperand: Expression operand type differs"},
+    {"scope", "TYPE_MISMATCH: outsideScope: Expression scope differs"},
+    {"revision", "TYPE_MISMATCH: brokenChain: transformation source revision differs"},
+    {"configuration", "TYPE_MISMATCH: changedConfig: transformation source revision differs"},
+    {"bindings", "PATH_END: swappedOperands:"},
+    {"private-site", "REFUSE_AUTHORITY: otherSite:"},
+    {"private-expression", "REFUSE_AUTHORITY: forgedTest:"},
+    {"private-step", "REFUSE_AUTHORITY: fabricatedStep:"},
+    {"private-proof", "REFUSE_AUTHORITY: fabricatedProof:"},
+    {"claim", "TYPE_MISMATCH: moveClaim:"},
+    {"destination", "TYPE_MISMATCH: switchDestination:"},
+    {"proposal", "TYPE_MISMATCH: switchProposal:"},
+    {"short-pin", "PATH_END: shortDigest:"},
+    {"bare-pin", "TYPE_MISMATCH: uncheckedPin:"}
+  };
+  static const Refusal overlays[] = {
+    {"missing", "PATH_END: missingIsNotSuccess:"},
+    {"site", "PATH_END: siteRequired:"},
+    {"rebind", "PATH_END: originalBindings:"},
+    {"different", "PATH_END: differentToken:"},
+    {"stale", "PATH_END: staleArtifact:"},
+    {"false-plan", "PATH_END: lieAboutRule:"},
+    {"false-result", "PATH_END: wrongRow:"},
+    {"false-obligation", "PATH_END: droppedObservation:"},
+    {"proposal-only", "TYPE_MISMATCH: unverifiedAction:"},
+    {"wrong-environment", "PATH_END: incorrectBinding:"},
+    {"bad-receipt", "PATH_END: emptyHistory:"},
+    {"wrong-update", "TYPE_MISMATCH: wrongUpdate:"},
+    {"wrong-harness", "PIN_CHANGED: frozenHarness:"},
+    {"bad-grammar", "PATH_END: boundedAlternatives:"}
+  };
+  char path[128];
+  char *check[] = {"langc", "check", path, NULL};
+  char *build[] = {"langc", "build", path, "-o", output, NULL};
+  char *save[] = {"langc", "--db", db, "update", path, NULL};
+  char *load[] = {"langc", "--db", db, "update", "examples/bounded.lang",
+                  "law", "preservation", "law", "boundedAlternatives", "law", "independentRead",
+                  "harness", "frozenHarness", "grammar", "seedGrammar", "open", "boundedClaim", NULL};
+  char *snapshot[] = {"langc", "--db", db, "snapshot", copy, NULL};
+  char *verify[] = {"langc", "--db", db, "verify", NULL};
+  const size_t direct = sizeof standalone / sizeof standalone[0];
+  const size_t updates = sizeof overlays / sizeof overlays[0];
+  size_t i;
+  for (i = 0; i < direct; i++) {
+    int n = snprintf(path, sizeof path, "test/s5/refuse/%s.lang", standalone[i].base);
+    if (n <= 0 || (size_t)n >= sizeof path || !run(3, check, standalone[i].reason, NULL) ||
+        !run(5, build, standalone[i].reason, NULL) || !run(5, save, standalone[i].reason, NULL) ||
+        !remove_db(db)) return 0;
+  }
+  if (!run(17, load, NULL, NULL) || !run(5, snapshot, NULL, NULL) || !match(db, copy)) return 0;
+  for (i = 0; i < updates; i++) {
+    int n = snprintf(path, sizeof path, "test/s5/overlays/%s.lang", overlays[i].base);
+    if (n <= 0 || (size_t)n >= sizeof path || !run(5, save, overlays[i].reason, NULL) ||
+        !match(db, copy)) return 0;
+  }
+  return run(4, verify, NULL, NULL) && remove_db(db) && remove_db(copy) &&
+         printf("M0: %zu check/build/update refusals, %zu rejected updates with unchanged rows\n",
+                direct, updates) > 0;
+}
+
 int main(int argc, char **argv) {
   char dir[] = "build/catalog-XXXXXX";
   char a[128], b[128], file[128];
@@ -115,6 +184,6 @@ int main(int argc, char **argv) {
       return 1;
     }
   }
-  if (!refusals(a) || rmdir(dir)) return 1;
+  if (!refusals(a) || !comparison_checks(a, b, file) || rmdir(dir)) return 1;
   return printf("store round trips: %d files, identical resolved and checked terms\n", argc - 1) > 0 ? 0 : 2;
 }

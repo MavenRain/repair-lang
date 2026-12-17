@@ -1,0 +1,5 @@
+-- The type and program match. The binder comes from a different scope.
+def foreignScope : Context rust m0Source := scopeAt rust m0Source (bytes (cons 120 nil))
+def outsideScope : Expression rust m0Source foreignScope (m0U32 rust) ->
+  Expression rust m0Source m0Scope (m0Bool rust) :=
+  fun x => compareBound x m0Right refl cmpLt

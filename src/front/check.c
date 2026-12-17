@@ -503,6 +503,60 @@ static int reject_dim(Checker *c, const Value *v, const char *what) {
   return 1;
 }
 
+/* Only diagnose an already failed conversion. Printing the common program
+   prefix can otherwise fill the diagnostic before the differing index. */
+static int family_type(const Machine *m, const Value *v, const char *name, uint32_t arity) {
+  return val_is(v, OP_FAMILY) && v->inst < m->family_count && v->argc == arity &&
+         strcmp(m->families[v->inst].name, name) == 0;
+}
+
+/* Transformation unfolds to (F : Program l -> Type 0) -> Action l F ->
+   F p -> F q. Open just those first two binders, using the ordinary fuel
+   and scope bounds. A neutral program need not reveal its revision. */
+static const Value *action_revision(Checker *c, const Value *t) {
+  Machine *m = c->m;
+  const Value *family, *action, *step, *fn, *p;
+  if (c->level > EVAL_DEPTH_LIMIT - 2u || !t || t->kind != VAL_PI ||
+      !t->dom || t->dom->kind != VAL_PI ||
+      !family_type(m, t->dom->dom, "Program", 1u))
+    return NULL;
+  family = val_fresh(m, c->level, t->dom);
+  action = family ? closure_apply(m, t, family) : NULL;
+  if (!action || action->kind != VAL_PI || !action->dom || action->dom->kind != VAL_PI ||
+      !family_type(m, action->dom->dom, "Program", 1u))
+    return NULL;
+  step = val_fresh(m, c->level + 1u, action->dom);
+  fn = step ? closure_apply(m, action, step) : NULL;
+  if (!fn || fn->kind != VAL_PI || !fn->dom || fn->dom->kind != VAL_APP ||
+      fn->dom->dom != family)
+    return NULL;
+  p = fn->dom->arg;
+  if (!val_is(p, OP_CTOR) || p->inst >= m->ctor_count || p->argc != 3u ||
+      strcmp(m->ctors[p->inst].name, "programAt") != 0)
+    return NULL;
+  return p->args[1];
+}
+
+static const char *index_reason(Checker *c, const Value *found, const Value *want) {
+  Machine *m = c->m;
+  if (family_type(m, want, "Expression", 4u) && family_type(m, found, "Expression", 4u)) {
+    static const char *const why[] = {
+      "Expression language differs", "Expression program differs",
+      "Expression scope differs", "Expression operand type differs"
+    };
+    uint32_t i;
+    for (i = 0; i < 4u; i++)
+      if (!conv_values(m, c->level, found->args[i], want->args[i])) return why[i];
+  }
+  if (want->kind == VAL_PI && found->kind == VAL_PI) {
+    const Value *need = action_revision(c, want);
+    const Value *have = need && !m->diag->set ? action_revision(c, found) : NULL;
+    if (have && !m->diag->set && !conv_values(m, c->level + 2u, have, need))
+      return "transformation source revision differs";
+  }
+  return NULL;
+}
+
 /* 1 when a term of type FOUND can stand where WANT is expected.
    Universes are not cumulative (former F14). */
 static int expect(Checker *c, const Value *found, const Value *want) {
@@ -510,6 +564,11 @@ static int expect(Checker *c, const Value *found, const Value *want) {
     return 0;
   if (conv_values(c->m, c->level, found, want))
     return 1;
+  if (!c->m->diag->set) {
+    const char *why = index_reason(c, found, want);
+    if (c->m->diag->set) return 0;
+    if (why) return FAIL(c, "TYPE_MISMATCH", "%s", why);
+  }
   if (val_is(want, OP_INTERVAL) || val_is(want, OP_DIRECTED) || val_is(want, OP_FACE)
       || val_is(found, OP_INTERVAL) || val_is(found, OP_DIRECTED) || val_is(found, OP_FACE))
     return FAIL(c, "DIM_KIND", "expected %s, found %s", show(c, want), show(c, found));
@@ -3479,6 +3538,21 @@ static int partial_result_ok(Checker *c, const Head *h, const Value *found, cons
   return FAIL(c, "REFUSE_PARTIAL", "%s gives an Option, not a value of type %s: take it apart with option or bind", known_name(c, h), show(c, want));
 }
 
+/* Only these closed definitions supply syntax for the fixed bounded model.
+   The declaration origin comes from the loader. A guest spelling, a stored
+   row or a signature query never grants access. No receipt is built here. */
+static int model_input(const Checker *c, const FamilyInfo *f) {
+  const Decl *d;
+  if (c->decls == NULL || c->decl_index >= c->decls->count)
+    return 0;
+  d = &c->decls->items[c->decl_index];
+  if (d->origin != ORIGIN_DOMAIN || f->origin != ORIGIN_DOMAIN)
+    return 0;
+  if (strcmp(d->name, "m0Inputs") == 0)
+    return strcmp(f->name, "Location") == 0 || strcmp(f->name, "Expression") == 0;
+  return strcmp(d->name, "compareBound") == 0 && strcmp(f->name, "Expression") == 0;
+}
+
 static const Core *apply_known(Checker *c, const Term *whole, const Head *h, const Term *const *args, uint32_t argc, const Value *hint, const Value **type) {
   uint32_t arity = known_arity(c, h);
   Call k;
@@ -3486,7 +3560,7 @@ static const Core *apply_known(Checker *c, const Term *whole, const Head *h, con
   /* Check the input boundary before any partial application or eta. */
   if (h->kind == HEAD_CTOR) {
     const FamilyInfo *f = &c->m->families[c->m->ctors[h->index].family];
-    if (f->private_inputs)
+    if (f->private_inputs && (argc != arity || !model_input(c, f)))
       return nul(FAIL(c, "REFUSE_AUTHORITY", "%s requires checked adapter evidence", f->name));
   }
   if (h->kind == HEAD_BUILTIN && h->builtin->rule == RULE_ELIM && argc >= 3u &&

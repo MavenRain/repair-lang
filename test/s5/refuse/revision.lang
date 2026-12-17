@@ -1,0 +1,5 @@
+-- Two identities do not compose through different source revisions.
+def elsewhere : Program rust := modelProgram rust (bytes (cons 62 nil))
+def brokenChain : Transformation rust m0Source elsewhere :=
+  compose rust m0Source m0Source elsewhere
+    (identity rust m0Source) (identity rust elsewhere)

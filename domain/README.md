@@ -24,6 +24,10 @@ laws. It cannot replace the prelude, add a family or postulate an axiom.
   of checked steps, and `Reversible` and `Independent` witness inverse
   and commuting-square equations on an explicit `Action l F`. The
   prelude contains no external validator.
+- [M0](../docs/M0.md) supplies one comparison site and two ordered
+  variables. `compareBound` takes a path for those bindings and a
+  `CmpOp`. `Pending` retains the exact edit, destination and claim.
+  Neither a rule nor a digest issues a receipt.
 
 See the [kernel guide](../docs/KERNEL.md), [data rules](../docs/FORMERS.md),
 [cubical laws](../test/s2/) and [observation laws](../test/s3/).

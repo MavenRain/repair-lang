@@ -119,13 +119,21 @@ primitive guest type for the raw terms.
 | `Edit l p` | Context, type, writable site and expression in that context at that type |
 | `Step l p q` | Original edit at `p` and receipt for the transition to `q` |
 | `Satisfies l q s` | Check receipt for exactly `q` and `s` |
+| `CmpOp` | Six nullary tags in the order `cmpLt`, `cmpLe`, `cmpGt`, `cmpGe`, `cmpEq`, `cmpNe` |
+| `ExtractErr` | Three nullary tags for missing data, invalid site and failed rebinding |
+| `Digest32` | A dependent pair of bytes and a path from their list of unit markers to 32 markers |
+| `Obligation l s` | Observation name and harness digest at this specification |
+| `Pending l p e q s` | The `stillOwes` tag and an `Obligation l s` at this source, edit and destination |
 
 The [indexed tests](../test/s3/fibers.lang) take checked inputs as
 variables. A guest can describe source, construct a proposal from
-checked inputs and inspect witnesses. It cannot issue a location,
-expression, step or satisfaction witness. The checker denies these
-constructors before partial application. There is no adapter import
-in this slice. A byte string carries no authority by itself.
+checked inputs and inspect witnesses. The four input constructors
+remain private, including partial applications. The checker admits
+fully applied `writable` and `scoped` only inside the embedded
+`m0Inputs`, plus `scoped` inside `compareBound`. The loader fixes
+domain origin. Spelling a name in a guest or store row cannot grant
+access. [M0](M0.md) supplies no step or satisfaction receipt.
+A byte string carries no authority by itself.
 
 The free sequence of checked steps has empty, single and composition
 operations of arity zero, one and two. Its equations are the units

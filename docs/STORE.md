@@ -168,6 +168,17 @@ exactly that many bytes. The domain strings are distinct.
   is part of this format. A change to the wire rules requires a new
   format. The loader refuses incompatible formats and libraries.
 
+S5 adds checked declarations to the closed library. Its digest changes.
+The wire format stays at 1. The host checks the embedded prelude with
+an empty guest and compares both the digest and the entire encoded
+library before decoding stored terms. This includes verification,
+queries, updates and snapshot export. Rename checks the same header
+without reading objects or edges. Writers check it before enabling
+WAL on an existing store and repeat the check under the lock.
+A mismatched library gives `STORE_DOMAIN`. Open older files with
+their matching checker. Recheck source and any pins in a new store
+to use the new library. No old proof or status carries over.
+
 The content hash is independent of the future S8 and S9 proof and
 commitment measurements. It checks content identity. An independent
 trusted digest is needed to authenticate a file from another party.
@@ -181,7 +192,8 @@ encoded graph at 32 MiB and the main database at 128 MiB. SQLite
 uses a progress callback with a budget of 100,000 callbacks per
 connection at 1,000 virtual machine instructions per callback. The
 checker has a 1 GiB arena. A cold readback or snapshot check can use
-a second such arena. No guest instruction performs I/O.
+a second such arena. The compatibility check releases its separate
+128 MiB arena before guest loading. No guest instruction performs I/O.
 
 The live store uses WAL. A main-file copy can miss a commit even
 when SQLite reports integrity `ok`. The [exporter](../src/store/snapshot.c)

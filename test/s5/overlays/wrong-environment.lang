@@ -1,0 +1,2 @@
+def incorrectBinding : Rebinding rust m0Source m0Scope :=
+  fun op => pack (proposedExpression cmpLt) refl

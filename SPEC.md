@@ -2,7 +2,8 @@
 
 S1 fixed the contract on 2026-12-15. S2 implements the kernel and
 a bounded execution profile. S3 checks the [data formers](docs/FORMERS.md).
-S4 adds the [checked SQLite store](docs/STORE.md).
+S4 adds the [checked SQLite store](docs/STORE.md). S5 checks
+[M0 comparison replacement](docs/M0.md) at one supplied Rust site.
 The [validation record](docs/VALIDATION.md)
 separates checks in this checkout from the S1 reference probes.
 
@@ -158,9 +159,14 @@ constructs an edit. It carries typed variables, repeated bindings,
 scope and type constraints, applicability conditions, edit cost and
 originating commits. Every carrier must meet section 3.
 
-In [M0][m0] each operator replaces one comparison at a typed site.
-For [M1][m1], enumerate `<`, `<=`, `>`, `>=`, `==`, `!=` in that
-order. Count the unchanged baseline once. For every search (M1 to M6),
+In [M0][m0] the [example](examples/bounded.lang) maps one function
+over a list of six `CmpOp` values. In both M0 and [M1][m1] use
+`<`, `<=`, `>`, `>=`, `==`, `!=` in that order. Count the unchanged
+baseline once. Each M0 plan links the operator to its exact edit.
+Application replaces the token inside the frozen declaration bytes.
+The candidate carries a path over the dependent pair of that result
+and its pending check. It cannot substitute a different destination
+or a different obligation. For every search (M1 to M6),
 pin and freeze the source revision, compiler configuration, harness,
 observation bindings, laws, allowed assumptions, model digest, retrieval
 order, grammar and budgets before search starts. Exclude the laws and
@@ -177,8 +183,8 @@ These are contract signatures. The [prelude](domain/domain.lang)
 supplies the eight base forms plus the supporting types `Ty`, `Revision`
 and `Outcome A`. The guest writes the language and program indices
 explicitly. `Transformation` has type `Type 1` at fixed indices. The
-other seven base forms have type `Type 0`. The second table also shows
-future budget, obligation, run-outcome and grammar types. Fix a target
+other seven base forms have type `Type 0`. The second table includes
+M0 support and future budget, run-outcome and grammar types. Fix a target
 language `L`. The design writes `T` for a target type. Write `Ty L` for
 the domain of that index. The first table lists the eight base contract
 types from the [language contract][contract]. The second table names
@@ -202,8 +208,13 @@ closed set of repair types.
 `Step L P Q` retains the proposed `Edit L P` and the receipt for the
 checked transition to `Q`. Its constructor and those for `Location`,
 `Expression` and `Satisfies` are private. The guest may quantify over
-such inputs and use their observations. Issuing them from an
-adapter and checking the connection to source remain future work.
+such inputs and use their observations. The embedded domain supplies
+the fixed M0 site and two scoped arguments in `m0Inputs`. Its
+`compareBound` requires those arguments in order at the same program,
+scope and type. Only these two domain declarations can construct
+the corresponding location or expressions. No guest, stored definition
+or prelude declaration can issue a step or satisfaction receipt.
+The external adapter still has to validate actual Rust inputs.
 
 Each transformation exposes one action on arbitrary indexed
 interpretations (`Action L F`) of checked steps. Identity and
@@ -220,6 +231,10 @@ a reverse transformation and both composite equations on `F`, and
 |---|---|---|
 | `Ty L` | Target type used to check operands and replacements. | [Contract][contract], [M0][m0] |
 | `Revision L` | Exact source revision linked to `Program L` via `revision : Program L -> Revision L` and pinned in adapter bindings. | [Contract][contract], [Source binding][bounds] |
+| `CmpOp` | Six comparison tags. Spelling and iteration order are explicit. | [M0][m0] |
+| `Digest32` | A byte string with a path proving its shape is 32 octets. The outside checker establishes content. | [Source binding][bounds] |
+| `Pending L P e Q S` | The remaining obligation at proposal `e`, its exact endpoints and specification. | [M0][m0] |
+| `ExtractErr` | Missing artifact, invalid site or failed operand rebinding. | [M0][m0] |
 | `Budget` | Checked budget value bounding search and recursion for totality (ruling 5). | [Architecture][arch], [Search][bounds] |
 | `Obligation L S` | A pre-synthesis or open claim under specification `S` in language `L`, carrying its source, observations, assumptions, quantifiers and checking method without fixing a destination `Q`. Candidate-bound discharge is recorded separately against `Q`. | [M0][m0], [M4][m4] |
 | `RunOutcome L P S` | Future indexed run result composing with prelude `Outcome A` to carry typed failures, candidate evidence and any remaining open `Obligation L S` items. | [Architecture][arch], [Laws][laws] |
@@ -227,7 +242,10 @@ a reverse transformation and both composite equations on `F`, and
 
 The [full synthesis goal][contract] for `P` and `S` is
 `Sigma (Q : Program L). Prod (Transformation P Q) (Satisfies Q S)`.
-An incomplete outcome retains its open obligations. Label each result
+M0 fixes the observation and harness digest in `Obligation L S`.
+The specification pins the law and assumptions. The open result has
+no constructor for successful validation. An incomplete outcome
+retains its open obligations. Label each result
 as a native test, a checked observation on specified inputs, a general
 proof, a counterexample or an unresolved obligation. Record the
 checker, scope, artifacts and assumptions. A proof about a model
@@ -258,10 +276,13 @@ to the exact revision and validation of the destination. Establishing
 
 ### M0 law schemas
 
-These [M0][m0] schemas state the obligations for S5. Each `L` ranges
-over supported target languages. `pair` and `pack` introduce products
-and dependent sums. The following observations describe deterministic
-application at the adapter boundary. They add no guest operations.
+The [composition laws](test/s5/category.lang) and the
+[comparison laws](examples/bounded.lang) implement these [M0][m0]
+schemas. Each `L` ranges over supported target languages. `pair` and
+`pack` introduce products and dependent sums. The guest interpreter
+`applyChecked` starts with the actual input. An action receives the
+current program, source, applied edit and receipt. It cannot read
+the destination index. `applyOne` checks a nonempty history.
 
 **Identity.** Observe the result `Apply_P(t) : Program L` by applying
 `t` to `P`. Compare the actual revision and bytes. Reading the
@@ -324,6 +345,19 @@ invalid site or failed rebinding returns an explicit `ExtractErr` value
 that refutes the `Path` cleanly at `PATH_END` without trapping or
 fabricating a dummy expression. A future edit that changes scope needs
 its own justified relation or an explicit `PathP` family.
+
+In the checked example, `Accepted` requires an actual step, a path
+linking the transformation and proposal to that step, and a path
+linking the input, destination, site, requested expression and raw
+readback to one grammar rule. The readback comes from a separate
+provider by receipt. No premise supplies an inferred result.
+`extractAt` inspects the fresh tree and bytes. It checks scope,
+configuration, token, both names and both operand types. `Rebinding`
+requires syntax correspondence at the source scope. `preservation`
+compares the complete `Sum ExtractErr (TypedExpr ...)`. The Rust
+instance `atBounded` is conditional on a checked step for the edit
+and the provider's raw readback. `readWritten` also computes on
+all six concrete spellings without a step.
 
 The unit and associativity paths must respect the admitted observations
 of the transformation quotient, including deterministic application.
@@ -450,11 +484,11 @@ TinyCC builds this checkout's `build/langc`. See [PIN](PIN) and the
 overflow. S2 refuses those inputs and checks the guarded version
 against an independent calculation. The [validation notes](docs/VALIDATION.md)
 list the checker, Wasm and resource tests. S1 tried the six Rust
-operators by hand at a supplied site. M0 and M1 remain open.
-
-For [M0][m0], require a checked example expressing all six operators.
-Refuse an incompatible operand type, an out-of-scope variable and
-composition across mismatched revisions.
+operators by hand at a supplied site. M0 checks all six proposals
+and their model laws. It refuses mismatched operands, scope and
+revisions in [separate controls](test/s5/refuse/). The
+[fixture check](test/s5/source.c) compares the declaration, parameters,
+uses, digests and six outputs against the supplied bytes. M1 stays open.
 
 For [M1][m1], use the [planted input and frozen law](test/fixtures/m1/README.md).
 Pin the source revision, compiler configuration, harness, observation

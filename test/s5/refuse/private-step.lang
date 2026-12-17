@@ -1,0 +1,2 @@
+def fabricatedStep : Edit rust m0Source -> Step rust m0Source m0Source :=
+  fun e => checkedStep rust m0Source m0Source e (bytes nil)

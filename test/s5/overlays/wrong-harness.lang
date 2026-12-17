@@ -1,0 +1,1 @@
+def frozenHarness : Digest32 := lawDigest

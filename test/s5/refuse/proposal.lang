@@ -1,0 +1,3 @@
+def switchProposal : (a b : Edit rust m0Source) -> (s : Specification rust) ->
+  Pending rust m0Source a m0Source s -> Pending rust m0Source b m0Source s :=
+  fun a b s w => w

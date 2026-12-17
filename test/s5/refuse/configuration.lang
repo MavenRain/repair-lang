@@ -1,0 +1,8 @@
+-- Same syntax and source bytes. Only the revision's configuration differs.
+def otherProfile : Program rust :=
+  programAt rust (revisionAt rust (sourceBytes (revision m0Source)) (bytes nil))
+    (programTree m0Source)
+
+def changedConfig : Transformation rust m0Source otherProfile :=
+  compose rust m0Source m0Source otherProfile
+    (identity rust m0Source) (identity rust otherProfile)

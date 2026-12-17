@@ -1,0 +1,2 @@
+law def siteRequired : Path ReadResult (readHere (some absentSite))
+  (inr (pack (m0Bool rust) (proposedExpression cmpLt))) := refl

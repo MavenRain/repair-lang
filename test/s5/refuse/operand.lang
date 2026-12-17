@@ -1,0 +1,3 @@
+-- A predicate cannot take the place of the first u32 operand.
+def wrongOperand : Expression rust m0Source m0Scope (m0Bool rust) :=
+  compareBound (compareBound m0Left m0Right refl cmpLt) m0Right refl cmpLe

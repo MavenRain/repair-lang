@@ -1,0 +1,31 @@
+-- Interpret each checked edit on the current bytes. The interpreter never sees q.
+law def applyIdentity : (l : Language) -> (p : Program l) -> (run : ReplayStep l) ->
+  Path (Program l) (applyChecked l p p run (identity l p)) p :=
+  fun l p run => refl
+
+law def applyOne : (l : Language) -> (p q : Program l) -> (run : ReplayStep l) ->
+  (edge : Step l p q) ->
+  Path (Program l) (applyChecked l p q run (singleStep l p q edge))
+    (run p (appliedEdit edge) (stepReceipt edge) p) :=
+  fun l p q run edge => refl
+
+law def bothUnits : (l : Language) -> (p q : Program l) -> (t : Transformation l p q) ->
+  Path (Prod (Transformation l p q) (Transformation l p q))
+    (pair (compose l p p q (identity l p) t) (compose l p q q t (identity l q)))
+    (pair t t) := fun l p q t => refl
+
+law def associate : (l : Language) -> (p q r u : Program l) ->
+  (a : Transformation l p q) -> (b : Transformation l q r) ->
+  (c : Transformation l r u) ->
+  Path (Transformation l p u)
+    (compose l p r u (compose l p q r a b) c)
+    (compose l p q u a (compose l q r u b c)) := fun l p q r u a b c => refl
+
+-- Only a pin with exactly 32 octets can travel with the observation.
+law def checkBinding : (l : Language) -> (s : Specification l) ->
+  (name : Bytes) -> (digest : Digest32) ->
+  Path (Prod Bytes Digest32)
+    (pair (observationName (checkWith l s name digest))
+          (harnessDigest (checkWith l s name digest)))
+    (pair name digest) :=
+  fun l s name digest => refl

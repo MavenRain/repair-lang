@@ -1,0 +1,1 @@
+def lieAboutRule : Plan := pack cmpLt (pack (propose cmpGt) refl)

@@ -1,0 +1,2 @@
+law def staleArtifact : Path ReadResult (readHere (some staleSyntax))
+  (inr (pack (m0Bool rust) (proposedExpression cmpNe))) := refl

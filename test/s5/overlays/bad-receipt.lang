@@ -1,0 +1,4 @@
+law def emptyHistory : (fetch : Artifacts rust) ->
+  Path (Option (Program rust))
+    (readBack rust m0Source m0Source (identity rust m0Source) fetch)
+    (some m0Source) := fun fetch => refl

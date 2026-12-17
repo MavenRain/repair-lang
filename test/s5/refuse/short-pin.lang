@@ -1,0 +1,1 @@
+def shortDigest : Digest32 := pack (bytes (cons 1 nil)) refl

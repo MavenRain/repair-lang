@@ -11,7 +11,7 @@ SQLITE_LIBS ?= -lsqlite3
 SRC = src/main.c $(DRIVER)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
 HEADERS = $(wildcard src/*.h src/front/*.h src/front/*.inc src/store/*.h)
-GUEST_GOOD = examples/checked.lang examples/universes.lang $(wildcard test/s2/*.lang test/s3/*.lang)
+GUEST_GOOD = examples/checked.lang examples/universes.lang examples/bounded.lang $(wildcard test/s2/*.lang test/s3/*.lang test/s5/*.lang)
 STORE_GUESTS = $(GUEST_GOOD) $(wildcard test/s4/*.lang)
 GUEST_FILES = $(GUEST_GOOD) \
               -- $(wildcard test/s2/refuse/*.lang) -- $(wildcard test/s3/refuse/*.lang)
@@ -41,7 +41,14 @@ build/storetool: test/storetool.c $(DRIVER) $(HEADERS) build/domain.c
 build/storecases: test/storecases.c $(DRIVER) $(HEADERS) build/domain.c
 	$(TCC) $(CFLAGS) -o $@ test/storecases.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
 
-.PHONY: check-store check-roundtrip
+M0_SOURCE = test/s5/source.c $(FRONT) src/store/hash.c build/domain.c
+build/m0tool: $(M0_SOURCE) $(HEADERS)
+	$(TCC) $(CFLAGS) -o $@ $(M0_SOURCE)
+
+.PHONY: check-m0 check-store check-roundtrip
+check-m0: build/m0tool
+	build/m0tool
+
 check-store: build/storetool
 	build/storetool
 
@@ -71,7 +78,7 @@ check-dashes: build/dashtool
 check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) $(SRC) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
-	$(CC) $(CLANG_FLAGS) test/guesttool.c test/notraptool.c test/vectors.c test/resourcetool.c test/dashtool.c test/storetool.c test/storecases.c
+	$(CC) $(CLANG_FLAGS) test/guesttool.c test/notraptool.c test/vectors.c test/resourcetool.c test/dashtool.c test/storetool.c test/storecases.c test/s5/source.c
 
 check-guests: build/guesttool
 	@build/guesttool $(GUEST_FILES)
@@ -84,6 +91,8 @@ check-sanitize: build/domain.c
 	build/store-sanitize
 	$(CC) $(SANITIZE) -o build/cases-sanitize test/storecases.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
 	@build/cases-sanitize $(STORE_GUESTS)
+	$(CC) $(SANITIZE) -o build/m0-sanitize $(M0_SOURCE)
+	build/m0-sanitize
 	$(CC) $(SANITIZE) -o build/front-sanitize $(FRONT_TOOL)
 	build/front-sanitize
 	$(CC) $(SANITIZE) -o build/scan-sanitize test/notraptool.c $(TARGET)
@@ -146,7 +155,7 @@ check-wasm: build/langc build/vectors
 	cmp build/limits.got test/limits.want
 	node test/runner-test.mjs
 
-check: build/langc build/fronttool build/notraptool check-clang check-dashes check-guests check-wasm check-resources check-store check-roundtrip
+check: build/langc build/fronttool build/notraptool check-clang check-dashes check-guests check-wasm check-resources check-store check-roundtrip check-m0
 	build/fronttool
 	build/notraptool
 

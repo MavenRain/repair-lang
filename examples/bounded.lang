@@ -1,0 +1,426 @@
+-- One model of the Rust declaration. Only the comparison token can change.
+def seedGrammar : List CmpOp :=
+  cons cmpLt (cons cmpLe (cons cmpGt (cons cmpGe (cons cmpEq (cons cmpNe nil)))))
+
+def proposedExpression : CmpOp -> Expression rust m0Source m0Scope (m0Bool rust) :=
+  compareBound m0Left m0Right refl
+
+def propose : CmpOp -> Edit rust m0Source := fun op =>
+  replace rust m0Source m0Scope (m0Bool rust) m0Location (proposedExpression op)
+
+def BindingView : Type 0 :=
+  Prod (Context rust m0Source) (Prod (Ty rust) (Prod Bytes (Syntax rust)))
+def observeEdit : Edit rust m0Source -> BindingView := fun e =>
+  pair (editContext e) (pair (editType e)
+    (pair (siteKey (editSite e)) (expressionTree (replacement e))))
+
+-- Read the declaration, site and typed operand tree out of the baseline edit.
+-- The right side spells the fixture independently of the model's constants.
+law def sourceBinding : Path BindingView (observeEdit (propose cmpLe))
+  (pair (scopeAt rust m0Source (bytes (cons 98 (cons 111 (cons 117 (cons 110
+    (cons 100 (cons 101 (cons 100 nil)))))))))
+    (pair (targetTy rust (bytes (cons 98 (cons 111 (cons 111 (cons 108 nil))))))
+      (pair (bytes (cons 169 (cons 179 (cons 171 (cons 173 nil)))))
+        (fork rust (leaf rust (bytes (cons 60 (cons 61 nil))))
+          (fork rust
+            (fork rust (leaf rust (bytes (cons 110 nil)))
+              (leaf rust (bytes (cons 117 (cons 51 (cons 50 nil))))))
+            (fork rust (leaf rust (bytes (cons 108 (cons 105 (cons 109 (cons 105 (cons 116 nil)))))))
+              (leaf rust (bytes (cons 117 (cons 51 (cons 50 nil))))))))))) := refl
+
+-- A plan cannot mix a rule with an edit for another rule. It is still a proposal.
+def Plan : Type 0 := Sigma (op : CmpOp) (Sigma (e : Edit rust m0Source)
+  (Path (Edit rust m0Source) e (propose op)))
+
+def plan : CmpOp -> Plan := fun op => pack op (pack (propose op) refl)
+
+def applyPlan : Plan -> Program rust := fun job =>
+  programAt rust (revisionAt rust (boundedBytes (cmpToken (witness job))) m0Config)
+    (expressionTree (replacement (witness (payload job))))
+
+-- SHA-256 of the parent file and of its unmodified expression at [169,179).
+-- The claim payload pins the unchanged counter.lang. The obligation names
+-- lawBounded and the external driver. No checker receipt is present.
+def fileDigest : Digest32 :=
+  pack (bytes (putOctetBlock 60 192 242 219 187 221 162 234
+    (putOctetBlock 173 37 231 162 39 143 192 146
+    (putOctetBlock 90 235 146 119 108 171 159 216
+    (putOctetBlock 210 78 165 185 42 54 189 45 nil))))) refl
+
+def siteDigest : Digest32 :=
+  pack (bytes (putOctetBlock 36 45 69 169 128 50 102 177
+    (putOctetBlock 24 130 137 248 37 213 167 164
+    (putOctetBlock 49 79 35 74 249 215 121 84
+    (putOctetBlock 212 41 143 3 251 4 209 252 nil))))) refl
+
+def lawDigest : Digest32 :=
+  pack (bytes (putOctetBlock 70 157 60 6 193 33 3 185
+    (putOctetBlock 158 74 168 146 22 204 89 74
+    (putOctetBlock 102 150 209 196 25 159 85 118
+    (putOctetBlock 82 67 175 235 89 29 179 153 nil))))) refl
+
+def frozenHarness : Digest32 :=
+  pack (bytes (putOctetBlock 20 206 198 57 182 38 48 198
+    (putOctetBlock 45 205 220 134 204 18 16 49
+    (putOctetBlock 81 73 163 117 112 45 93 184
+    (putOctetBlock 236 254 99 192 26 42 93 49 nil))))) refl
+
+def prefixDigest : Digest32 -> Bytes -> Bytes := fun digest rest =>
+  bytes (fold (fun b bs => cons b bs) (octets rest) (octets (witness digest)))
+
+def boundedAssumptions : Bytes := prefixDigest fileDigest (prefixDigest siteDigest m0Config)
+
+def boundedClaim : Specification rust :=
+  frozenSpec rust (witness lawDigest) boundedAssumptions
+
+def requiredCheck : Obligation rust boundedClaim :=
+  checkWith rust boundedClaim
+    (bytes (putOctetBlock 108 97 119 66 111 117 110 100 (cons 101 (cons 100 nil))))
+    frozenHarness
+
+def resultFor : (job : Plan) ->
+  Pending rust m0Source (witness (payload job)) (applyPlan job) boundedClaim :=
+  fun job => stillOwes rust m0Source (witness (payload job)) (applyPlan job) boundedClaim requiredCheck
+
+-- The pending item follows its exact plan, including the destination.
+law def retainInputs : (job : Plan) ->
+  Path (Pending rust m0Source (witness (payload job)) (applyPlan job) boundedClaim)
+    (resultFor job)
+    (stillOwes rust m0Source (witness (payload job)) (applyPlan job) boundedClaim requiredCheck) :=
+  fun job => refl
+
+def Recorded : Plan -> Type 0 := fun job =>
+  Sigma (q : Program rust) (Pending rust m0Source (witness (payload job)) q boundedClaim)
+
+def specified : (job : Plan) -> Recorded job := fun job =>
+  pack (applyPlan job) (resultFor job)
+
+-- Even a row supplied by a caller must carry the exact pending result.
+def Candidate : Type 0 := Sigma (job : Plan)
+  (Sigma (row : Recorded job) (Path (Recorded job) row (specified job)))
+
+def candidate : CmpOp -> Candidate := fun op =>
+  pack (plan op) (pack (specified (plan op)) refl)
+
+def candidates : List Candidate := map candidate seedGrammar
+
+-- Construct the expected revision from independent token bytes.
+def expectedRow : (op : CmpOp) -> Bytes -> Recorded (plan op) :=
+  fun op token => pack (modelProgram rust token)
+    (stillOwes rust m0Source (propose op) (modelProgram rust token) boundedClaim requiredCheck)
+
+def expected : (op : CmpOp) -> (token : Bytes) ->
+  Path (Recorded (plan op)) (expectedRow op token) (specified (plan op)) -> Candidate :=
+  fun op token agree =>
+    pack (pack op (pack (replace rust m0Source m0Scope (m0Bool rust) m0Location
+      (compareBound m0Left m0Right refl op)) refl))
+      (pack (expectedRow op token) agree)
+
+-- All six rows retain the rule, proposed edit, destination and outstanding claim.
+law def boundedAlternatives :
+  Path (List Candidate) (map candidate seedGrammar)
+    (cons (expected cmpLt (bytes (cons 60 nil)) refl)
+    (cons (expected cmpLe (bytes (cons 60 (cons 61 nil))) refl)
+    (cons (expected cmpGt (bytes (cons 62 nil)) refl)
+    (cons (expected cmpGe (bytes (cons 62 (cons 61 nil))) refl)
+    (cons (expected cmpEq (bytes (cons 61 (cons 61 nil))) refl)
+    (cons (expected cmpNe (bytes (cons 33 (cons 61 nil))) refl) nil)))))) := refl
+
+-- The entire dependent row must agree with the plan, even for an arbitrary input.
+law def rowBound : (c : Candidate) ->
+  Path (Recorded (witness c)) (witness (payload c)) (specified (witness c)) :=
+  fun c => payload (payload c)
+
+-- The second row is the input, including its exact revision and syntax.
+law def unchangedRow : Path (Program rust) (applyPlan (plan cmpLe)) m0Source := refl
+
+-- A reader is keyed by the checked step receipt. It cannot inspect a proposed
+-- expression or a destination index. No step means no destination artifact.
+def Artifacts : Language -> Type 0 := fun l => Bytes -> Option (Program l)
+
+def readBack : (l : Language) -> (p q : Program l) -> Transformation l p q ->
+  Artifacts l -> Option (Program l) := fun l p q t fetch =>
+  t (fun _ => Option (Program l)) (fun _ _ edge _ => fetch (stepReceipt edge)) none
+
+-- Consume the final byte of the remaining prefix at each right-fold step.
+-- Carry data between steps so evaluation depth does not grow with the input.
+def Octets : Type 0 := List (Fin 256)
+def splitLast : Octets -> Option (Prod (Fin 256) Octets) :=
+  fun xs => fold (fun b rest =>
+    some (option (pair b nil) (fun done => pair (first done) (cons b (second done))) rest))
+    none xs
+
+def matchLast : Fin 256 -> Option Octets -> Option Octets :=
+  fun b state => bind state (fun (rest : Octets) =>
+    bind (splitLast rest) (fun (done : Prod (Fin 256) Octets) => flagIf (natEq (finValue 256 b) (finValue 256 (first done)))
+      (some (second done)) none))
+
+def sameBytes : Bytes -> Bytes -> Flag := fun a b =>
+  option flagNo (fun rest => fold (fun _ _ => flagNo) flagYes rest)
+    (fold matchLast (some (octets b)) (octets a))
+
+-- Compare bytes at both ends. Lengths and leading zeroes are significant.
+law def exactTokens : Path (Prod Flag (Prod Flag (Prod Flag Flag)))
+  (pair (sameBytes (bytes nil) (bytes nil))
+    (pair (sameBytes (bytes (cons 0 nil)) (bytes nil))
+      (pair (sameBytes (bytes nil) (bytes (cons 0 nil)))
+            (sameBytes (bytes (cons 60 nil)) (bytes (cons 60 (cons 61 nil)))))))
+  (pair flagYes (pair flagNo (pair flagNo flagNo))) := refl
+
+-- Compare complete declaration bytes, including both unequal-length cases.
+law def fullDeclaration :
+  Path (Prod Flag (Prod Flag (Prod Flag Flag)))
+    (pair (sameBytes (boundedBytes (cmpToken cmpLe)) (sourceBytes (revision m0Source)))
+      (pair (sameBytes (boundedBytes (cmpToken cmpLt)) (sourceBytes (revision m0Source)))
+        (pair (sameBytes (sourceBytes (revision m0Source)) (boundedBytes (cmpToken cmpLt)))
+              (sameBytes (boundedBytes (cmpToken cmpGe)) (sourceBytes (revision m0Source))))))
+    (pair flagYes (pair flagNo (pair flagNo flagNo))) := refl
+
+-- Reading calls the independent provider with the receipt of the checked step.
+law def readReceipt : (l : Language) -> (p q : Program l) ->
+  (edge : Step l p q) -> (fetch : Artifacts l) ->
+  Path (Option (Program l)) (readBack l p q (singleStep l p q edge) fetch)
+    (fetch (stepReceipt edge)) := fun l p q edge fetch => refl
+
+-- The two argument subtrees must carry the original ordered names and
+-- declared types. A result is scoped in the source only after this check.
+def TypedExpr : (l : Language) -> (p : Program l) -> Context l p -> Type 0 :=
+  fun l p g => Sigma (v : Ty l) (Expression l p g v)
+def ExtractOutcome : (l : Language) -> (p : Program l) -> Context l p -> Type 0 :=
+  fun l p g => Sum ExtractErr (TypedExpr l p g)
+
+def Rebinding : (l : Language) -> (p : Program l) -> Context l p -> Type 0 :=
+  fun l p g => (op : CmpOp) -> Sigma (term : Expression l p g (m0Bool l))
+    (Path (Syntax l) (expressionTree term) (comparisonTree l (cmpToken op) (m0Arguments l)))
+
+def boundedEnv : Rebinding rust m0Source m0Scope :=
+  fun op => pack (compareBound m0Left m0Right refl op) refl
+
+def children : (l : Language) -> Syntax l -> Option (Prod (Syntax l) (Syntax l)) :=
+  fun l tree => elim (fun _ => Option (Prod (Syntax l) (Syntax l)))
+    (fun _ => none) (fun x _ y _ => some (pair x y)) tree
+
+def literal : (l : Language) -> Syntax l -> Option Bytes :=
+  fun l tree => fold (fun b => some b) (fun _ _ => none) tree
+
+def readsName : (l : Language) -> Bytes -> Syntax l -> Flag := fun l name node =>
+  option flagNo (sameBytes name) (literal l node)
+
+def readsU32 : (l : Language) -> Bytes -> Syntax l -> Flag := fun l name node =>
+  option flagNo (fun parts =>
+    flagIf (readsName l name (first parts))
+      (readsName l (typeKey (m0U32 l)) (second parts)) flagNo) (children l node)
+
+def sameOperands : (l : Language) -> Syntax l -> Flag := fun l node =>
+  option flagNo (fun args =>
+    flagIf (readsU32 l m0N (first args)) (readsU32 l m0Limit (second args)) flagNo)
+    (children l node)
+
+-- Decode the actual token in the fresh tree, independently of the printer.
+def parseCmp : Bytes -> Option CmpOp := fun b =>
+  flagIf (sameBytes b (bytes (cons 60 nil))) (some cmpLt)
+    (flagIf (sameBytes b (bytes (cons 60 (cons 61 nil)))) (some cmpLe)
+    (flagIf (sameBytes b (bytes (cons 62 nil))) (some cmpGt)
+    (flagIf (sameBytes b (bytes (cons 62 (cons 61 nil)))) (some cmpGe)
+    (flagIf (sameBytes b (bytes (cons 61 (cons 61 nil)))) (some cmpEq)
+    (flagIf (sameBytes b (bytes (cons 33 (cons 61 nil)))) (some cmpNe) none)))))
+
+-- All six comparisons on the two u32 arguments infer bool. No claimed
+-- type, claimed operator or proposed expression is an input to inference.
+def inferCmp : (l : Language) -> (p : Program l) -> (g : Context l p) ->
+  Rebinding l p g -> Syntax l -> CmpOp -> ExtractOutcome l p g :=
+  fun l p g env args op => flagIf (sameOperands l args)
+    (inr (pack (m0Bool l) (witness (env op)))) (inl rebindFailed)
+
+def inspectProgram : (l : Language) -> (p : Program l) -> (g : Context l p) ->
+  Rebinding l p g -> Program l -> ExtractOutcome l p g := fun l p g env fresh =>
+  option (inl invalidSite) (fun root =>
+    option (inl invalidSite) (fun token =>
+      option (inl invalidSite) (fun op =>
+        flagIf (sameBytes (sourceBytes (revision fresh)) (boundedBytes token))
+          (inferCmp l p g env (second root) op) (inl invalidSite))
+        (parseCmp token)) (literal l (first root))) (children l (programTree fresh))
+
+def Anchor : Type 0 := Prod Bytes Bytes
+def boundedAnchor : Anchor := pair m0Decl m0Range
+
+def inspectSite : (l : Language) -> (p : Program l) -> (g : Context l p) ->
+  Rebinding l p g -> Anchor -> Option (Program l) -> ExtractOutcome l p g :=
+  fun l p g env key data => option (inl missingArtifact) (fun fresh =>
+    flagIf (sameBytes (first key) m0Decl)
+      (flagIf (sameBytes (second key) m0Range)
+        (flagIf (sameBytes (configBytes (revision fresh)) m0Config)
+          (inspectProgram l p g env fresh) (inl invalidSite)) (inl invalidSite))
+      (inl invalidSite)) data
+
+def extractAt : (l : Language) -> (p q : Program l) -> (g : Context l p) ->
+  (v : Ty l) -> Location l p g v -> Transformation l p q -> Rebinding l p g ->
+  Artifacts l -> ExtractOutcome l p g := fun l p q g v loc t env fetch =>
+  inspectSite l p g env (pair (scopeKey g) (siteKey loc)) (readBack l p q t fetch)
+
+-- The parser and type inference must compute on every spelling, even without a step.
+law def readWritten : (l : Language) -> (p : Program l) -> (g : Context l p) ->
+  (env : Rebinding l p g) -> (op : CmpOp) ->
+  Path (ExtractOutcome l p g)
+    (inspectSite l p g env boundedAnchor (some (modelProgram l (cmpToken op))))
+    (inr (pack (m0Bool l) (witness (env op)))) :=
+  fun l p g env op =>
+    elim (fun k => Path (ExtractOutcome l p g)
+      (inspectSite l p g env boundedAnchor (some (modelProgram l (cmpToken k))))
+      (inr (pack (m0Bool l) (witness (env k)))))
+      refl refl refl refl refl refl op
+
+-- A receipt must link the exact step and proposal. The remaining checks
+-- compare the source binding, the material destination and the provider's
+-- raw program. No inferred type or successful extraction is a premise.
+def Application : (l : Language) -> (p : Program l) -> Context l p -> Type 0 :=
+  fun l p g => Prod (Prod Language (Prod (Program l) (Program l)))
+    (Prod (TypedExpr l p g) (Prod Anchor (Option (Program l))))
+
+def requested : (l : Language) -> (p q : Program l) -> (g : Context l p) ->
+  (v : Ty l) -> Location l p g v -> Expression l p g v ->
+  Option (Program l) -> Application l p g := fun l p q g v loc x raw =>
+  pair (pair l (pair p q))
+    (pair (pack v x) (pair (pair (scopeKey g) (siteKey loc)) raw))
+
+def written : (l : Language) -> (p : Program l) -> (g : Context l p) ->
+  Rebinding l p g -> CmpOp -> Application l p g := fun l p g env op =>
+  pair (pair rust (pair (modelProgram l (bytes (cons 60 (cons 61 nil))))
+                        (modelProgram l (cmpToken op))))
+    (pair (pack (m0Bool l) (witness (env op)))
+      (pair boundedAnchor (some (modelProgram l (cmpToken op)))))
+
+def Accepted : (l : Language) -> (p q : Program l) -> (g : Context l p) ->
+  (v : Ty l) -> Location l p g v -> Expression l p g v ->
+  Transformation l p q -> Rebinding l p g -> Artifacts l -> Type 1 :=
+  fun l p q g v loc x t env fetch =>
+    Sigma (op : CmpOp) (Sigma (edge : Step l p q)
+      (Prod (Path (Prod (Transformation l p q) (Edit l p))
+              (pair t (appliedEdit edge))
+              (pair (singleStep l p q edge) (replace l p g v loc x)))
+        (Path (Application l p g)
+          (requested l p q g v loc x (fetch (stepReceipt edge)))
+          (written l p g env op))))
+
+def readApplication : (l : Language) -> (p : Program l) -> (g : Context l p) ->
+  Rebinding l p g -> Application l p g -> ExtractOutcome l p g :=
+  fun l p g env a => inspectSite l p g env
+    (first (second (second a))) (second (second (second a)))
+
+-- At the far end, the independent parser has computed on a concrete spelling.
+-- Bring its proof back along the raw program and the source binding together.
+def throughApplication : (l : Language) -> (p : Program l) -> (g : Context l p) ->
+  (env : Rebinding l p g) -> (op : CmpOp) -> (a : Application l p g) ->
+  Path (Application l p g) a (written l p g env op) ->
+  Path (ExtractOutcome l p g)
+    (inspectSite l p g env boundedAnchor (some (modelProgram l (cmpToken op))))
+    (inr (pack (m0Bool l) (witness (env op)))) ->
+  Path (ExtractOutcome l p g) (readApplication l p g env a) (inr (first (second a))) :=
+  fun l p g env op a link computed i =>
+    hfill (ExtractOutcome l p g) i1 i0 (is0 i \/ is1 i)
+      (fun j => [ is0 i -> readApplication l p g env (link @ j),
+                  is1 i -> inr (first (second (link @ j))) ]) (computed @ i)
+
+def compareRead : (l : Language) -> (p q : Program l) -> (g : Context l p) ->
+  (v : Ty l) -> (loc : Location l p g v) -> (x : Expression l p g v) ->
+  (t : Transformation l p q) -> (env : Rebinding l p g) -> (fetch : Artifacts l) ->
+  Accepted l p q g v loc x t env fetch ->
+  ((op : CmpOp) -> Path (ExtractOutcome l p g)
+    (inspectSite l p g env boundedAnchor (some (modelProgram l (cmpToken op))))
+    (inr (pack (m0Bool l) (witness (env op))))) ->
+  Path (ExtractOutcome l p g) (extractAt l p q g v loc t env fetch) (inr (pack v x)) :=
+  fun l p q g v loc x t env fetch ok computed =>
+    trans (ExtractOutcome l p g) (extractAt l p q g v loc t env fetch)
+      (inspectSite l p g env (pair (scopeKey g) (siteKey loc))
+        (fetch (stepReceipt (witness (payload ok)))))
+      (inr (pack v x))
+      (fun i => extractAt l p q g v loc (first (first (payload (payload ok)) @ i)) env fetch)
+      (throughApplication l p g env (witness ok)
+        (requested l p q g v loc x (fetch (stepReceipt (witness (payload ok)))))
+        (second (payload (payload ok))) (computed (witness ok)))
+
+-- A checked step fixes both endpoints and the exact proposal. Inspect the
+-- fresh artifact and compare the entire dependent result at the original scope.
+law def preservation : (l : Language) -> (p q : Program l) -> (g : Context l p) ->
+  (v : Ty l) -> (loc : Location l p g v) -> (x : Expression l p g v) ->
+  (t : Transformation l p q) -> (env : Rebinding l p g) -> (fetch : Artifacts l) ->
+  (ok : Accepted l p q g v loc x t env fetch) ->
+  Path (ExtractOutcome l p g) (extractAt l p q g v loc t env fetch) (inr (pack v x)) :=
+  fun l p q g v loc x t env fetch ok =>
+    compareRead l p q g v loc x t env fetch ok (readWritten l p g env)
+
+def acceptedAtBounded : (op : CmpOp) -> (edge : Step rust m0Source (applyPlan (plan op))) ->
+  Path (Edit rust m0Source) (appliedEdit edge) (propose op) ->
+  (fetch : Artifacts rust) ->
+  Path (Option (Program rust)) (fetch (stepReceipt edge)) (some (applyPlan (plan op))) ->
+  Accepted rust m0Source (applyPlan (plan op)) m0Scope (m0Bool rust) m0Location
+    (proposedExpression op) (singleStep rust m0Source (applyPlan (plan op)) edge) boundedEnv fetch :=
+  fun op edge link fetch fresh =>
+    pack op (pack edge
+      (pair (fun i => pair (singleStep rust m0Source (applyPlan (plan op)) edge) (link @ i))
+        (fun i => requested rust m0Source (applyPlan (plan op)) m0Scope (m0Bool rust)
+          m0Location (proposedExpression op) (fresh @ i))))
+
+-- This instance needs a real input step and its own provider readback.
+-- It cannot use a synthesized receipt or a guessed observation.
+law def atBounded : (op : CmpOp) -> (edge : Step rust m0Source (applyPlan (plan op))) ->
+  (link : Path (Edit rust m0Source) (appliedEdit edge) (propose op)) ->
+  (fetch : Artifacts rust) ->
+  (fresh : Path (Option (Program rust)) (fetch (stepReceipt edge)) (some (applyPlan (plan op)))) ->
+  Path (ExtractOutcome rust m0Source m0Scope)
+    (extractAt rust m0Source (applyPlan (plan op)) m0Scope (m0Bool rust) m0Location
+      (singleStep rust m0Source (applyPlan (plan op)) edge) boundedEnv fetch)
+    (inr (pack (m0Bool rust) (proposedExpression op))) :=
+  fun op edge link fetch fresh =>
+    preservation rust m0Source (applyPlan (plan op)) m0Scope (m0Bool rust) m0Location
+      (proposedExpression op) (singleStep rust m0Source (applyPlan (plan op)) edge)
+      boundedEnv fetch (acceptedAtBounded op edge link fetch fresh)
+
+def ReadResult : Type 0 := ExtractOutcome rust m0Source m0Scope
+def readHere : Option (Program rust) -> ReadResult :=
+  inspectSite rust m0Source m0Scope boundedEnv boundedAnchor
+
+def absentSite : Program rust :=
+  programAt rust (revision m0Source) (leaf rust m0Decl)
+def swappedNames : Program rust :=
+  programAt rust (revision m0Source) (comparisonTree rust (cmpToken cmpLe)
+    (pair (second (m0Arguments rust)) (first (m0Arguments rust))))
+def changedToken : Program rust := modelProgram rust (bytes (cons 33 (cons 61 nil)))
+def staleSyntax : Program rust :=
+  programAt rust (revision m0Source) (programTree changedToken)
+def wrongConfig : Program rust := programAt rust
+  (revisionAt rust (sourceBytes (revision m0Source)) (bytes nil)) (programTree m0Source)
+def changedType : Program rust :=
+  programAt rust (revision m0Source) (comparisonTree rust (cmpToken cmpLe)
+    (pair (variableTree rust m0N (m0Bool rust)) (second (m0Arguments rust))))
+def unknownToken : Program rust := modelProgram rust (bytes (cons 61 nil))
+
+-- These failures are values. A different well-typed operator is observable too.
+law def independentRead :
+  Path (Prod ReadResult (Prod ReadResult (Prod ReadResult ReadResult)))
+    (pair (readHere none) (pair (readHere (some absentSite))
+      (pair (readHere (some swappedNames)) (readHere (some changedToken)))))
+    (pair (inl missingArtifact) (pair (inl invalidSite)
+      (pair (inl rebindFailed) (inr (pack (m0Bool rust) (proposedExpression cmpNe)))))) := refl
+
+-- These cases exercise exact bytes and the shape of the readback, independently
+-- of the correspondence theorem. The wrong operator can still be well typed.
+law def rejectMalformed :
+  Path (Prod ReadResult (Prod ReadResult (Prod ReadResult (Prod ReadResult ReadResult))))
+    (pair (readHere (some staleSyntax)) (pair (readHere (some wrongConfig))
+      (pair (readHere (some changedType)) (pair (readHere (some unknownToken))
+        (inspectSite rust m0Source m0Scope boundedEnv
+          (pair m0Decl (bytes nil)) (some m0Source))))))
+    (pair (inl invalidSite) (pair (inl invalidSite)
+      (pair (inl rebindFailed) (pair (inl invalidSite) (inl invalidSite))))) := refl
+
+-- Only equality in the indicated fibers can carry the open obligation.
+law def movePending : (l : Language) -> (p : Program l) -> (e : Edit l p) ->
+  (q r : Program l) -> (along : Path (Program l) q r) ->
+  (s u : Specification l) -> (claims : Path (Specification l) s u) ->
+  (a : Obligation l s) -> (b : Obligation l u) ->
+  (items : PathP (fun i => Obligation l (claims @ i)) a b) ->
+  PathP (fun i => Pending l p e (along @ i) (claims @ i))
+    (stillOwes l p e q s a) (stillOwes l p e r u b) :=
+  fun l p e q r along s u claims a b items i =>
+    stillOwes l p e (along @ i) (claims @ i) (items @ i)

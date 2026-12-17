@@ -383,6 +383,7 @@ static int damaged_copies(Fixture *f) {
     {"DELETE FROM edges", "STORE_CORRUPT"},
     {"DELETE FROM names WHERE slot=0", "STORE_CORRUPT"},
     {"UPDATE names SET name='Program' WHERE slot=0", "REFUSE_NAME"},
+    {"UPDATE meta SET domain=seal", "STORE_DOMAIN"},
     {"CREATE TABLE extra(n INTEGER)", "STORE_FORMAT"}
   };
   unsigned i;
@@ -399,6 +400,22 @@ static int damaged_copies(Fixture *f) {
     REQUIRE(sql_int(db, "SELECT count(*) FROM pragma_integrity_check WHERE integrity_check='ok'", 1));
     REQUIRE(sqlite3_close(db) == SQLITE_OK);
     RUN(1, cases[i].expected, "verify");
+    if (!strcmp(cases[i].expected, "STORE_DOMAIN")) {
+      /* Even an unreadable guest term must not be decoded under another
+         library. The metadata-only rename must respect this boundary too. */
+      REQUIRE(sqlite3_open_v2(f->db, &db, SQLITE_OPEN_READWRITE, NULL) == SQLITE_OK);
+      REQUIRE(sqlite3_exec(db, "UPDATE objects SET body=x'ff'", NULL, NULL, NULL) == SQLITE_OK);
+      REQUIRE(sqlite3_close(db) == SQLITE_OK);
+      RUN(1, "STORE_DOMAIN", "verify");
+      RUN(1, "STORE_DOMAIN", "query", "view");
+      RUN(1, "STORE_DOMAIN", "update", "test/s4/lowercase.lang");
+      RUN(1, "STORE_DOMAIN", "snapshot", refused);
+      REQUIRE(lstat(refused, &info) != 0 && errno == ENOENT);
+      RUN(1, "STORE_DOMAIN", "rename", "checkTest", "changedName");
+      REQUIRE(sqlite3_open_v2(f->db, &db, SQLITE_OPEN_READONLY, NULL) == SQLITE_OK);
+      REQUIRE(sql_int(db, "SELECT count(*) FROM pragma_journal_mode WHERE journal_mode='delete'", 1));
+      REQUIRE(sqlite3_close(db) == SQLITE_OK);
+    }
     if (i == 3) {
       RUN(1, "STORE_CORRUPT", "snapshot", refused);
       REQUIRE(lstat(refused, &info) != 0 && errno == ENOENT);

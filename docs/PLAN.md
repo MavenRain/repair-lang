@@ -5,8 +5,8 @@ S2 checks the [kernel](KERNEL.md) and emits bounded scalar Wasm.
 S3 checks the [data formers](FORMERS.md) and indexed repair types.
 The [validation notes](VALIDATION.md) separate these checks from
 the reference checkers, database probe and Rust fixture. S4 adds
-the [checked store](STORE.md). The comparison grammar and automatic search
-remain due at M0 and M1.
+the [checked store](STORE.md). S5 checks [M0](M0.md) for one comparison
+in `bounded`. Automated Rust search and replay remain due at M1.
 
 Words used here:
 
@@ -162,9 +162,9 @@ From the language contract of the design. Base surface syntax is ported
 from Errand (ruling 2). S3 fixes the explicit-index surface forms and
 universe levels for the eight base repair types (`Transformation` in
 `Type 1`, the other seven in `Type 0`) and core operations in the
-[prelude](../domain/domain.lang); future domain extensions (obligations,
-budgets, run outcomes and typed grammars) remain to be fixed with
-checked examples.
+[prelude](../domain/domain.lang). S5 adds the comparison grammar and
+open obligations for one [checked example](M0.md). Budgets, full run
+outcomes and general grammar types remain for later slices.
 
 | Type | Meaning |
 |---|---|

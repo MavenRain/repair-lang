@@ -1,0 +1,2 @@
+def uncheckedPin : (s : Specification rust) -> Bytes -> Bytes -> Obligation rust s :=
+  fun s name pin => checkWith rust s name pin

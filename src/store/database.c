@@ -190,10 +190,14 @@ static int wal(Store *s) {
   return done(s, q, ok) && db_exec(s, "PRAGMA synchronous=FULL");
 }
 
+static int check_header(Store *s, const char *rename_to);
+
 int db_begin(Store *s, int update, int rename_only, int *empty) {
   unsigned i;
   int write = update || rename_only;
-  if (write && (!inspect(s, empty) || !wal(s))) return 0;
+  /* Switching a single-file snapshot to WAL changes its header outside
+     the transaction. Check compatibility first, and again under the lock. */
+  if (write && (!inspect(s, empty) || (!*empty && !check_header(s, NULL)) || !wal(s))) return 0;
   if (!db_exec(s, write ? "BEGIN IMMEDIATE" : "BEGIN") || !inspect(s, empty)) return 0;
   if (!*empty) return 1;
   if (!update) return problem(s, "STORE_FORMAT", NULL, "an empty file is not a checked revision");
@@ -308,8 +312,42 @@ static int check_edges(Graph *g) {
   return done(s, q, ok && seen == expected);
 }
 
+/* Compatibility must precede decoding any saved term. Rebuild just the
+   current library with an empty guest and release it before graph checking.
+   Rename uses the same prelude to check the new name without reading edges. */
+static int compatible(const Graph *saved, const char *rename_to) {
+  Store *s = saved->store;
+  Store scratch;
+  Graph *active;
+  DeclList prelude;
+  int ok;
+  memset(&scratch, 0, sizeof scratch);
+  arena_init(&scratch.arena, 128 * STORE_MIB);
+  active = new_graph(&scratch);
+  ok = active && front_load(&scratch.arena, "store", "", 0, &prelude, &scratch.diag) &&
+       check_program(&scratch.arena, &prelude, &active->machine, &scratch.diag) &&
+       encode_terms(active) && !scratch.diag.set;
+  if (ok && (strcmp(saved->domain.tag, active->domain.tag) ||
+             !same_blob(saved->library, active->library)))
+    ok = problem(s, "STORE_DOMAIN", NULL, "the closed domain has changed");
+  if (ok && rename_to) ok = check_available(&active->machine, rename_to);
+  if (scratch.diag.set) {
+    s->diag = scratch.diag;
+    s->outside = scratch.outside;
+    ok = 0;
+  }
+  arena_release(&scratch.arena);
+  return ok || problem(s, "STORE_CHECK", NULL, "cannot check the active library");
+}
+
+static int check_header(Store *s, const char *rename_to) {
+  Graph *saved = new_graph(s);
+  return saved && metadata(saved) && compatible(saved, rename_to);
+}
+
 int db_load(Graph *g) {
-  return metadata(g) && load_bindings(g) && verify_revision(g) && check_edges(g);
+  return metadata(g) && compatible(g, NULL) && load_bindings(g) &&
+         verify_revision(g) && check_edges(g);
 }
 
 int db_same(const Graph *a, const Graph *b) {
@@ -434,15 +472,8 @@ int db_save(Graph *g) {
 
 int db_rename(Store *s, const char *from, const char *to) {
   sqlite3_stmt *q = NULL;
-  DeclList prelude;
-  Machine m;
-  sqlite3_int64 version;
   int ok, result;
-  if (!scalar(s, "SELECT format FROM meta WHERE singleton=1 AND algorithm='sha256'", &version)) return 0;
-  if (version != STORE_FORMAT) return problem(s, "STORE_FORMAT", NULL, "unknown format");
-  if (!check_name(s, from) || !check_name(s, to) ||
-      !front_load(&s->arena, "rename", "", 0, &prelude, &s->diag) ||
-      !check_program(&s->arena, &prelude, &m, &s->diag) || !check_available(&m, to)) return 0;
+  if (!check_name(s, from) || !check_name(s, to) || !check_header(s, to)) return 0;
   if (!prepare(s, &q, "UPDATE names SET name=?1 WHERE name=?2")) return 0;
   ok = bind_text(q, 1, to) && bind_text(q, 2, from);
   result = ok ? sqlite3_step(q) : SQLITE_ERROR;

@@ -1,5 +1,80 @@
 # Validation
 
+## S5 typed comparison
+
+[The M0 example](M0.md) uses the supplied `bounded` site. The entry
+checker first refused the [general laws](../test/s5/category.lang)
+at `applyIdentity` for the missing interpreter type. It refused
+`boundedAlternatives` for the missing candidate type. Separate
+checks exposed missing rebinding, receipt reading and pending data.
+The first full-declaration comparison hit `EVAL_DEPTH`. A structural
+fold now carries the remaining bytes as data. The depth limit stays
+in force.
+
+The laws compare identity on the real input, both units as one pair,
+associativity at matching revisions and the entire dependent extraction
+result. `readWritten` computes on all six comparison tags. Other checks
+cover a different valid token, an empty history, missing data, a stale
+tree, a bad profile or site, swapped parameters, a changed type and
+an unsupported token. `movePending` varies both the destination and
+the specification in one dependent path.
+
+### Independent refusals
+
+The [negative inputs](../test/s5/refuse/) run through `check`, `build`
+and the checked store. All three commands must name the same failing
+definition. The checker diagnoses the first differing index before a
+long printed program can obscure it.
+
+| Definition | Diagnostic | Reason |
+|---|---|---|
+| `wrongOperand` | `TYPE_MISMATCH` | A Boolean comparison was supplied as a `u32` operand. |
+| `outsideScope` | `TYPE_MISMATCH` | The variable is a `u32` in another context of the same program. |
+| `brokenChain` | `TYPE_MISMATCH` | The second transformation starts at a different revision. |
+
+A fourth input changes only the compiler configuration. Other
+controls reject reordered bindings, private constructors, displaced
+claims, edits or destinations, short digests and bare bytes.
+
+The first candidate representation admitted a row that paired one
+plan with another destination. The [example](../examples/bounded.lang)
+now requires agreement over the whole recorded result. The
+[store updates](../test/s5/overlays/) try a wrong result, a different
+observation, false readbacks, an incorrect correspondence, a proposal
+used as evidence and changes to pinned inputs. The C driver compares
+the complete saved state with a verified copy after each refusal.
+
+### Source and store checks
+
+`make check-m0` reads the fixed fixture with TinyCC. It checks the
+pins, scope, ordered bindings, types and all six output declarations.
+It requires one unchanged baseline and a pending obligation on every
+row. No source search, Rust proof run or replay takes place.
+
+A library change used to surface as a pin error on a previous store.
+A metadata rename could also succeed on that store. The store checks
+both the digest and the library bytes before loading guest terms or
+switching to WAL. In damaged copies with an incompatible library
+and an unreadable term, verify, query, update, snapshot and rename
+must all return `STORE_DOMAIN`. There must be no snapshot output or
+journal mode change. Normal rename retains the one-row bound.
+
+### Reproducible results
+
+On the pinned host, the two S5 programs add 82 declarations and 21
+checked proofs in a fresh store. The commands in [M0](M0.md) produce
+11 pins and one open claim. The explicit snapshot verifies by itself.
+Rechecking its view with the same roles gives identical names, objects,
+edges, library bytes and printed declarations. The new import begins
+at revision 1. The original two-update store stays at revision 2.
+
+The gate checks 50 positive guests, 57 canonical round trips, the
+existing refusal suites, 14 additional standalone refusals and 14
+rejected updates. The Wasm comparisons cover 11,261 calls to existing
+scalar entries. Each S5 file builds a validated 20-byte module with
+no exports. S5 adds no scalar entry. The three search roles remain
+S7 work.
+
 ## S4 checked store
 
 `make check` includes the two [store](STORE.md) checks below.
@@ -63,8 +138,8 @@ correctness of the C implementation or the SQLite library.
 For every accepted guest it checks the source into one database,
 prints the canonical view and checks that view into a new database.
 Both must have identical library bytes, resolved inputs, type and
-body cores, names, graph and revision digest. The corpus contains
-48 earlier programs and seven S4 programs. The nine S4 refusals
+body cores, names, graph and revision digest. S4 covered 48 earlier
+programs and seven S4 programs. S5 adds two. The nine S4 refusals
 must give the expected diagnostic in both `check` and `update`.
 
 This found two binding errors. Glue requires its anonymous tube

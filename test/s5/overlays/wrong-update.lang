@@ -1,0 +1,3 @@
+def wrongUpdate :
+  Pending rust m0Source (propose cmpLe) (applyPlan (plan cmpLe)) boundedClaim :=
+  resultFor (plan cmpLt)

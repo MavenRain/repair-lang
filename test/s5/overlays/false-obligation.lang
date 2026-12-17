@@ -1,0 +1,5 @@
+def droppedObservation : Candidate :=
+  pack (plan cmpLt)
+    (pack (pack (applyPlan (plan cmpLt))
+      (stillOwes rust m0Source (propose cmpLt) (applyPlan (plan cmpLt)) boundedClaim
+        (checkWith rust boundedClaim (bytes nil) frozenHarness))) refl)

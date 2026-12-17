@@ -1,0 +1,2 @@
+law def differentToken : Path ReadResult (readHere (some changedToken))
+  (inr (pack (m0Bool rust) (proposedExpression cmpLt))) := refl

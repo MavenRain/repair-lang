@@ -1,0 +1,3 @@
+-- Scope and type alone cannot exchange two distinct bindings.
+def swappedOperands : Expression rust m0Source m0Scope (m0Bool rust) :=
+  compareBound m0Right m0Left refl cmpLe

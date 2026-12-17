@@ -372,3 +372,107 @@ def univalence : (A B : Type 0) ->
     (fun e => pack (pack (ua A B e) (uaSection A B e))
       (joinLargeFiber (Path (Type 0) A B) (Equiv A B) (pathToEquiv A B) (ua A B)
         (uaSection A B) (uaRetraction A B) e (pack (ua A B e) (uaSection A B e))))
+
+-- Interpret a checked history on a concrete state. Only the incoming state,
+-- the source-indexed proposal and the receipt reach the step interpreter.
+def ReplayStep : Language -> Type 0 := fun l =>
+  (p : Program l) -> Edit l p -> Bytes -> Program l -> Program l
+
+def applyChecked : (l : Language) -> (p q : Program l) ->
+  ReplayStep l -> Transformation l p q -> Program l :=
+  fun l p q run t => t (fun _ => Program l)
+    (fun from _ edge current => run from (appliedEdit edge) (stepReceipt edge) current) p
+
+-- A rule is data. Its source spelling is separate from its enumeration order.
+family CmpOp := cmpLt | cmpLe | cmpGt | cmpGe | cmpEq | cmpNe
+family ExtractErr := missingArtifact | invalidSite | rebindFailed
+
+-- Erasing just the octet values preserves the exact list shape. No word
+-- counter, conversion or modular length test is needed.
+def eightSlots : List Unit -> List Unit := fun xs =>
+  cons unit (cons unit (cons unit (cons unit (cons unit (cons unit (cons unit (cons unit xs)))))))
+
+def Digest32 : Type 0 := Sigma (data : Bytes)
+  (Path (List Unit) (map (fun _ => unit) (octets data))
+    (eightSlots (eightSlots (eightSlots (eightSlots nil)))))
+
+family Obligation (l : Language) (s : Specification l) :=
+  checkWith (observationName : Bytes) (harnessDigest : Digest32)
+family Pending (l : Language) (p : Program l) (e : Edit l p)
+    (q : Program l) (s : Specification l) := stillOwes (remaining : Obligation l s)
+
+def cmpToken : CmpOp -> Bytes := fun op =>
+  fold (bytes (cons 60 nil)) (bytes (cons 60 (cons 61 nil)))
+    (bytes (cons 62 nil)) (bytes (cons 62 (cons 61 nil)))
+    (bytes (cons 61 (cons 61 nil))) (bytes (cons 33 (cons 61 nil))) op
+
+-- The model contains exactly the declaration, without a trailing newline.
+-- Bytes before and after its operator are fixed. The only variable length
+-- part is a spelling of one of the six rules.
+def putOctetBlock : (a b c d e f g h : Fin 256) -> List (Fin 256) -> List (Fin 256) :=
+  fun a b c d e f g h xs => cons a (cons b (cons c (cons d (cons e (cons f (cons g (cons h xs)))))))
+
+def boundedSuffix : List (Fin 256) :=
+  putOctetBlock 32 108 105 109 105 116 32 123
+  (putOctetBlock 10 32 32 32 32 32 32 32
+  (putOctetBlock 32 115 116 101 112 40 110 41
+  (putOctetBlock 10 32 32 32 32 125 32 101
+  (putOctetBlock 108 115 101 32 123 10 32 32
+  (putOctetBlock 32 32 32 32 32 32 108 105
+  (putOctetBlock 109 105 116 10 32 32 32 32 (cons 125 (cons 10 (cons 125 nil)))))))))
+
+def boundedBytes : Bytes -> Bytes := fun token =>
+  bytes (putOctetBlock 112 117 98 32 102 110 32 98
+    (putOctetBlock 111 117 110 100 101 100 40 110
+    (putOctetBlock 58 32 117 51 50 44 32 108
+    (putOctetBlock 105 109 105 116 58 32 117 51
+    (putOctetBlock 50 41 32 45 62 32 117 51
+    (putOctetBlock 50 32 123 10 32 32 32 32
+      (cons 105 (cons 102 (cons 32 (cons 110 (cons 32
+        (fold (fun x xs => cons x xs) boundedSuffix (octets token)))))))))))))
+
+-- "2021+overflow", "bounded", then the expression and operator ranges
+-- in the planted file, expressed as half-open byte intervals.
+def m0Config : Bytes := bytes (putOctetBlock 50 48 50 49 43 111 118 101
+  (cons 114 (cons 102 (cons 108 (cons 111 (cons 119 nil))))))
+def m0Decl : Bytes := bytes (cons 98 (cons 111 (cons 117 (cons 110
+  (cons 100 (cons 101 (cons 100 nil)))))))
+def m0Range : Bytes := bytes (cons 169 (cons 179 (cons 171 (cons 173 nil))))
+def m0U32 : (l : Language) -> Ty l := fun l => targetTy l (bytes (cons 117 (cons 51 (cons 50 nil))))
+def m0Bool : (l : Language) -> Ty l := fun l => targetTy l (bytes (cons 98 (cons 111 (cons 111 (cons 108 nil)))))
+def m0N : Bytes := bytes (cons 110 nil)
+def m0Limit : Bytes := bytes (cons 108 (cons 105 (cons 109 (cons 105 (cons 116 nil)))))
+
+def variableTree : (l : Language) -> Bytes -> Ty l -> Syntax l :=
+  fun l name ty => fork l (leaf l name) (leaf l (typeKey ty))
+
+def m0Arguments : (l : Language) -> Prod (Syntax l) (Syntax l) := fun l =>
+  pair (variableTree l m0N (m0U32 l)) (variableTree l m0Limit (m0U32 l))
+
+def comparisonTree : (l : Language) -> Bytes -> Prod (Syntax l) (Syntax l) -> Syntax l :=
+  fun l op args => fork l (leaf l op) (fork l (first args) (second args))
+
+def modelProgram : (l : Language) -> Bytes -> Program l := fun l op =>
+  programAt l (revisionAt l (boundedBytes op) m0Config) (comparisonTree l op (m0Arguments l))
+
+def m0Source : Program rust := modelProgram rust (bytes (cons 60 (cons 61 nil)))
+def m0Scope : Context rust m0Source := scopeAt rust m0Source m0Decl
+
+-- The only site and variable inputs in this closed model. Neither this
+-- constant nor compareBound issues a Step or a Satisfies receipt.
+def m0Inputs : Prod (Location rust m0Source m0Scope (m0Bool rust))
+    (Prod (Expression rust m0Source m0Scope (m0U32 rust))
+          (Expression rust m0Source m0Scope (m0U32 rust))) :=
+  pair (writable rust m0Source m0Scope (m0Bool rust) m0Range)
+    (pair (scoped rust m0Source m0Scope (m0U32 rust) (first (m0Arguments rust)))
+          (scoped rust m0Source m0Scope (m0U32 rust) (second (m0Arguments rust))))
+
+def m0Location : Location rust m0Source m0Scope (m0Bool rust) := first m0Inputs
+def m0Left : Expression rust m0Source m0Scope (m0U32 rust) := first (second m0Inputs)
+def m0Right : Expression rust m0Source m0Scope (m0U32 rust) := second (second m0Inputs)
+
+def compareBound : (x y : Expression rust m0Source m0Scope (m0U32 rust)) ->
+  Path (Prod (Syntax rust) (Syntax rust)) (pair (expressionTree x) (expressionTree y))
+    (m0Arguments rust) -> CmpOp -> Expression rust m0Source m0Scope (m0Bool rust) :=
+  fun x y same op => scoped rust m0Source m0Scope (m0Bool rust)
+    (comparisonTree rust (cmpToken op) (pair (expressionTree x) (expressionTree y)))

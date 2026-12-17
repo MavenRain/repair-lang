@@ -5,6 +5,7 @@ S1 recorded [14 decisions](PLAN.md#12-s1-rulings), specified the
 storage assumptions. S2 added the [kernel and bounded Wasm target](KERNEL.md).
 S3 added the [data presentations and indexed observations](FORMERS.md).
 S4 added the [checked SQLite store](STORE.md).
+S5 checks a [typed comparison replacement](M0.md) at a supplied site.
 [Validation](VALIDATION.md) gives the checkers and the limits of each
 result.
 
@@ -35,9 +36,15 @@ the site automatically, generate a patch or replay a search.
   can add a carrier.
 - The closed domain distinguishes an edit from an accepted step.
   A step retains the proposal, receipt and both program indices.
-  A location also keeps the scope and target type. Guest code cannot
-  issue a writable site, scoped expression, checked step or proof
-  receipt. No external adapter issues these inputs yet.
+  A location also keeps the scope and target type. The closed model
+  supplies a single writable comparison and two ordered operands.
+  Only their six typed comparisons can replace it. The constructors
+  stay private. No external adapter issues receipts yet.
+- [M0](M0.md) checks identity on the input bytes, both units,
+  associativity and conditional type preservation. It reads a raw
+  destination by step receipt and checks its bytes, operator and
+  bindings. The [example](../examples/bounded.lang) lists six plans,
+  including the input once. Each keeps its Rust obligation open.
 - Two twisted finite monoids pass, including a noncommutative example.
   Under an explicit observation `(F, act)`, `Reversible` checks both
   inverse equations on a non-identity step and `Independent` checks a
@@ -53,8 +60,8 @@ the site automatically, generate a patch or replay a search.
 
 ## Next slices
 
-S5 builds the typed comparison domain (M0). S6 automates the Rust
-repair (M1). S7 compares the three
+S6 must locate the Rust site, check actual candidates and replay
+from clean inputs (M1). S7 compares the three
 Wasm modules with the Errand verifier for the entire search. The
 [remaining slices](PLAN.md#10-slices) cover execution proofs, larger
 repairs, Lean and adoption. None of those results is claimed here.

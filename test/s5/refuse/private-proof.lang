@@ -1,0 +1,2 @@
+def fabricatedProof : (s : Specification rust) -> Satisfies rust m0Source s :=
+  fun s => certified rust m0Source s (bytes nil)

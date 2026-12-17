@@ -1,0 +1,5 @@
+def wrongRow : Candidate :=
+  pack (plan cmpLt)
+    (pack (pack (applyPlan (plan cmpGe))
+      (stillOwes rust m0Source (propose cmpLt) (applyPlan (plan cmpGe))
+        boundedClaim requiredCheck)) refl)
