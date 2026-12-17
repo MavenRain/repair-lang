@@ -5,6 +5,7 @@ a bounded execution profile. S3 checks the [data formers](docs/FORMERS.md).
 S4 adds the [checked SQLite store](docs/STORE.md). S5 checks
 [M0 comparison replacement](docs/M0.md) at one supplied Rust site.
 S6 [discovers the site and replays the Rust repair](docs/M1.md).
+S7 [compiles the checked search to Wasm and Errand](docs/TARGETS.md).
 The [validation record](docs/VALIDATION.md)
 separates checks in this checkout from the S1 reference probes.
 
@@ -436,22 +437,30 @@ missing a commit in its write-ahead log.
 
 ### Compilation targets
 
-S2 emits a standalone scalar module. S7 must emit three Wasm
-modules. Search enumerates candidates. Apply-and-check
-handles application and checks. Replay reproduces the run. Each module
-must declare its host imports and have no reachable trap.
+S2 emits a standalone scalar module with no imports. S7 additionally
+compiles the [checked comparison search](docs/TARGETS.md) with
+`langc targets PROGRAM DIRECTORY`. The shared library stops before
+the fixed-site definitions. Check the guest, its law dependencies,
+the exact six-rule budget and the compiler's open boundary laws before
+erasing any proof. Run the scalar safety gate. Refuse an unsupported
+residual, unchecked label or unbounded reply.
 
-The second target is an Errand verification program. The Errand checker
-must accept it. It replays the whole search, including every candidate,
-its order, filters, baseline counting, deduplication, applications,
-checks, stopping reason, selection and verdicts. Keep external calls
-bounded and handle all outcomes.
+Emit three modules with one explicit total lookup each. Search reads
+12 proposal fields. Apply-and-check reads eight fields for authorization
+or receipt validation. Replay reads 16 fields for the stop, scope and
+both six-row results. Each field is a full 64-bit word. Check every
+byte, including both branches, indices and signatures. Refuse a trap
+even in a dead arm. The [interface and limits](docs/TARGETS.md#module-interface)
+fix the wire order, typed outcomes and resource bounds.
 
-Compare the targets on the same inputs, including refusals and tool
-failures. Their encodings must preserve domain tags, indices, bounds,
-source bindings and evidence scope. Erase proof terms only after
-checking and retain every required guard and evidence link. The
-[plan, diff and evidence trace][bounds] are output data.
+Generate a verification program for the Errand checker from the
+same decisions. Keep all external effects bounded and in Errand.
+Compare the two targets on the same frozen inputs, including refusal
+controls. Repeat the search in full. Check order, filters, deduplication,
+unchanged count, each application and its checks, stop reason, selection
+and verdicts. Preserve the source and destination indices, tags, operand
+bindings and evidence scope through the linked rows. Retain all guards.
+The [plan, diff and evidence trace][bounds] are output data.
 
 ### Private execution proofs
 
@@ -513,8 +522,9 @@ diff to a fresh broken copy and check again. Replay the entire search
 from clean inputs. Compare every operation, candidate hash, reading
 and verdict, the selection and the applied diffs.
 
-The [S6 run](docs/VALIDATION.md#s6-rust-search-and-replay) met these
-checks for (4, 8), (9, 8) and (4294967295, 4294967295). The result
+The [S6 reference](docs/VALIDATION.md#s6-rust-search-and-replay) and
+[S7 targets](docs/VALIDATION.md#s7-compiled-repair) met these checks
+for (4, 8), (9, 8) and (4294967295, 4294967295). The result
 depends on the [external tools](docs/M1.md#trust-and-limits). It
 gives no proof for other inputs. Exclude this case from benchmark scores.
 
@@ -535,8 +545,10 @@ the S1 questions. The remaining choices have explicit checks.
   cover independent readers, failed obligations, rollback after SQL
   writes and an isolated copy of a snapshot.
 - O4. Section 5 fixes the levels for the current repair types.
-  Check future domain signatures and their levels with examples.
-  Compare target encodings on shared fixtures.
+  [S7](docs/VALIDATION.md#s7-compiled-repair) compares Wasm and Errand
+  on the same six M1 edits, including the unchanged row, and on
+  refusal cases. Check new signatures and levels with examples.
+  Repeat the comparison when the grammar or target encoding changes.
 - O5. Measure proving and verification costs before choosing hash
   functions for commitments and proofs. The proposed USD 0.01 to 0.20
   price range stays provisional until S16 decides prices and endpoints.

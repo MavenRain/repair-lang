@@ -7,6 +7,7 @@ S3 added the [data presentations and indexed observations](FORMERS.md).
 S4 added the [checked SQLite store](STORE.md).
 S5 checks a [typed comparison replacement](M0.md) at a supplied site.
 S6 [finds the Rust site, checks six candidates and replays the repair](M1.md).
+S7 [compiles the checked search to Wasm and Errand](TARGETS.md).
 [Validation](VALIDATION.md) gives the checkers and the limits of each
 result.
 
@@ -52,12 +53,17 @@ three pairs in the supported LLBC fragment.
 - [M1](M1.md) reparses each candidate, runs Charon and rebuilds the
   graph. It records the external check against the candidate, pinned
   claims and driver. A failed law stays open.
+- [S7](TARGETS.md) emits separate modules for search, apply-and-check
+  and replay. A generated Errand verifier repeats all six checks on
+  fresh copies. The two passes matched every edit, candidate hash,
+  observation, verdict, selection and applied diff. The saved calls
+  also matched in Wasmtime. Failed extractions give no proof status.
 - Two twisted finite monoids pass, including a noncommutative example.
   Under an explicit observation `(F, act)`, `Reversible` checks both
   inverse equations on a non-identity step and `Independent` checks a
   commuting diamond with distinct midpoints, without erasing step history.
 - The [sample](../README.md#try-the-sample) uses a checked fit test.
-  Only bounded scalar entries reach Wasm. Each command checks the
+  Its bounded scalar entries use no imports. Each command checks the
   emitted bytes. The original overflow inputs are now refusals.
 - The TinyCC host stores checked definitions by SHA-256. Callers
   keep their hashes on rename. The checker verifies affected bodies,
@@ -67,7 +73,6 @@ three pairs in the supported LLBC fragment.
 
 ## Next slices
 
-S7 compares separate Wasm modules for search, apply-and-check and
-replay with a generated Errand verifier for the entire search. The
-[remaining slices](PLAN.md#10-slices) cover execution proofs, larger
-repairs, Lean and adoption. None of those results is claimed here.
+S8 and S9 cover execution proofs. The current traces record external
+checks. S10 starts issue-based localization. See the [remaining
+slices](PLAN.md#10-slices) for larger repairs, Lean and adoption.

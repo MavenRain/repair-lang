@@ -1,0 +1,49 @@
+-- The acceptance probes use a different source tag and a later winner.
+def sixWords : Int -> Int -> Int -> Int -> Int -> Int -> List Int := fun (a b c d e f : Int) => cons a (cons b (cons c (cons d (cons e (cons f nil)))))
+def askSearch : Int -> Int -> Int -> Int -> Int -> Int -> List Int -> List Int := fun (i fuel count valid source unchanged : Int) (rules : List Int) => cons i (cons fuel (cons count (cons valid (cons source (cons unchanged rules)))))
+def askApply : Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> List Int := fun (i plan actual bound event reading debt receipt : Int) => cons i (cons plan (sixWords actual bound event reading debt receipt))
+def askReplay : Int -> Int -> Int -> Int -> List Int -> List Int -> List Int := fun (count before stop same : Int) (xs ys : List Int) => cons count (cons before (cons stop (cons same (listAppend xs ys))))
+def controlOrder : List Int := sixWords 0 1 2 3 4 5
+def laterWinner : List Int := sixWords 8 8 8 8 9 8
+def anotherWinner : List Int := sixWords 8 8 8 8 9 9
+def openTail : List Int := sixWords 8 8 8 8 9 12
+def observedReplies : (List Int -> Int) -> List (List Int) -> List (Option RoleOutput) := fun (run : List Int -> Int) (inputs : List (List Int)) => map (fun (xs : List Int) => replyOf (run xs)) inputs
+def targetOrderLaw : Path (List (Option RoleOutput))
+  (observedReplies targetSearch
+    (cons (askSearch 2 6 6 1 5 1 controlOrder)
+    (cons (askSearch 6 6 6 1 5 1 controlOrder)
+    (cons (askSearch 0 5 6 1 5 1 controlOrder)
+    (cons (askSearch 0 6 6 1 5 1 (sixWords 0 1 2 3 3 5))
+    (cons (askSearch 0 6 6 0 5 1 controlOrder)
+    (cons (askSearch 0 6 6 1 5 2 controlOrder) nil)))))))
+  (cons (some (ruleOut gtRule)) (cons (some doneOut) (cons (some (failureOut limitRun))
+    (cons (some badOut) (cons (some (failureOut staleRun)) (cons (some badOut) nil)))))) := refl
+
+def targetBindingLaw : Path (List (Option RoleOutput))
+  (observedReplies targetApply
+    (cons (askApply 2 2 2 1 8 8 1 1)
+    (cons (askApply 2 2 2 1 9 9 0 1)
+    (cons (askApply 2 2 1 1 9 9 0 1)
+    (cons (askApply 2 2 2 1 8 9 1 1)
+    (cons (askApply 2 2 2 1 9 9 1 1)
+    (cons (askApply 2 2 2 1 12 12 1 1)
+    (cons (askApply 2 2 2 1 9 9 0 0) nil))))))))
+  (cons (some (checkOut rejectedCheck)) (cons (some (checkOut acceptedCheck))
+    (cons (some (failureOut staleRun)) (cons (some (failureOut toolRun))
+    (cons (some badOut) (cons (some (failureOut extractionRun)) (cons (some (failureOut staleRun)) nil))))))) := refl
+
+def targetReplayLaw : Path (List (Option RoleOutput))
+  (observedReplies targetReplay
+    (cons (askReplay 6 8 6 1 laterWinner laterWinner)
+    (cons (askReplay 6 8 6 1 laterWinner anotherWinner)
+    (cons (askReplay 6 8 6 1 anotherWinner anotherWinner)
+    (cons (askReplay 6 8 6 1 openTail openTail)
+    (cons (askReplay 6 8 14 1 laterWinner laterWinner)
+    (cons (askReplay 6 8 6 0 laterWinner laterWinner) nil)))))))
+  (cons (some (ruleOut eqRule)) (cons (some (failureOut staleRun)) (cons (some manyOut)
+    (cons (some (failureOut extractionRun)) (cons (some (failureOut limitRun)) (cons (some (failureOut staleRun)) nil)))))) := refl
+
+def targetRequestLaw : Path (List (Option RoleOutput))
+  (observedReplies targetApply (cons (askApply 4 4 6 1 6 6 1 0)
+    (cons (askApply 4 5 6 1 6 6 1 0) (cons (askApply 4 4 6 1 6 6 1 1) nil))))
+  (cons (some (ruleOut eqRule)) (cons (some (failureOut staleRun)) (cons (some badOut) nil))) := refl

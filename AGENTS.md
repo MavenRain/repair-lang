@@ -1,4 +1,4 @@
-# Working on repair-lang at S5
+# Working on repair-lang at S7
 
 Start with [when to use repair-lang](README.md#when-to-use-repair-lang).
 Keep the two files in [design](design/) byte for byte. Use plain
@@ -20,11 +20,17 @@ versions and the [kernel guide](docs/KERNEL.md) for the syntax and limits.
 | `build/langc check test/s2/refuse/carry.lang` | The compiler refuses the addition with `REFUSE_TRAP`. |
 | `build/langc check test/s3/quotient.lang` | The checker accepts the agreement and elimination laws. |
 | `build/langc check test/s3/refuse/leak.lang` | The checker refuses the mark observer with `PATH_END`. |
+| `make check-roles` | TinyCC emits three Wasm modules and a generated Errand verifier. Both run the S7 controls. |
 | `make check-m0` | The checked comparison rows match the supplied Rust bytes and pins. |
 | `make check-store` | The host checks SQLite updates, queries, refusals and standalone copies. |
 | `make check-roundtrip` | The canonical views reload with identical checked terms. |
-| `make check` | The full gate exits with status 0. Run it before handoff. |
-| `make check-sanitize` | Clang checks for undefined behavior on supported hosts. |
+| `make check` | Run before handoff. Without `M1_VENDOR` it prints `SKIP M1 adapter tests`. |
+| `make check-sanitize` | Clang checks for undefined behavior. The same `M1_VENDOR` rule applies. |
+
+Set `M1_VENDOR` to the parser tree for both full gates. Run the
+[compiled search and Wasmtime checks](docs/TARGETS.md#build-and-run)
+and the [reference search](docs/M1.md#run-the-checks) separately.
+Give each search its own fresh output directory.
 
 Retain the kit overflow inputs as refusal tests. A trap or a mismatch
 with the independent calculation fails the gate. Report the input,
@@ -44,12 +50,12 @@ Change only disposable copies of the planted input.
 ## Planned slices
 
 Follow the [S1 rulings](docs/PLAN.md#12-s1-rulings) and [contract](SPEC.md).
-M0 to M6 are the design milestones. S1 through S5 have
+M0 to M6 are the design milestones. S1 through S7 have
 [validation notes](docs/VALIDATION.md). Read the [formation rules](docs/FORMERS.md)
 before adding data. Read the [store format](docs/STORE.md) before
-changing a core tag or signature. The next slice is S6. Read the
-[M0 boundary](docs/M0.md) before connecting a Rust adapter. Keep the
-supplied site and expected result out of the M1 search inputs.
+changing a core tag or signature. The next slice is S8. Read the
+[compiled targets](docs/TARGETS.md) and [M1 trust boundary](docs/M1.md#trust-and-limits).
+Keep the supplied site and expected result out of the M1 search inputs.
 
 | Slice | Planned work |
 |---|---|

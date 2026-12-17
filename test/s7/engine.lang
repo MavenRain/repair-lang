@@ -1,0 +1,89 @@
+
+-- Post-run differential check. Only bounded canonical decimal words can
+-- enter a fixture module. Neither pass reads these fixtures.
+def importName : Stage -> Text := either (fun (_ : Unit) => "proposal")
+  (either (fun (_ : Unit) => "application") (fun (_ : Unit) => "comparison"))
+def wordCount : Stage -> Int := either (fun (_ : Unit) => 12)
+  (either (fun (_ : Unit) => 8) (fun (_ : Unit) => 16))
+def allFields : List Nat := listAppend allSlots
+  (cons 7 (cons 8 (cons 9 (cons 10 (cons 11 (cons 12 (cons 13 (cons 14 (cons 15 nil)))))))))
+def sentWords : Text -> List Int := fun (line : Text) => map digitsOf (textSplit "," line)
+def inputWords : Stage -> Text -> Option (List Int) := fun (r : Stage) (s : Text) =>
+  (fun (xs : List Int) =>
+    boolIf (boolAnd (hasArity (wordCount r) xs) (textEq (inputLine xs) s)) (some xs) none)
+    (sentWords s)
+def hostClause : Nat -> Int -> Text := fun (i : Nat) (x : Int) =>
+  "(if (i64.eq (local.get 0) (i64.const {decimal i})) (then (return (i64.const {intToText x}))))\n"
+def acceptedSize : Stage -> Int -> Bool := fun (r : Stage) (n : Int) =>
+  either (fun (_ : Unit) => intEq n 7)
+    (either (fun (_ : Unit) => boolOr (intEq n 1) (intEq n 6)) (fun (_ : Unit) => intEq n 1)) r
+def tableLaw : Path (List (Option (List Int)))
+  (map (inputWords applicationStage)
+    (cons "2,2,2,1,8,8,1,1" (cons "2,2,2,1,8,8,1"
+    (cons "2,2,2,1,8,8,1,1,9" (cons "2,2,2,1,8,8,1,1)" (cons "2,2,2,1,8,8,1, 1" nil))))))
+  (cons (some (askApply 2 2 2 1 8 8 1 1)) (cons none (cons none (cons none (cons none nil))))) := refl
+def harnessLaw : Path (Prod Text (List Bool))
+  (pair (hostClause 3 -1) (map (acceptedSize applicationStage) (sixWords 0 1 5 6 7 99)))
+  (pair "(if (i64.eq (local.get 0) (i64.const 3)) (then (return (i64.const -1))))\n"
+    (cons false (cons true (cons false (cons true (cons false (cons false nil))))))) := refl
+
+def fixtureText : Stage -> List Int -> Text := fun (r : Stage) (xs : List Int) =>
+  textConcat "(module (func (export \"{importName r}\") (param i64) (result i64)\n"
+    (fold (fun (i : Nat) (rest : Text) =>
+      option rest (fun (v : Int) => textConcat (hostClause i v) rest) (listGet xs i)) "(i64.const -1)))\n" allFields)
+def engineArgs : Bytes -> Bytes -> Stage -> List Bytes := fun (bin frame : Bytes) (r : Stage) =>
+  cons bin (cons b"run" (cons b"--preload" (cons (bytesConcat b"repair=" frame)
+    (cons b"--invoke" (cons (textToBytes (moduleName r)) (cons b"-" nil))))))
+def EngineTest : Type 0 := Prod FsPath (Prod FsPath (Prod FsPath FsPath))
+def workAt : EngineTest -> Bytes := fun (v : EngineTest) => fsPathBytes (second (second (second v)))
+def priorAt : EngineTest -> Bytes := fun (v : EngineTest) => fsPathBytes (first (second (second v)))
+def compareOnce : EngineTest -> Stage -> Text -> List Int -> Int -> Action -> Action :=
+  fun (v : EngineTest) (r : Stage) (label : Text) (xs : List Int) (expect : Int) (next : Action) =>
+    (fun (dir frame : Bytes) =>
+      storeText dir "{label}.wat" (fixtureText r xs)
+        (readModule (fsPathBytes (first v)) r (fun (image : Bytes) =>
+          capture dir label dir (engineArgs (fsPathBytes (first (second v))) frame r) image tool
+            (fun (out : Bytes) (_ : Text) =>
+              checkThen (boolAnd (intEq expect (runStage r xs))
+                (bytesEq out (showAnswers (cons expect nil)))) stale label next))))
+      (workAt v) (child (workAt v) "{label}.wat")
+def compareSlot : EngineTest -> Stage -> Text -> List Text -> List Int -> Nat -> Action -> Action :=
+  fun (v : EngineTest) (r : Stage) (label : Text) (lines : List Text) (answers : List Int)
+      (i : Nat) (next : Action) =>
+    option next (fun (line : Text) => option (fail stale "bad saved field")
+      (fun (xs : List Int) => compareOnce v r "{label}-{decimal i}" xs (slotInput answers i) next)
+      (inputWords r line)) (listGet lines i)
+def compareCalls : EngineTest -> Stage -> Text -> Text -> Text -> Action -> Action :=
+  fun (v : EngineTest) (r : Stage) (label a b : Text) (next : Action) =>
+    (fun (dir : Bytes) =>
+      read (child dir "{a}.inputs") 4096 (fun (wire : Bytes) =>
+      read (child dir "{a}.stdout") 128 (fun (raw : Bytes) =>
+        unchanged (child dir "{b}.inputs") wire 4096 (unchanged (child dir "{b}.stdout") raw 128
+        ((fun (lines : List Text) (ys : List Int) =>
+           checkThen (boolAnd (acceptedSize r (natToInt (listLen lines)))
+             (boolAnd (hasArity (natToInt (listLen lines)) ys)
+               (boolAnd (bytesEq (showAnswers ys) raw)
+                 (bytesEq (textToBytes (requests (map sentWords lines))) wire))))
+             stale label (fold (compareSlot v r label lines ys) next allSlots))
+           (textLines (decode wire)) (map digitsOf (textLines (decode raw))))))))
+      (priorAt v)
+def compareRows : EngineTest -> Nat -> Action -> Action := fun (v : EngineTest) (i : Nat) =>
+  compareCalls v applicationStage "check-{decimal i}" "first/row-{decimal i}/validation" "replay/row-{decimal i}/validation"
+def compareEngine : EngineTest -> Action := fun (v : EngineTest) =>
+  fresh (workAt v)
+    (compareCalls v enumerateStage "search" "first/search" "replay/search"
+    (compareCalls v applicationStage "authorize" "first/authorization" "replay/authorization"
+    (fold (compareRows v)
+      (compareCalls v selectionStage "select" "first/selection" "replay/selection"
+      (compareCalls v selectionStage "combined" "combined" "review"
+      (compareOnce v enumerateStage "high" (askSearch 0 6 6 1 -1 1 controlOrder) 15
+      (compareOnce v applicationStage "failure" (askApply 3 3 3 1 12 12 1 1) 12
+      (compareOnce v selectionStage "altered" (askReplay 6 8 6 1 laterWinner anotherWinner) 10
+        (say "Wasmtime matched 21 live frames and three independent controls"))))))
+      positions)))
+def engineMain : List Bytes -> Action := fun (args : List Bytes) =>
+  checkThen (sizeIs Bytes 4 args) tool "expected REPO WASMTIME RUN FRESH"
+    (atArg args 0 (fun (repo : FsPath) => atArg args 1 (fun (bin : FsPath) =>
+     atArg args 2 (fun (prior : FsPath) => atArg args 3 (fun (dir : FsPath) =>
+       compareEngine (pair repo (pair bin (pair prior dir))))))))
+def engine : Entry := entryOf 33554432 0 (scriptBind (List Bytes) ExitCode argv engineMain) interrupted

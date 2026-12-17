@@ -1,0 +1,514 @@
+
+-- All word vectors end at this boundary. A plan keeps the original operation,
+-- both tags and the order in which it was authorized.
+def Engine : Type 0 := Sum Unit Unit
+def wasmEngine : Engine := inl unit
+def errandEngine : Engine := inr unit
+def Stage : Type 0 := Sum Unit (Sum Unit Unit)
+def enumerateStage : Stage := inl unit
+def applicationStage : Stage := inr (inl unit)
+def selectionStage : Stage := inr (inr unit)
+def runStage : Stage -> List Int -> Int := either (fun (_ : Unit) => targetSearch) (either (fun (_ : Unit) => targetApply) (fun (_ : Unit) => targetReplay))
+def moduleName : Stage -> Text := either (fun (_ : Unit) => "search") (either (fun (_ : Unit) => "apply_check") (fun (_ : Unit) => "replay"))
+def modulePin : Stage -> Text := either (fun (_ : Unit) => targetSearchDigest) (either (fun (_ : Unit) => targetApplyDigest) (fun (_ : Unit) => targetReplayDigest))
+def bitOf : Bool -> Int := fun (v : Bool) => boolIf v 1 0
+def checkWord : Verdict -> Int := fun (v : Verdict) => boolIf (passed v) 9 8
+def PlanRow : Type 0 := Prod Rule (Prod Rule Text)
+def rowPlan : Rule -> Rule -> Text -> PlanRow := fun (to src : Rule) (op : Text) => pair to (pair src op)
+def operationOf : PlanRow -> Text := fun (p : PlanRow) => second (second p)
+def originalOf : Text -> Text := fun (op : Text) => string (editOf op) "from"
+def checkedRow : Text -> Option PlanRow := fun (op : Text) => option none (fun (to : Rule) => option none (fun (source : Rule) => some (rowPlan to source op)) (tagFor (originalOf op))) (tagFor (symbol op))
+def reportOf : List Int -> List (Option RoleOutput) := map replyOf
+def showAnswers : List Int -> Bytes := fun (xs : List Int) => textToBytes (fold (fun (x : Int) (rest : Text) => "{intToText x}\n{rest}") "" xs)
+def digitsOf : Text -> Int := fun (s : Text) => resultCase JsonErr Json Int (fun (_ : JsonErr) => -1) (fun (j : Json) => option -1 (fun (v : Int) => v) (jsonAsInt j)) (jsonParse s)
+def acceptedOutput : List Int -> Bytes -> Option (List Int) :=
+  fun (expected : List Int) (raw : Bytes) =>
+    boolIf (bytesEq raw (showAnswers expected))
+      (some (map digitsOf (textLines (decode raw)))) none
+def permits : PlanRow -> Int -> Bool := fun (p : PlanRow) (i : Int) =>
+  intEq (ruleIndex (first p)) i
+def rowMatches : Trial -> Trial -> Bool := fun (x y : Trial) =>
+  boolAnd (sameRow (first x) (first y))
+    (boolAnd (textEq (opText x) (opText y)) (bytesEq (readings x) (readings y)))
+def classifyWord : Int -> Reason := fun (x : Int) =>
+  boolIf (intEq x 11) tool (boolIf (intEq x 12) extract
+    (boolIf (intEq x 13) unsupported (boolIf (intEq x 14) exhausted stale)))
+
+def readOutputs : List Int -> Bytes -> Option (List (Option RoleOutput)) := fun (xs : List Int) (raw : Bytes) => option none (fun (v : List Int) => some (reportOf v)) (acceptedOutput xs raw)
+def hostShapeLaw : Path (List (Option (List (Option RoleOutput))))
+  (map (readOutputs (cons 3 (cons 6 nil))) (cons b"3\n6\n" (cons b"3\n" (cons b"3\n6\n0\n" (cons b"03\n6\n" (cons b"3\n5\n" nil))))))
+  (cons (some (cons (some (ruleOut geRule)) (cons (some doneOut) nil))) (cons none (cons none (cons none (cons none nil))))) := refl
+def probeRow : PlanRow := rowPlan gtRule neRule (mockOp ">")
+def keepPlanLaw : Path (Prod (Option PlanRow) (Prod (Option PlanRow) (List Bool)))
+  (pair (checkedRow (mockOp ">")) (pair (checkedRow (mockOp "!")) (map (permits probeRow) (cons 2 (cons 3 (cons 6 (cons -1 nil)))))))
+  (pair (some probeRow) (pair none (cons true (cons false (cons false (cons false nil)))))) := refl
+def sampleLoss : Trial := trialOf "op" b"candidate" counterexample b"readings" b"first"
+def replayRowLaw : Path (List Bool)
+  (map (rowMatches sampleLoss)
+    (cons (trialOf "op" b"candidate" counterexample b"readings" b"fresh")
+    (cons (trialOf "edit" b"candidate" counterexample b"readings" b"fresh")
+    (cons (trialOf "op" b"changed" counterexample b"readings" b"fresh")
+    (cons (trialOf "op" b"candidate" observed b"readings" b"fresh")
+    (cons (trialOf "op" b"candidate" counterexample b"other" b"fresh") nil))))))
+  (cons true (cons false (cons false (cons false (cons false nil))))) := refl
+def reasonLaw : Path (List Reason)
+  (map classifyWord (sixWords 10 11 12 13 14 15))
+  (cons stale (cons tool (cons extract (cons unsupported (cons exhausted (cons stale nil)))))) := refl
+
+-- Project only after the parser has rebuilt all site and binding information.
+-- The exact operation travels with the tag, including both operand bindings.
+def BatchSpec : Type 0 := List (List Int)
+def CheckRow : Type 0 := Prod PlanRow (Prod Trial (Prod Sha256Digest ScopeCheck))
+def fromTag : PlanRow -> Int := fun (p : PlanRow) => ruleIndex (first (second p))
+def toTag : PlanRow -> Int := fun (p : PlanRow) => ruleIndex (first p)
+def allSlots : List Nat := listAppend positions (cons 6 nil)
+def requestFor : Nat -> PlanRow -> List Int := fun (i : Nat) (p : PlanRow) =>
+  askApply (natToInt i) (toTag p) 6 1 6 6 1 0
+def actualWord : Trial -> Int := fun (t : Trial) => ruleWord (symbol (opText t))
+def typedTrial : Trial -> ScopeCheck := fun (t : Trial) => boolIf (passed (verdict t)) acceptedCheck rejectedCheck
+def seenWord : ScopeCheck -> Int := either (fun (_ : Unit) => 8) (fun (_ : Unit) => 9)
+def finishFor : Nat -> PlanRow -> Trial -> Verdict -> Bool -> Bool -> Bool -> List Int :=
+  fun (i : Nat) (p : PlanRow) (t : Trial) (direct : Verdict) (bound debt receipt : Bool) =>
+    askApply (natToInt i) (toTag p) (actualWord t) (bitOf bound) (checkWord (verdict t))
+      (checkWord direct) (bitOf debt) (bitOf receipt)
+def rowsOf : List CheckRow -> List Trial := map (fun (r : CheckRow) => first (second r))
+def checkedWord : CheckRow -> Int := fun (r : CheckRow) => seenWord (second (second (second r)))
+def probeTrial : Trial := trialOf (mockOp ">") b"changed" counterexample b"readings" b"external"
+def wrongTrial : Trial := trialOf (mockOp "<=") b"changed" counterexample b"readings" b"external"
+def inputLine : List Int -> Text := fun (xs : List Int) =>
+  fold (fun (x : Int) (rest : Text) =>
+    boolIf (textEq rest "") (intToText x) "{intToText x},{rest}") "" xs
+def queryBatch : Schedule -> Bool -> BatchSpec := fun (ops : Schedule) (valid : Bool) =>
+  map (fun (i : Nat) => askSearch (natToInt i) 6 (natToInt (listLen ops)) (bitOf valid)
+       (option -1 (fun (s : Text) => ruleWord (originalOf s)) (listGet ops 0))
+       (natToInt (listLen (baselines ops))) (map (fun (s : Text) => ruleWord (symbol s)) ops)) allSlots
+def recheckBound : PlanRow -> Trial -> Bool -> Bool := fun (p : PlanRow) (t : Trial) (ok : Bool) =>
+  boolAnd ok (boolAnd (textEq (operationOf p) (opText t)) (permits p (actualWord t)))
+def roleScore : Int -> Option ScopeCheck := fun (n : Int) =>
+  boolIf (intEq n 8) (some rejectedCheck) (boolIf (intEq n 9) (some acceptedCheck) none)
+
+def lineLaw : Path (Prod Text Text)
+  (pair (inputLine (requestFor 2 probeRow)) (inputLine (sixWords -1 2 0 8 7 1)))
+  (pair "2,2,6,1,6,6,1,0" "-1,2,0,8,7,1") := refl
+def sampleSchedule : Schedule := map mockOp allowedGrammar
+def queryLaw : Path (Prod (List (Option RoleOutput)) (List (Option RoleOutput)))
+  (pair (observedReplies targetSearch (queryBatch sampleSchedule true))
+    (observedReplies targetSearch (queryBatch sampleSchedule false)))
+  (pair (reportOf (listAppend controlOrder (cons 6 nil)))
+    (reportOf (cons 10 (sixWords 10 10 10 10 10 10)))) := refl
+def verifyLinkLaw : Path (Prod (List Bool) (List (Option ScopeCheck)))
+  (pair (cons (recheckBound probeRow probeTrial true)
+    (cons (recheckBound probeRow wrongTrial true) (cons (recheckBound probeRow probeTrial false) nil)))
+    (map roleScore (sixWords 8 9 10 12 13 14)))
+  (pair (cons true (cons false (cons false nil)))
+    (cons (some rejectedCheck) (cons (some acceptedCheck) (cons none (cons none (cons none (cons none nil))))))) := refl
+def liveReplyLaw : Path (List (Option RoleOutput))
+  (observedReplies targetApply
+    (cons (requestFor 2 probeRow)
+    (cons (finishFor 2 probeRow probeTrial counterexample true true true)
+    (cons (finishFor 2 probeRow probeTrial observed true true true)
+    (cons (finishFor 2 probeRow wrongTrial counterexample true true true)
+    (cons (finishFor 2 probeRow probeTrial counterexample true false true) nil))))))
+  (cons (some (ruleOut gtRule)) (cons (some (checkOut rejectedCheck)) (cons (some (failureOut toolRun))
+    (cons (some (failureOut staleRun)) (cons (some badOut) nil))))) := refl
+
+def requests : BatchSpec -> Text := fun (cases : BatchSpec) =>
+  fold (fun (xs : List Int) (rest : Text) => "{inputLine xs}\n{rest}") "" cases
+def imageFile : Stage -> Text := fun (r : Stage) => "build/roles/{moduleName r}.wasm"
+def Answers : Type 0 := (List Int -> Action) -> Action
+
+-- Compare the entire canonical reply before using a single word of it.
+-- CmdSpec bounds time and both streams. Module input is capped separately.
+def readModule : Bytes -> Stage -> (Bytes -> Action) -> Action :=
+  fun (repo : Bytes) (r : Stage) (k : Bytes -> Action) =>
+    read (child repo (imageFile r)) 65536 (fun (image : Bytes) =>
+      checkThen (exactInput (modulePin r) image) stale (moduleName r) (k image))
+def runModule : Bytes -> Bytes -> Text -> Stage -> BatchSpec -> List Int -> Answers :=
+  fun (repo dir : Bytes) (name : Text) (r : Stage) (cases : BatchSpec) (expected : List Int)
+      (k : List Int -> Action) =>
+    readModule repo r (fun (image : Bytes) =>
+      invoke dir name dir
+        (cons (child repo "build/role-host") (cons (textToBytes (moduleName r))
+          (map (fun (xs : List Int) => textToBytes (inputLine xs)) cases)))
+        image (fun (log : Log) =>
+          gate dir name tool (fun (raw : Bytes) (_ : Text) =>
+            checkThen (bytesEq (standardError log) b"") tool "unexpected diagnostic"
+              (option (unresolved dir name tool) k (acceptedOutput expected raw))) log))
+def callRole : Engine -> Bytes -> Bytes -> Text -> Stage -> BatchSpec -> Answers :=
+  fun (engine : Engine) (repo dir : Bytes) (name : Text) (r : Stage) (cases : BatchSpec)
+      (k : List Int -> Action) =>
+    storeText dir "{name}.inputs" (requests cases)
+      ((fun (pure : List Int) => either
+        (fun (_ : Unit) => runModule repo dir name r cases pure k)
+        (fun (_ : Unit) => save (child dir "{name}.stdout") (showAnswers pure) (k pure))
+        engine) (map (runStage r) cases))
+def invokeRole : Engine -> Work -> Bytes -> Text -> Stage -> BatchSpec -> Answers :=
+  fun (engine : Engine) (w : Work) => callRole engine (repoDir (settings (first w)))
+
+def filteredSite : Text -> Text -> Bool := fun (source op : Text) =>
+  (fun (e : Json) =>
+    boolAnd (textEq (string e "source") frozenSource)
+    (boolAnd (textEq (string e "function") "bounded")
+    (boolAnd (textEq (string e "node") "binary_expression")
+    (boolAnd (textEq (string e "result") "bool")
+    (boolAnd (textEq (string (field e "left") "type") "u32")
+    (boolAnd (textEq (string (field e "right") "type") "u32")
+      (textEq source (originalOf op)))))))) (editOf op)
+def scoped : Schedule -> Bool := fun (ops : Schedule) =>
+  option false (fun (op : Text) => fold (fun (s : Text) (rest : Bool) =>
+    boolAnd (filteredSite (originalOf op) s) rest) true ops) (listGet ops 0)
+
+-- An exhausted plan, one checked row for each proposal and the applied patch.
+-- Receipt and evidence hashes are scoped to the run, including command paths.
+def SearchStop : Type 0 := Sum Unit Unit
+def allTried : SearchStop := inl unit
+def ranOut : SearchStop := inr unit
+def stopTag : SearchStop -> Int := either (fun (_ : Unit) => 6) (fun (_ : Unit) => 14)
+def CandidateRun : Type 0 := Prod SearchStop (List CheckRow)
+-- Preserve the source pin, operation hash and destination with the patch.
+def AppliedDiff : Type 0 := Prod Pin (Prod Sha256Digest (Prod Sha256Digest Bytes))
+def difference : Pin -> Trial -> Bytes -> AppliedDiff :=
+  fun (src : Pin) (t : Trial) (delta : Bytes) =>
+    pair src (pair (sha256 (textToBytes (opText t))) (pair (candidateKey t) delta))
+def diffBytes : AppliedDiff -> Bytes := fun (d : AppliedDiff) => second (second (second d))
+def testDiff : AppliedDiff := difference sourcePin sampleLoss b"patch"
+def savedTest : BatchSpec := cons (askApply 4 4 4 1 8 8 1 1) nil
+def bindsChange : Pin -> Trial -> AppliedDiff -> Bool :=
+  fun (src : Pin) (t : Trial) (patch : AppliedDiff) =>
+    boolAnd (textEq (first src) (first (first patch)))
+    (boolAnd (textEq (second src) (second (first patch)))
+    (boolAnd (digestEqual (first (second patch)) (sha256 (textToBytes (opText t))))
+      (digestEqual (first (second (second patch))) (candidateKey t))))
+def savedInvocation : Stage -> BatchSpec -> Bytes -> Bytes -> Bool :=
+  fun (r : Stage) (xs : BatchSpec) (inputs outputs : Bytes) =>
+    boolAnd (bytesEq inputs (textToBytes (requests xs)))
+      (bytesEq outputs (showAnswers (map (runStage r) xs)))
+def bindsChangeLaw : Path (List Bool)
+  (cons (bindsChange sourcePin sampleLoss testDiff)
+  (cons (bindsChange (pair "other.rs" frozenSource) sampleLoss testDiff)
+  (cons (bindsChange (pair "counter.rs" (stamp b"other")) sampleLoss testDiff)
+  (cons (bindsChange sourcePin (trialOf "edit" b"candidate" counterexample b"readings" b"fresh") testDiff)
+  (cons (bindsChange sourcePin (trialOf "op" b"other" counterexample b"readings" b"fresh") testDiff) nil)))))
+  (cons true (cons false (cons false (cons false (cons false nil))))) := refl
+def savedInvocationLaw : Path (List Bool)
+  (cons (savedInvocation applicationStage savedTest b"4,4,4,1,8,8,1,1\n" b"8\n")
+  (cons (savedInvocation applicationStage savedTest b"4,4,4,1,8,8,1,1\n" b"9\n")
+  (cons (savedInvocation applicationStage savedTest b"4,4,4,1,8,8,1,0\n" b"8\n")
+  (cons (savedInvocation applicationStage savedTest b"" b"8\n")
+  (cons (savedInvocation applicationStage savedTest b"4,4,4,1,8,8,1,1\n" b"") nil)))))
+  (cons true (cons false (cons false (cons false (cons false nil))))) := refl
+
+def Exported : Type 0 := Prod CandidateRun (Prod CheckRow AppliedDiff)
+def candidateList : Exported -> List CheckRow := fun (e : Exported) => second (first e)
+def chosenRow : Exported -> CheckRow := fun (e : Exported) => first (second e)
+def diffOf : Exported -> Bytes := fun (e : Exported) => diffBytes (second (second e))
+def trialAtRow : CheckRow -> Trial := fun (r : CheckRow) => first (second r)
+def sealOf : CheckRow -> Sha256Digest := fun (r : CheckRow) => first (second (second r))
+def asFinished : Exported -> Finished := fun (e : Exported) =>
+  pair (trialAtRow (chosenRow e)) (rowsOf (candidateList e))
+def linkedResult : PlanRow -> Trial -> Sha256Digest -> ScopeCheck -> CheckRow :=
+  fun (p : PlanRow) (t : Trial) (key : Sha256Digest) (v : ScopeCheck) => pair p (pair t (pair key v))
+def testLink : Trial -> Bytes -> CheckRow := fun (t : Trial) (receipt : Bytes) =>
+  linkedResult probeRow t (sha256 receipt) (typedTrial t)
+def refLoss : CheckRow := testLink probeTrial b"receipt"
+def freshLoss : CheckRow := testLink (trialOf (mockOp ">") b"changed" counterexample b"readings" b"fresh evidence") b"fresh receipt"
+def sameCheck : CheckRow -> CheckRow -> Bool := fun (x y : CheckRow) =>
+  boolAnd (rowMatches (trialAtRow x) (trialAtRow y))
+    (boolAnd (intEq (checkedWord x) (checkedWord y))
+    (boolAnd (intEq (toTag (first x)) (toTag (first y)))
+    (boolAnd (intEq (fromTag (first x)) (fromTag (first y)))
+      (textEq (operationOf (first x)) (operationOf (first y))))))
+def linkedReceipt : CheckRow -> Bytes -> Bytes -> Bytes -> Bool :=
+  fun (r : CheckRow) (dst evidence receipt : Bytes) =>
+    boolAnd (digestEqual (sha256 receipt) (sealOf r))
+    (boolAnd (digestEqual (sha256 dst) (candidateKey (trialAtRow r)))
+      (bytesEq (vote (trialAtRow r))
+        (eventToken (keyFor dst evidence (verdict (trialAtRow r))))))
+def replayQuestion : CandidateRun -> CandidateRun -> Bool -> List Int :=
+  fun (x y : CandidateRun) (same : Bool) =>
+    askReplay (natToInt (listLen (second y))) 8
+      (boolIf (intEq 6 (stopTag (first x))) (stopTag (first y)) (stopTag (first x)))
+      (bitOf same) (map checkedWord (second x)) (map checkedWord (second y))
+def selectedAt : List CheckRow -> Int -> Option CheckRow :=
+  fun (rows : List CheckRow) (index : Int) =>
+    fold (fun (i : Nat) (tail : Option CheckRow) =>
+      boolIf (intEq (natToInt i) index) (listGet rows i) tail) none positions
+
+def linkLaw : Path (Prod (List Bool) (List Bool))
+  (pair (map (sameCheck refLoss)
+    (cons freshLoss (cons (testLink wrongTrial b"receipt")
+      (cons (linkedResult probeRow probeTrial (sha256 b"receipt") acceptedCheck) nil))))
+    (cons (linkedReceipt refLoss b"changed" b"external" b"receipt")
+    (cons (linkedReceipt refLoss b"other" b"external" b"receipt")
+    (cons (linkedReceipt refLoss b"changed" b"other" b"receipt")
+    (cons (linkedReceipt refLoss b"changed" b"external" b"other") nil)))))
+  (pair (cons true (cons false (cons false nil))) (cons true (cons false (cons false (cons false nil))))) := refl
+def selectorLaw : Path (Prod (Option CheckRow) (Prod (Option CheckRow) (Option CheckRow)))
+  (pair (selectedAt (cons refLoss nil) 0)
+    (pair (selectedAt (cons refLoss nil) 1) (selectedAt (cons refLoss nil) 14)))
+  (pair (some refLoss) (pair none none)) := refl
+def testRows : List CheckRow := map (fun (_ : Nat) => refLoss) positions
+def testRounds : CandidateRun := pair allTried testRows
+def noWitnessLaw : Path (List (Option RoleOutput))
+  (observedReplies targetReplay
+    (cons (replayQuestion testRounds testRounds true)
+    (cons (replayQuestion testRounds (pair ranOut testRows) true)
+    (cons (replayQuestion testRounds testRounds false)
+    (cons (replayQuestion testRounds (pair allTried nil) true) nil)))))
+  (cons (some noneOut) (cons (some (failureOut limitRun))
+    (cons (some (failureOut staleRun)) (cons (some badOut) nil)))) := refl
+
+def rowDir : Work -> Nat -> Bytes := fun (w : Work) (i : Nat) => child (root w) "row-{decimal i}"
+def replayProof : Work -> Bytes -> Text -> List Bytes -> Verdict -> (Verdict -> Action) -> Action :=
+  fun (w : Work) (dir : Bytes) (stage : Text) (cmd : List Bytes) (v : Verdict) (k : Verdict -> Action) =>
+    read (child dir "{stage}.stdout") 1048576 (fun (out : Bytes) =>
+    read (child dir "{stage}.stderr") 262144 (fun (err : Bytes) =>
+      (fun (code : Nat) =>
+        unchanged (child dir "{stage}.run")
+          (textToBytes (commandInfo (controlDir w) cmd b"" (trace (exited code) out err))) 32768
+          (resultCase Reason Verdict Action (unresolved dir stage) k (proofExit code out err)))
+        (boolIf (passed v) 0 1)))
+def readReceipt : Work -> Bytes -> CheckRow -> (Bool -> Action) -> Action :=
+  fun (w : Work) (dir : Bytes) (row : CheckRow) (k : Bool -> Action) =>
+    (fun (t : Trial) =>
+      unchanged (child dir "operation.json") (textToBytes (opText t)) 4096
+      (unchanged (child dir "readings.stdout") (readings t) 1048576
+      (read (sourceAt dir) 8192 (fun (dst : Bytes) =>
+      read (child dir "evidence.txt") 32768 (fun (ev : Bytes) =>
+      read (child dir "receipt.json") 8192 (fun (receipt : Bytes) =>
+        unchanged (child dir "record.stdout") receipt 8192
+        (checkThen (boolAnd (linkedReceipt row dst ev receipt) (exactReceipt (first w) t receipt))
+          stale "receipt, candidate or evidence"
+          (resultCase JsonErr Json Action (fun (_ : JsonErr) => unresolved dir "receipt" stale)
+            (fun (j : Json) => option (unresolved dir "pending" stale) k (jsonAsBool (field j "pending")))
+            (jsonParse (decode receipt)))))))))) (trialAtRow row)
+def verifiedRow : Engine -> Work -> Nat -> PlanRow -> Trial -> (CheckRow -> Action) -> Action :=
+  fun (engine : Engine) (w : Work) (i : Nat) (plan : PlanRow) (t : Trial) (k : CheckRow -> Action) =>
+    (fun (dir : Bytes) =>
+      read (child dir "receipt.json") 8192 (fun (receipt : Bytes) =>
+        readReceipt w dir (linkedResult plan t (sha256 receipt) (typedTrial t)) (fun (pending : Bool) =>
+        replayProof w dir "rust" (rustVector w dir) (verdict t) (fun (rust : Verdict) =>
+        replayProof w dir "direct" (directVector w dir) (verdict t) (fun (direct : Verdict) =>
+          invokeRole engine w dir "validation" applicationStage
+            (cons (finishFor i plan t direct (recheckBound plan t (agreement rust (verdict t)))
+              pending (exactReceipt (first w) t receipt)) nil)
+            (fun (reply : List Int) =>
+              (fun (code : Int) =>
+                option (unresolved dir "validation" (classifyWord code))
+                  (fun (v : ScopeCheck) => checkThen (intEq code (checkWord (verdict t))) stale "verdict"
+                    (k (linkedResult plan t (sha256 receipt) v))) (roleScore code))
+              (slotInput reply 0))))))) (rowDir w i)
+
+def Proposed : Type 0 := (List PlanRow -> Action) -> Action
+def orderedPlan : Schedule -> List Int -> Proposed :=
+  fun (ops : Schedule) (tags : List Int) =>
+    fold (fun (i : Nat) (tail : Proposed) (k : List PlanRow -> Action) =>
+      option (fail stale "missing proposal") (fun (op : Text) =>
+        option (fail unsupported "comparison tag") (fun (p : PlanRow) =>
+          checkThen (permits p (slotInput tags i)) stale "search order"
+            (tail (fun (rest : List PlanRow) => k (cons p rest)))) (checkedRow op))
+        (listGet ops i)) (fun (k : List PlanRow -> Action) => k nil) positions
+def requestsFor : List PlanRow -> BatchSpec := fun (ps : List PlanRow) =>
+  map (fun (i : Nat) => option nil (requestFor i) (listGet ps i)) positions
+def CheckedRows : Type 0 := (List CheckRow -> Action) -> Action
+def visitPlan : Engine -> Work -> List PlanRow -> List Int -> Nat -> CheckedRows -> CheckedRows :=
+  fun (engine : Engine) (w : Work) (ps : List PlanRow) (auth : List Int) (i : Nat)
+      (tail : CheckedRows) (k : List CheckRow -> Action) =>
+    option (fail exhausted "plan ended early") (fun (p : PlanRow) =>
+      boolIf (permits p (slotInput auth i))
+        (evaluateOp w (rowDir w i) (operationOf p) (fun (t : Trial) =>
+          verifiedRow engine w i p t (fun (r : CheckRow) =>
+            tail (fun (rest : List CheckRow) => k (cons r rest)))))
+        (unresolved (root w) "authorization" (classifyWord (slotInput auth i))))
+      (listGet ps i)
+def runPlan : Engine -> Work -> List PlanRow -> CheckedRows :=
+  fun (engine : Engine) (w : Work) (ps : List PlanRow) (k : List CheckRow -> Action) =>
+    invokeRole engine w (root w) "authorization" applicationStage (requestsFor ps)
+      (fun (auth : List Int) => fold (visitPlan engine w ps auth)
+        (fun (done : List CheckRow -> Action) => done nil) positions k)
+def searchPlan : Engine -> Work -> Bytes -> Schedule -> (CandidateRun -> Action) -> Action :=
+  fun (engine : Engine) (w : Work) (wire : Bytes) (ops : Schedule) (k : CandidateRun -> Action) =>
+    checkThen (sizeIs Text 6 ops) stale "proposal count"
+      (invokeRole engine w (root w) "search" enumerateStage (queryBatch ops (scoped ops))
+        (fun (tags : List Int) =>
+          boolIf (intEq (slotInput tags 6) 6)
+            (orderedPlan ops tags (fun (plans : List PlanRow) =>
+              runPlan engine w plans (fun (rows : List CheckRow) =>
+                checkThen (bytesEq wire (textToBytes (edits (rowsOf rows)))) stale "canonical plan"
+                  (k (pair allTried rows)))))
+            (unresolved (root w) "search" (classifyWord (slotInput tags 6)))))
+def enumeratePlan : Engine -> Work -> (CandidateRun -> Action) -> Action :=
+  fun (engine : Engine) (w : Work) (k : CandidateRun -> Action) =>
+    guardedRead (controlDir w) sourcePin (fun (src : Bytes) =>
+      policyCall w (root w) "plan" (cons b"6" nil) src (fun (wire : Bytes) (_ : Text) =>
+        checkThen (intLt (natToInt (bytesLen wire)) 24577) exhausted "plan length"
+          (searchPlan engine w wire (textLines (decode wire)) k)))
+def traceLine : Nat -> CheckRow -> Text := fun (i : Nat) (r : CheckRow) =>
+  (fun (t : Trial) (p : PlanRow) =>
+    "{decimal i}\t{originalOf (operationOf p)}\t{symbol (operationOf p)}\t{stamp (textToBytes (operationOf p))}\t{pinText (candidateKey t)}\t{proofTag (verdict t)}\t{boolIf (passed (verdict t)) "none-in-scope" "lawBounded"}\t{decode (vote t)}\t{pinText (sealOf r)}\n")
+    (trialAtRow r) (first r)
+def traceText : List CheckRow -> Text := fun (rs : List CheckRow) =>
+  textConcat "index\tfrom\tto\toperation\tcandidate\tclaim\tpending\tevent\treceipt\n"
+    (fold (fun (i : Nat) (rest : Text) =>
+      option "" (fun (r : CheckRow) => textConcat (traceLine i r) rest) (listGet rs i)) "" positions)
+def metadata : Bundle -> CandidateRun -> Text := fun (b : Bundle) (x : CandidateRun) =>
+  "repair-search-v1\nprofile {profile b}\nguest {guestDigest}\nshared {sharedDigest}\nguards {guardDigest}\nsource {frozenSource}\nchecks {frozenClaims}\nreader {second (observerPin b)}\nscope external, three fixed inputs only\npreflight PATH_END lawBounded\nbaseline-count {decimal (listLen (baselines (map operationOf (map (fun (r : CheckRow) => first r) (second x)))))}\nrows {decimal (listLen (second x))}\nstop {intToText (stopTag (first x))} grammar exhausted\n"
+def retainSearch : Work -> CandidateRun -> Action -> Action :=
+  fun (w : Work) (x : CandidateRun) (next : Action) =>
+    storeText (root w) "plan.jsonl" (edits (rowsOf (second x)))
+      (storeText (root w) "results.tsv" (resultRows (rowsOf (second x)))
+      (storeText (root w) "trace.tsv" (traceText (second x))
+      (storeText (root w) "scope.txt" (metadata (first w) x) next)))
+def selectionFailure : Bytes -> Int -> Action := fun (dir : Bytes) (code : Int) =>
+  boolIf (intEq code 7) (fail stale "no passing candidate")
+    (boolIf (intEq code 16) (fail stale "ambiguous selection")
+      (unresolved dir "selection" (classifyWord code)))
+def exportSelected : Work -> CandidateRun -> Int -> (Exported -> Action) -> Action :=
+  fun (w : Work) (x : CandidateRun) (code : Int) (k : Exported -> Action) =>
+    option (selectionFailure (root w) code) (fun (r : CheckRow) =>
+      (fun (t : Trial) =>
+        checkThen (boolAnd (permits (first r) code) (choiceAgrees (opText t) (rowsOf (second x))))
+          stale "unique selected row"
+          (storeText (root w) "selected.json" "{opText t}\n"
+            (emitDiff w t (child (root w) "selected")
+              (read (child (root w) "selected.diff") 32768 (fun (delta : Bytes) =>
+                checkThen (checkedPatch delta) tool "patch" (k (pair x (pair r (difference sourcePin t delta)))))))))
+        (trialAtRow r)) (selectedAt (second x) code)
+def selectChecked : Engine -> Work -> CandidateRun -> (Exported -> Action) -> Action :=
+  fun (engine : Engine) (w : Work) (x : CandidateRun) (k : Exported -> Action) =>
+    retainSearch w x
+      (invokeRole engine w (root w) "selection" selectionStage
+        (cons (replayQuestion x x true) nil)
+        (fun (reply : List Int) => exportSelected w x (slotInput reply 0) k))
+
+def twinRows : List CheckRow := map (fun (_ : Nat) => freshLoss) positions
+def changedTail : List CheckRow := map (fun (i : Nat) =>
+  boolIf (intEq 5 (natToInt i)) (testLink wrongTrial b"receipt") freshLoss) positions
+def exportedFixture : List CheckRow -> Bytes -> Exported := fun (rows : List CheckRow) (diff : Bytes) =>
+  pair (pair allTried rows) (pair freshLoss (difference sourcePin (trialAtRow freshLoss) diff))
+
+def sameExportsAt : List CheckRow -> List CheckRow -> Nat -> Bool :=
+  fun (xs ys : List CheckRow) (i : Nat) =>
+    option false (fun (x : CheckRow) => option false (sameCheck x) (listGet ys i)) (listGet xs i)
+def sameExport : Exported -> Exported -> Bool := fun (x y : Exported) =>
+  boolAnd (agrees (asFinished x) (asFinished y))
+  (boolAnd (sameCheck (chosenRow x) (chosenRow y))
+  (boolAnd (bytesEq (diffOf x) (diffOf y))
+  (boolAnd (intEq (stopTag (first (first x))) (stopTag (first (first y))))
+    (fold (fun (i : Nat) (rest : Bool) =>
+      boolAnd (sameExportsAt (candidateList x) (candidateList y) i) rest) true positions))))
+
+def traceLaw : Path Text (traceLine 2 refLoss)
+  "2\t!=\t>\t{stamp (textToBytes (mockOp ">"))}\t{stamp b"changed"}\tN\tlawBounded\tN{stamp b"external"}\t{stamp b"receipt"}\n" := refl
+def exportsLaw : Path (List Bool)
+  (map (sameExport (exportedFixture testRows b"diff"))
+    (cons (exportedFixture twinRows b"diff")
+    (cons (exportedFixture changedTail b"diff")
+    (cons (exportedFixture twinRows b"changed")
+    (cons (exportedFixture nil b"diff") nil)))))
+  (cons true (cons false (cons false (cons false nil)))) := refl
+
+def savedRole : Bytes -> Text -> Stage -> BatchSpec -> Action -> Action :=
+  fun (dir : Bytes) (name : Text) (r : Stage) (xs : BatchSpec) (next : Action) =>
+    read (child dir "{name}.inputs") 4096 (fun (args : Bytes) =>
+    read (child dir "{name}.stdout") 128 (fun (out : Bytes) =>
+      checkThen (savedInvocation r xs args out) stale "saved invocation {name}" next))
+def savedPlan : Bytes -> CandidateRun -> Action -> Action :=
+  fun (dir : Bytes) (x : CandidateRun) (next : Action) =>
+    (fun (ps : List PlanRow) (ops : Schedule) =>
+      savedRole dir "search" enumerateStage (queryBatch ops (scoped ops))
+        (savedRole dir "authorization" applicationStage (requestsFor ps)
+        (savedRole dir "selection" selectionStage (cons (replayQuestion x x true) nil) next)))
+      (map (fun (r : CheckRow) => first r) (second x)) (map opText (rowsOf (second x)))
+def checkSavedRow : Work -> List CheckRow -> Nat -> Action -> Action :=
+  fun (w : Work) (rows : List CheckRow) (i : Nat) (next : Action) =>
+    option (fail stale "missing saved row") (fun (r : CheckRow) =>
+      readReceipt w (rowDir w i) r (fun (debt : Bool) =>
+        (fun (t : Trial) =>
+          checkThen (boolEq debt (boolNot (passed (verdict t)))) stale "saved obligation"
+            (savedRole (rowDir w i) "validation" applicationStage
+              (cons (finishFor i (first r) t (verdict t) true debt true) nil) next))
+          (trialAtRow r)))
+      (listGet rows i)
+def checkSaved : Work -> Exported -> Action -> Action := fun (w : Work) (out : Exported) (next : Action) =>
+  (fun (dir : Bytes) (rs : List CheckRow) (t : Trial) =>
+    checkThen (bindsChange sourcePin t (second (second out))) stale "patch binding"
+    (savedPlan dir (first out)
+    (unchanged (child dir "scope.txt") (textToBytes (metadata (first w) (first out))) 8192
+    (unchanged (child dir "plan.stdout") (textToBytes (edits (rowsOf rs))) 24576
+    (unchanged (child dir "plan.jsonl") (textToBytes (edits (rowsOf rs))) 24576
+    (unchanged (child dir "trace.tsv") (textToBytes (traceText rs)) 16384
+    (unchanged (child dir "results.tsv") (textToBytes (resultRows (rowsOf rs))) 32768
+    (unchanged (child dir "selected.json") (textToBytes "{opText t}\n") 4096
+    (unchanged (child dir "selected.diff") (diffOf out) 32768
+    (read (sourceAt (child dir "patched")) 8192 (fun (dst : Bytes) =>
+      checkThen (digestEqual (sha256 dst) (candidateKey t)) stale "applied diff"
+        (frozen w (fold (checkSavedRow w rs) next positions)))))))))))))
+    (root w) (candidateList out) (trialAtRow (chosenRow out))
+def runTarget : Engine -> Work -> (Exported -> Action) -> Action :=
+  fun (engine : Engine) (w : Work) (k : Exported -> Action) =>
+    fresh (root w) (prepareRun w (preflight w (child (root w) "baseline")
+      (enumeratePlan engine w (fun (x : CandidateRun) =>
+        selectChecked engine w x (fun (out : Exported) =>
+          checkSaved w out (checkTools (first w) (root w) "close" (k out)))))))
+def comparison : Bundle -> Exported -> Text := fun (b : Bundle) (e : Exported) =>
+  (fun (rows : List Trial) (winner : Trial) =>
+    "profile {profile b}\nfirst Wasm\nreplay Errand\nrows 6\nedits {stamp (textToBytes (edits rows))}\nresults {stamp (textToBytes (resultRows rows))}\nselected {pinText (candidateKey winner)}\ndiff {stamp (diffOf e)}\nstop grammar exhausted\nmatched all operations, bindings, candidate hashes, observations, verdicts, selection and applied diffs\nscope external, three fixed inputs only\n")
+    (rowsOf (candidateList e)) (trialAtRow (chosenRow e))
+def finishBoth : Bundle -> Bytes -> Exported -> Exported -> Action :=
+  fun (b : Bundle) (dir : Bytes) (x y : Exported) =>
+    (fun (inputs : BatchSpec) =>
+      callRole wasmEngine (repoDir (settings b)) dir "combined" selectionStage inputs
+        (fun (out : List Int) =>
+          callRole errandEngine (repoDir (settings b)) dir "review" selectionStage inputs
+          (fun (again : List Int) =>
+            checkThen (boolAnd (sameExport x y)
+               (boolAnd (permits (first (chosenRow x)) (slotInput out 0))
+                  (permits (first (chosenRow y)) (slotInput again 0)))) stale "whole trace differs"
+              (savedRole dir "combined" selectionStage inputs
+              (savedRole dir "review" selectionStage inputs
+              (checkTools b dir "final" (verifyPins (fixture (settings b)) fixturePins
+              (verifyPins (graphDir (settings b)) harnessPins
+              (storeText dir "comparison.txt" (comparison b y)
+                (say "{comparison b y}{resultRows (rowsOf (candidateList y))}"))))))))))
+      (cons (replayQuestion (first x) (first y) (sameExport x y)) nil)
+def bothTargets : Bytes -> Bundle -> Action := fun (dir : Bytes) (b : Bundle) =>
+  pathOf (child dir "first") (fun (p : FsPath) =>
+  pathOf (child dir "replay") (fun (q : FsPath) =>
+    runTarget wasmEngine (pair b p) (fun (x : Exported) =>
+    runTarget errandEngine (pair b q) (fun (y : Exported) =>
+      checkSaved (pair b p) x (checkSaved (pair b q) y (finishBoth b dir x y))))))
+def roleFiles : Bytes -> List Bytes := fun (repo : Bytes) => below repo
+  "build/repair.lang build/role-host build/roles/search.wasm build/roles/apply_check.wasm build/roles/replay.wasm build/roles/verify.lang targets/abi.lang targets/laws.lang targets/obligations.lang targets/policy.lang targets/verify.lang"
+def RolePins : Type 0 := Prod Pin Pin
+def samplePins : RolePins := pair (pair "guest" (stamp b"guest")) (pair "guards" (stamp b"guards"))
+def roleSources : RolePins -> Bytes -> Bytes -> Bool :=
+  fun (pins : RolePins) (guest guards : Bytes) =>
+    boolAnd (checksOut (first pins) guest) (checksOut (second pins) guards)
+def sourceLaw : Path (Prod Bool (Prod Bool Bool))
+  (pair (roleSources samplePins b"guest" b"guards")
+    (pair (roleSources samplePins b"guest!" b"guards")
+      (roleSources samplePins b"guest" b"guards!"))) (pair true (pair false false)) := refl
+
+def verifyInputs : Bytes -> Action -> Action := fun (repo : Bytes) (next : Action) =>
+  read (child repo "examples/search.lang") 262144 (fun (base : Bytes) =>
+  read (child repo "targets/policy.lang") 262144 (fun (policy : Bytes) =>
+  read (child repo "targets/obligations.lang") 262144 (fun (checks : Bytes) =>
+    checkThen (roleSources (pair (pair "guest" guestDigest) (pair "guards" guardDigest))
+                (bytesConcat base policy) checks) stale "guest or guard digest"
+      (unchanged (child repo "build/repair.lang") (bytesConcat base policy) 524288
+      (readModule repo enumerateStage (fun (_ : Bytes) =>
+       readModule repo applicationStage (fun (_ : Bytes) =>
+       readModule repo selectionStage (fun (_ : Bytes) => next))))))))
+def pinTargets : Setup -> Bytes -> Action := fun (s : Setup) (dir : Bytes) =>
+  (fun (base : Bytes) =>
+    fresh base (pinRun s base (fun (b : Bundle) =>
+      verifyInputs (repoDir s)
+        (capture dir "targets" dir (listAppend shaCmd (roleFiles (repoDir s))) b"" tool
+          (fun (extra : Bytes) (_ : Text) =>
+            checkThen (boolNot (bytesEq extra b"")) stale "missing target pins"
+              (read (child base "assumptions.txt") 8192 (fun (a : Bytes) =>
+                keepBundle s dir (first (second b)) (bytesConcat (checksums b) extra) (observer b) a
+                  (bothTargets dir))))))))
+    (child dir "adapter")
+def main : Entry := entryOf 268435456 0 (scriptBind (List Bytes) ExitCode argv (configured pinTargets)) interrupted

@@ -1,0 +1,132 @@
+
+-- Independent tables. The source is row two. The witness is on row four.
+def orderInputs : List (List Int) :=
+  cons (askSearch 4 6 6 1 2 1 controlOrder)
+  (cons (askSearch 6 6 6 1 2 1 controlOrder)
+  (cons (askSearch 7 6 6 1 2 1 controlOrder)
+  (cons (askSearch 0 0 6 1 2 1 controlOrder)
+  (cons (askSearch 0 6 5 1 2 1 controlOrder)
+  (cons (askSearch 0 6 6 0 2 1 controlOrder)
+  (cons (askSearch 0 6 6 1 2 0 controlOrder)
+  (cons (askSearch 0 6 6 1 2 2 controlOrder)
+  (cons (askSearch 0 6 6 1 2 1 (sixWords 0 1 2 3 5 4))
+  (cons (askSearch 0 6 6 1 2 1 (sixWords 0 1 2 3 4 4))
+  (cons (askSearch 0 6 6 1 -1 1 controlOrder)
+  (cons (askSearch 0 6 6 1 2 1 (sixWords 0 1 2 3 4 9223372036854775807)) nil)))))))))))
+def orderExpected : List Int := listAppend (sixWords 4 6 15 14 15 10) (sixWords 15 15 15 15 15 15)
+def resultInputs : List (List Int) :=
+  cons (askApply 2 2 6 1 6 6 1 0)
+  (cons (askApply 2 2 2 1 8 8 1 1)
+  (cons (askApply 2 2 2 1 9 9 0 1)
+  (cons (askApply 2 2 1 1 9 9 0 1)
+  (cons (askApply 2 2 2 0 8 8 1 1)
+  (cons (askApply 2 2 2 1 8 9 1 1)
+  (cons (askApply 2 2 2 1 8 8 0 1)
+  (cons (askApply 2 2 2 1 12 12 1 1)
+  (cons (askApply 2 2 2 1 13 13 1 1)
+  (cons (askApply 2 2 2 1 14 14 1 1)
+  (cons (askApply 2 2 2 1 -1 9 0 1)
+  (cons (askApply 2 2 2 1 9 9 0 0) nil)))))))))))
+def resultExpected : List Int := listAppend (sixWords 2 8 9 10 10 11) (sixWords 15 12 13 14 15 10)
+def issueAfterWinner : Int -> List Int := fun (v : Int) => sixWords 8 8 8 8 9 v
+def finishVector : Int -> List Int := fun (v : Int) => askReplay 6 8 6 1 (issueAfterWinner v) (issueAfterWinner v)
+def lost : List Int := sixWords 8 8 8 8 8 8
+def replayInputs : List (List Int) :=
+  cons (askReplay 6 8 6 1 laterWinner laterWinner)
+  (cons (askReplay 6 8 6 1 laterWinner (issueAfterWinner 9))
+  (cons (askReplay 6 8 6 1 lost lost)
+  (cons (askReplay 6 9 6 1 laterWinner laterWinner)
+  (cons (askReplay 6 8 14 1 laterWinner laterWinner)
+  (cons (askReplay 6 8 6 0 laterWinner laterWinner)
+    (map finishVector (sixWords 9 10 11 12 13 14)))))))
+def replayExpected : List Int := listAppend (sixWords 4 10 7 10 14 10) (sixWords 16 10 11 12 13 14)
+def ProbeResults : Type 0 := List (Option RoleOutput)
+def expectedControlLaw : Path (Prod ProbeResults (Prod ProbeResults ProbeResults))
+  (pair (observedReplies targetSearch orderInputs) (pair (observedReplies targetApply resultInputs) (observedReplies targetReplay replayInputs)))
+  (pair (reportOf orderExpected) (pair (reportOf resultExpected) (reportOf replayExpected))) := refl
+def refusalLengths : Path (List (Option RoleOutput))
+  (reportOf (cons (targetSearch nil) (cons (targetApply laterWinner) (cons (targetReplay (cons 0 (finishVector 10))) nil))))
+  (cons (some badOut) (cons (some badOut) (cons (some badOut) nil))) := refl
+
+def compareTable : Bytes -> Bytes -> Stage -> BatchSpec -> List Int -> Action -> Action :=
+  fun (repo dir : Bytes) (r : Stage) (xs : BatchSpec) (expected : List Int) (next : Action) =>
+    callRole wasmEngine repo dir (moduleName r) r xs (fun (actual : List Int) =>
+      checkThen (bytesEq (showAnswers actual) (showAnswers expected)) stale (moduleName r) next)
+def checkTables : List Bytes -> Action := fun (args : List Bytes) =>
+  checkThen (sizeIs Bytes 2 args) tool "expected REPO OUTPUT"
+    (arg args 0 (fun (repo : Bytes) => arg args 1 (fun (dir : Bytes) =>
+      compareTable repo dir enumerateStage orderInputs orderExpected
+        (compareTable repo dir applicationStage resultInputs resultExpected
+          (compareTable repo dir selectionStage replayInputs replayExpected
+            (say "matched 36 independent search, application and replay controls"))))))
+def controls : Entry := entryOf 8388608 0 (scriptBind (List Bytes) ExitCode argv checkTables) interrupted
+
+-- Distinguish a process refusal from a checked reply with the same number.
+def FrameResult : Type 0 := Result Reason (Option RoleOutput)
+def invalidFrame : FrameResult := resErr Reason (Option RoleOutput) stale
+def brokenHost : FrameResult := resErr Reason (Option RoleOutput) tool
+def hostReply : Int -> FrameResult := fun (x : Int) => resOk Reason (Option RoleOutput) (replyOf x)
+def checkFrame : Trace -> FrameResult := fun (t : Trace) =>
+  (fun (out err : Bytes) =>
+    boolIf (bytesEq err b"")
+      (either (fun (n : Nat) =>
+         boolIf (intEq (natToInt n) 0)
+           ((fun (x : Int) => option brokenHost (fun (_ : RoleOutput) =>
+               boolIf (bytesEq out (showAnswers (cons x nil))) (hostReply x) brokenHost)
+             (replyOf x)) (digitsOf (textTrim (decode out))))
+           (boolIf (boolAnd (intEq (natToInt n) 2) (bytesEq out b"")) invalidFrame brokenHost))
+         (fun (_ : Sum Nat (Sum Unit (Sum Unit Unit))) => brokenHost)
+         (first t))
+      brokenHost) (first (second t)) (second (second t))
+def checkFrameLaw : Path (List FrameResult)
+  (map checkFrame
+    (cons (trace (exited 0) b"2\n" b"")
+    (cons (trace (exited 2) b"" b"")
+    (cons (trace (exited 2) b"2\n" b"")
+    (cons (trace (exited 0) b"2\n0\n" b"")
+    (cons (trace (exited 0) b"17\n" b"")
+    (cons (trace (exited 0) b"2\n" b"diagnostic")
+    (cons (trace timed b"" b"") nil))))))))
+  (cons (hostReply 2) (cons invalidFrame (cons brokenHost (cons brokenHost
+    (cons brokenHost (cons brokenHost (cons brokenHost nil))))))) := refl
+
+def WordCase : Type 0 := Prod Text (Prod Bytes (Option Int))
+def wordCase : Text -> Bytes -> Option Int -> WordCase :=
+  fun (label : Text) (word : Bytes) (expected : Option Int) => pair label (pair word expected)
+def frames : List WordCase :=
+  cons (wordCase "word" b"2" (some 2))
+  (cons (wordCase "high" b"4294967298" (some 15))
+  (cons (wordCase "unsigned" b"18446744073709551615" (some 15))
+  (cons (wordCase "signed" b"-9223372036854775808" (some 15))
+  (cons (wordCase "minus-one" b"-1" (some 15))
+  (cons (wordCase "negative-zero" b"-0" none)
+  (cons (wordCase "zero-prefix" b"02" none)
+  (cons (wordCase "plus" b"+2" none)
+  (cons (wordCase "too-large" b"18446744073709551616" none)
+  (cons (wordCase "too-small" b"-9223372036854775809" none)
+  (cons (wordCase "missing" b"" none)
+  (cons (wordCase "extra" b"1,2" none) nil)))))))))))
+def frameTrial : Bytes -> Bytes -> Bytes -> WordCase -> Action -> Action :=
+  fun (repo dir image : Bytes) (c : WordCase) (next : Action) =>
+    (fun (label : Text) (word : Bytes) (expect : Option Int) =>
+      invoke dir label dir
+        (cons (child repo "build/role-host")
+          (cons b"search" (cons (bytesConcat word b",6,6,1,3,1,0,1,2,3,4,5") nil)))
+        image (fun (log : Log) =>
+          (fun (t : Trace) =>
+            resultCase Reason (Option RoleOutput) Action
+              (fun (reason : Reason) => option
+                (checkThen (textEq (reasonLabel reason) (reasonLabel stale)) tool label next)
+                (fun (_ : Int) => fail tool label) expect)
+              (fun (_ : Option RoleOutput) => option (fail stale label)
+                (fun (expected : Int) =>
+                  checkThen (bytesEq (first (second t)) (showAnswers (cons expected nil))) stale label next)
+                expect)
+              (checkFrame t)) (traceOf (first log))))
+      (first c) (first (second c)) (second (second c))
+def testFrames : List Bytes -> Action := fun (args : List Bytes) =>
+  checkThen (sizeIs Bytes 2 args) tool "expected REPO OUTPUT"
+    (arg args 0 (fun (repo : Bytes) => arg args 1 (fun (dir : Bytes) =>
+      readModule repo enumerateStage (fun (image : Bytes) =>
+        fold (frameTrial repo dir image) (say "matched 12 host word and boundary controls") frames))))
+def boundaries : Entry := entryOf 8388608 0 (scriptBind (List Bytes) ExitCode argv testFrames) interrupted

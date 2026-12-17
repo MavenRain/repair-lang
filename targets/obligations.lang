@@ -1,0 +1,66 @@
+-- Compiler obligations for the checked boundary. Unused words remain
+-- arbitrary, including the high bit. Labels are decoded before comparison.
+law def checkInitialGates :
+  (i count source same a b c d e f : Nat) ->
+  Path (Prod (Option Reply) (Option Reply))
+    (pair (readReply (roleSearch i 0 count 1 source same a b c d e f))
+          (readReply (roleSearch i 6 count 0 source same a b c d e f)))
+    (pair (some (budgetExhausted Decision)) (some (staleRevision Decision))) :=
+  fun i count source same a b c d e f => refl
+
+law def checkUnboundApplication :
+  (actual event direct pending receipt : Nat) ->
+  Path (Option Reply) (readReply (roleApply 0 0 actual 0 event direct pending receipt))
+    (some (staleRevision Decision)) :=
+  fun actual event direct pending receipt => refl
+
+law def checkReplayGates : (a b c d e f u v w x y z : Nat) ->
+  Path (Prod (Option Reply) (Prod (Option Reply) (Option Reply)))
+    (pair (readReply (roleReplay 6 8 14 1 a b c d e f u v w x y z))
+      (pair (readReply (roleReplay 6 9 6 1 a b c d e f u v w x y z))
+            (readReply (roleReplay 6 8 6 0 a b c d e f u v w x y z))))
+    (pair (some (budgetExhausted Decision))
+      (pair (some (staleRevision Decision)) (some (staleRevision Decision)))) :=
+  fun a b c d e f u v w x y z => refl
+
+-- These open paths factor each entry through the admitted branch.
+-- They check arbitrary supplied words, including the rejected branches.
+law def searchAdmission :
+  (i fuel count filters source baseline a b c d e f : Nat) ->
+  Path (Option Reply)
+    (readReply (roleSearch i fuel count filters source baseline a b c d e f))
+    (readReply
+      (flagIf (natEq fuel 6)
+        (flagIf (natEq filters 1)
+          (flagIf (natEq count 6)
+            (roleSearch i 6 6 1 source baseline a b c d e f)
+            15)
+          10)
+        14)) :=
+  fun i fuel count filters source baseline a b c d e f => refl
+
+law def applicationAdmission :
+  (slot plan actual bound event direct pending receipt : Nat) ->
+  Path (Option Reply)
+    (readReply (roleApply slot plan actual bound event direct pending receipt))
+    (readReply
+      (flagIf (legalIndex slot)
+      (flagIf (natEq plan (orderAt slot))
+      (flagIf (natEq bound 1)
+        (flagIf (natEq event 6)
+          (requestOp slot actual direct pending receipt)
+          (checkEvent plan actual event direct pending receipt))
+        10) 10) 10)) :=
+  fun slot plan actual bound event direct pending receipt => refl
+
+law def replayAdmission : (count before stop same a b c d e f u v w x y z : Nat) ->
+  Path (Option Reply)
+    (readReply (roleReplay count before stop same a b c d e f u v w x y z))
+    (readReply
+      (flagIf (natEq stop 6)
+        (flagIf (natEq count 6)
+          (flagIf (natEq before 8)
+            (flagIf (natEq same 1)
+              (roleReplay 6 8 6 1 a b c d e f u v w x y z) 10) 10) 15)
+        (faultWord stop))) :=
+  fun count before stop same a b c d e f u v w x y z => refl

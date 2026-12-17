@@ -1,0 +1,261 @@
+-- This guest follows examples/search.lang. No fixed site is available.
+-- A role either picks a rule, records a decision, or reports an outside fault.
+def Marking : Type 0 := Sum Unit Unit
+def FinalState : Type 0 := Sum Unit (Sum Unit Unit)
+def Decision : Type 0 := Sum (Option CmpOp) (Sum Marking FinalState)
+def Reply : Type 0 := Outcome Decision
+def picked : CmpOp -> Reply := fun op => succeeded Decision (inl (some op))
+def absent : Reply := succeeded Decision (inl none)
+def refuted : Reply := succeeded Decision (inr (inl (inl unit)))
+def witnessed : Reply := succeeded Decision (inr (inl (inr unit)))
+def exhausted : Reply := succeeded Decision (inr (inr (inl unit)))
+def malformed : Reply := succeeded Decision (inr (inr (inr (inl unit))))
+def ambiguous : Reply := succeeded Decision (inr (inr (inr (inr unit))))
+
+-- The ABI is the only place where we compare unrestricted host words.
+def readReply : Nat -> Option Reply := fun n =>
+  flagIf (natEq n 0) (some (picked cmpLt))
+  (flagIf (natEq n 1) (some (picked cmpLe))
+  (flagIf (natEq n 2) (some (picked cmpGt))
+  (flagIf (natEq n 3) (some (picked cmpGe))
+  (flagIf (natEq n 4) (some (picked cmpEq))
+  (flagIf (natEq n 5) (some (picked cmpNe))
+  (flagIf (natEq n 6) (some exhausted)
+  (flagIf (natEq n 7) (some absent)
+  (flagIf (natEq n 8) (some refuted)
+  (flagIf (natEq n 9) (some witnessed)
+  (flagIf (natEq n 10) (some (staleRevision Decision))
+  (flagIf (natEq n 11) (some (toolRefusal Decision))
+  (flagIf (natEq n 12) (some (extractionFailed Decision))
+  (flagIf (natEq n 13) (some (unsupportedSemantics Decision))
+  (flagIf (natEq n 14) (some (budgetExhausted Decision))
+  (flagIf (natEq n 15) (some malformed)
+  (flagIf (natEq n 16) (some ambiguous) none))))))))))))))))
+
+def Linked : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> Obligation rust s -> Type 0 :=
+  fun p e q s claim => Prod (Receipt p e q s claim) (Prod (Report p e q s) Reply)
+
+def linkEvent : External -> Reply := fun event =>
+  fold (fun result => either (fun _ => refuted) (fun _ => witnessed) result)
+    (staleRevision Decision) (toolRefusal Decision) (extractionFailed Decision)
+    (unsupportedSemantics Decision) (budgetExhausted Decision) event
+def retainRow : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> (claim : Obligation rust s) ->
+  Receipt p e q s claim -> Linked p e q s claim :=
+  fun p e q s claim r => pair r (pair (report p e q s claim r)
+    (linkEvent (second (second (payload r)))))
+
+-- Only the finite reply is sent across the ABI. The indexed material
+-- and its receipt remain at the corresponding immutable row.
+def opIndex : CmpOp -> Fin 6 := fun op => fold 0 1 2 3 4 5 op
+def replyWord : Reply -> Nat := fun reply =>
+  fold (fun d => either (fun choice => option 7 (fun op => finValue 6 (opIndex op)) choice)
+    (fun arm => either (fun verdict => either (fun _ => 8) (fun _ => 9) verdict)
+      (fun stop => either (fun _ => 6)
+        (fun why => either (fun _ => 15) (fun _ => 16) why) stop) arm) d)
+    10 11 12 13 14 reply
+
+def noRule : Nat -> Option CmpOp := fun _ => none
+def nthRule : List CmpOp -> Nat -> Option CmpOp := fun rules =>
+  fold (fun op tail n => flagIf (natEq n 0) (some op) (tail (natSub n 1)))
+    noRule rules
+def grammarWord : Fin 6 -> Nat := fun i =>
+  option (replyWord malformed) (fun op => replyWord (picked op))
+    (nthRule searchGrammar (finValue 6 i))
+
+def orderAt : Nat -> Nat := fun i =>
+  flagIf (natEq i 0) (grammarWord 0)
+  (flagIf (natEq i 1) (grammarWord 1)
+  (flagIf (natEq i 2) (grammarWord 2)
+  (flagIf (natEq i 3) (grammarWord 3)
+  (flagIf (natEq i 4) (grammarWord 4)
+  (flagIf (natEq i 5) (grammarWord 5) (replyWord malformed))))))
+
+def legalIndex : Nat -> Flag := fun i =>
+  flagIf (natEq (orderAt i) (replyWord malformed)) flagNo flagYes
+
+-- Six ordered, distinct constructors plus one source tag in that set
+-- determine the unchanged row. The host also counts exact byte identities.
+def roleSearch : Nat -> Nat -> Nat -> Nat -> Nat -> Nat ->
+  Nat -> Nat -> Nat -> Nat -> Nat -> Nat -> Nat :=
+  fun slot fuel count filters source baseline a b c d e f =>
+    flagIf (natEq fuel (finValue 7 searchBudget))
+      (flagIf (natEq filters 1)
+        (flagIf (natEq count 6)
+          (flagIf (legalIndex source)
+            (flagIf (natEq baseline 1)
+              (flagIf (natEq a (grammarWord 0))
+              (flagIf (natEq b (grammarWord 1))
+              (flagIf (natEq c (grammarWord 2))
+              (flagIf (natEq d (grammarWord 3))
+              (flagIf (natEq e (grammarWord 4))
+              (flagIf (natEq f (grammarWord 5))
+                (flagIf (natEq slot 6) (replyWord exhausted) (orderAt slot))
+                (replyWord malformed)) (replyWord malformed)) (replyWord malformed))
+                (replyWord malformed)) (replyWord malformed)) (replyWord malformed))
+              (replyWord malformed)) (replyWord malformed)) (replyWord malformed))
+        (replyWord (staleRevision Decision)))
+      (replyWord (budgetExhausted Decision))
+
+def faultWord : Nat -> Nat := fun x =>
+  flagIf (natEq x 10) (replyWord (staleRevision Decision))
+  (flagIf (natEq x 11) (replyWord (toolRefusal Decision))
+  (flagIf (natEq x 12) (replyWord (extractionFailed Decision))
+  (flagIf (natEq x 13) (replyWord (unsupportedSemantics Decision))
+  (flagIf (natEq x 14) (replyWord (budgetExhausted Decision))
+    (replyWord malformed)))))
+
+def eventWord : Nat -> Nat := fun x =>
+  flagIf (natEq x 8) (replyWord refuted)
+  (flagIf (natEq x 9) (replyWord witnessed) (faultWord x))
+
+def requestOp : Nat -> Nat -> Nat -> Nat -> Nat -> Nat :=
+  fun slot actual direct pending receipt =>
+    flagIf (natEq actual (replyWord exhausted))
+    (flagIf (natEq direct (replyWord exhausted))
+    (flagIf (natEq pending 1)
+    (flagIf (natEq receipt 0) (orderAt slot) (replyWord malformed))
+      (replyWord malformed)) (replyWord malformed)) (replyWord malformed)
+
+def checkEvent : Nat -> Nat -> Nat -> Nat -> Nat -> Nat -> Nat :=
+  fun plan actual event direct pending receipt =>
+    flagIf (natEq plan actual)
+    (flagIf (natEq receipt 1)
+      (flagIf (natEq (eventWord event) (replyWord malformed)) (replyWord malformed)
+        (flagIf (natEq event direct)
+          (flagIf (natEq pending (flagIf (natEq event (replyWord witnessed)) 0 1))
+            (eventWord event) (replyWord malformed))
+          (replyWord (toolRefusal Decision))))
+      (replyWord (staleRevision Decision)))
+    (replyWord (staleRevision Decision))
+
+def roleApply : Nat -> Nat -> Nat -> Nat -> Nat -> Nat -> Nat -> Nat -> Nat :=
+  fun slot plan actual bound event direct pending receipt =>
+    flagIf (legalIndex slot)
+    (flagIf (natEq plan (orderAt slot))
+    (flagIf (natEq bound 1)
+      (flagIf (natEq event (replyWord exhausted))
+        (requestOp slot actual direct pending receipt)
+        (checkEvent plan actual event direct pending receipt))
+      (replyWord (staleRevision Decision))) (replyWord (staleRevision Decision)))
+    (replyWord (staleRevision Decision))
+
+-- The first out-of-scope result takes priority over any provisional winner.
+def Ballot : Type 0 := Prod (Fin 6) Nat
+def inspectVotes : List Ballot -> Nat := fun rows =>
+  fold (fun row tail =>
+    flagIf (flagIf (natEq (second row) (replyWord witnessed)) flagYes
+      (natEq (second row) (replyWord refuted))) tail (faultWord (second row)))
+    (replyWord exhausted) rows
+
+def uniqueVote : List Ballot -> Prod Flag Nat := fun rows =>
+  fold (fun row tail =>
+    pair (flagIf (natEq (second row) (replyWord witnessed)) flagYes (first tail))
+      (flagIf (natEq (second row) (replyWord witnessed))
+        (flagIf (first tail) (replyWord ambiguous) (grammarWord (first row))) (second tail)))
+    (pair flagNo (replyWord absent)) rows
+
+def finishVotes : List Ballot -> Nat := fun rows =>
+  flagIf (natEq (inspectVotes rows) (replyWord exhausted))
+    (second (uniqueVote rows)) (inspectVotes rows)
+
+def roleReplay : Nat -> Nat -> Nat -> Nat ->
+  Nat -> Nat -> Nat -> Nat -> Nat -> Nat ->
+  Nat -> Nat -> Nat -> Nat -> Nat -> Nat -> Nat :=
+  fun count preflight stop same a b c d e f u v w x y z =>
+    flagIf (natEq stop (replyWord exhausted))
+    (flagIf (natEq count 6)
+    (flagIf (natEq preflight (replyWord refuted))
+    (flagIf (natEq same 1)
+    (flagIf (natEq a u) (flagIf (natEq b v) (flagIf (natEq c w)
+    (flagIf (natEq d x) (flagIf (natEq e y) (flagIf (natEq f z)
+      (finishVotes (cons (pair 0 a) (cons (pair 1 b) (cons (pair 2 c)
+        (cons (pair 3 d) (cons (pair 4 e) (cons (pair 5 f) nil)))))))
+      (replyWord (staleRevision Decision))) (replyWord (staleRevision Decision)))
+      (replyWord (staleRevision Decision))) (replyWord (staleRevision Decision)))
+      (replyWord (staleRevision Decision))) (replyWord (staleRevision Decision)))
+      (replyWord (staleRevision Decision))) (replyWord (staleRevision Decision)))
+      (replyWord malformed))
+    (faultWord stop)
+
+law def keepFailedReadback : (p : Program rust) -> (e : Edit rust p) ->
+  (q : Program rust) -> (s : Specification rust) -> (claim : Obligation rust s) ->
+  (key : Digest32) -> Path (Linked p e q s claim)
+    (retainRow p e q s claim (pack (pair e (pair q claim))
+      (pair refl (pair key (extractionFailed Observation)))))
+    (pair (pack (pair e (pair q claim)) (pair refl (pair key (extractionFailed Observation))))
+      (pair (pair key (pair (extractionFailed Observation)
+        (some (stillOwes rust p e q s claim)))) (extractionFailed Decision))) :=
+  fun p e q s claim key => refl
+
+law def carryLink : (p : Program rust) -> (e : Edit rust p) ->
+  (q r : Program rust) -> (move : Path (Program rust) q r) ->
+  (s t : Specification rust) -> (spec : Path (Specification rust) s t) ->
+  (a : Obligation rust s) -> (b : Obligation rust t) ->
+  (claim : PathP (fun i => Obligation rust (spec @ i)) a b) ->
+  (key : Digest32) -> (event : External) ->
+  PathP (fun i => Linked p e (move @ i) (spec @ i) (claim @ i))
+    (retainRow p e q s a (pack (pair e (pair q a)) (pair refl (pair key event))))
+    (retainRow p e r t b (pack (pair e (pair r b)) (pair refl (pair key event)))) :=
+  fun p e q r move s t spec a b claim key event i =>
+    retainRow p e (move @ i) (spec @ i) (claim @ i)
+      (pack (pair e (pair (move @ i) (claim @ i))) (pair refl (pair key event)))
+
+law def scheduleReadings : Path (List (Option Reply))
+  (cons (readReply (roleSearch 0 6 6 1 3 1 0 1 2 3 4 5))
+  (cons (readReply (roleSearch 3 6 6 1 3 1 0 1 2 3 4 5))
+  (cons (readReply (roleSearch 5 6 6 1 3 1 0 1 2 3 4 5))
+  (cons (readReply (roleSearch 6 6 6 1 3 1 0 1 2 3 4 5))
+  (cons (readReply (roleSearch 0 5 6 1 3 1 0 1 2 3 4 5))
+  (cons (readReply (roleSearch 0 6 6 1 3 1 0 1 2 3 4 4))
+  (cons (readReply (roleSearch 0 6 6 0 3 1 0 1 2 3 4 5))
+  (cons (readReply (roleSearch 0 6 6 1 3 2 0 1 2 3 4 5)) nil))))))))
+  (map (fun r => some r)
+    (cons (picked cmpLt) (cons (picked cmpGe) (cons (picked cmpNe)
+    (cons exhausted (cons (budgetExhausted Decision) (cons malformed
+    (cons (staleRevision Decision) (cons malformed nil))))))))) := refl
+
+law def receiptReadings : Path (List (Option Reply))
+  (cons (readReply (roleApply 4 4 4 1 9 9 0 1))
+  (cons (readReply (roleApply 4 4 4 1 8 8 1 1))
+  (cons (readReply (roleApply 4 4 3 1 9 9 0 1))
+  (cons (readReply (roleApply 4 4 4 1 9 8 0 1))
+  (cons (readReply (roleApply 4 4 4 1 8 8 0 1))
+  (cons (readReply (roleApply 4 4 4 1 9 9 0 0))
+  (cons (readReply (roleApply 4 4 4 1 18446744073709551615 9 0 1)) nil)))))))
+  (map (fun r => some r)
+    (cons witnessed (cons refuted (cons (staleRevision Decision)
+    (cons (toolRefusal Decision) (cons malformed (cons (staleRevision Decision)
+    (cons malformed nil)))))))) := refl
+
+law def unprovedEvents : Path (List (Option Reply))
+  (map (fun v => readReply (roleApply 1 1 1 1 v v 1 1))
+    (cons 10 (cons 11 (cons 12 (cons 13 (cons 14 nil))))))
+  (map (fun r => some r)
+    (cons (staleRevision Decision) (cons (toolRefusal Decision)
+    (cons (extractionFailed Decision) (cons (unsupportedSemantics Decision)
+    (cons (budgetExhausted Decision) nil)))))) := refl
+
+law def wholeSearch : Path (List (Option Reply))
+  (cons (readReply (roleReplay 6 8 6 1 8 8 8 8 9 8 8 8 8 8 9 8))
+  (cons (readReply (roleReplay 6 8 6 1 8 8 8 8 9 8 8 8 8 8 9 9))
+  (cons (readReply (roleReplay 6 8 6 1 8 8 8 8 9 9 8 8 8 8 9 9))
+  (cons (readReply (roleReplay 6 8 6 1 8 8 8 8 8 8 8 8 8 8 8 8))
+  (cons (readReply (roleReplay 6 8 6 1 8 8 8 8 9 12 8 8 8 8 9 12))
+  (cons (readReply (roleReplay 6 8 14 1 8 8 8 8 9 8 8 8 8 8 9 8))
+  (cons (readReply (roleReplay 6 9 6 1 8 8 8 8 9 8 8 8 8 8 9 8))
+  (cons (readReply (roleReplay 6 8 6 0 8 8 8 8 9 8 8 8 8 8 9 8)) nil))))))))
+  (map (fun r => some r)
+    (cons (picked cmpEq) (cons (staleRevision Decision) (cons ambiguous
+    (cons absent (cons (extractionFailed Decision) (cons (budgetExhausted Decision)
+    (cons (staleRevision Decision) (cons (staleRevision Decision) nil))))))))) := refl
+
+-- Authorization requests carry neither a destination nor an observation.
+law def applicationRequest : Path (List (Option Reply))
+  (cons (readReply (roleApply 3 3 6 1 6 6 1 0))
+  (cons (readReply (roleApply 3 4 6 1 6 6 1 0))
+  (cons (readReply (roleApply 3 3 6 1 6 6 1 1))
+  (cons (readReply (roleApply 3 3 6 1 6 6 0 0)) nil))))
+  (cons (some (picked cmpGe)) (cons (some (staleRevision Decision))
+    (cons (some malformed) (cons (some malformed) nil)))) := refl

@@ -7,3 +7,15 @@ Use the tools on PATH. See docs/VALIDATION.md for the checks.
 S0 gate date: 2026-12-15
 S4 host: SQLite 3.51.0, sqlite3.h and -lsqlite3, AArch64 Darwin
 S4 store format: 1, SHA-256 (sha256: followed by 64 lower-case hex digits)
+
+S7 tools on AArch64 Darwin, 2026-12-17
+Errand langc (errand-check-v1)
+  SHA-256 e8daeb2d7b7c00717cb716126390e43c346568aae38242cf85d0f07c9426be9a
+Wasmtime 48.0.1 (7bac2c277 2026-08-24), independent engine check
+  SHA-256 62c9c9644d690f3615c842e6bfa977588c4eac905622508507821fadce385681
+rustc 1.98.0-nightly (14210df0e 2026-05-31), nightly-2026-06-01
+  SHA-256 04088540fd121c2e83ba99d00050127bc6087f9bbe3776934982b69dbd11f677
+Charon 0.1.225
+  SHA-256 a15d6078729e8861fb9a41469b41b91861d5fbc8dae80c1b9f1d5014366242d4
+charon-driver for the same toolchain
+  SHA-256 3a489f5fd505cecbaaa5f90098cd654a2e2e44b03d1650cdf816c4c5679f1364

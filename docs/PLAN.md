@@ -125,17 +125,19 @@ functions for commitments and proofs.
 
 ### 2.6 The two compilation targets
 
-S7 requires separate Wasm modules for search, apply-and-check and
-replay. Each must declare its host imports and exclude reachable traps.
-S2 supports one standalone module. The writer has no trap instruction,
-allocator, switch default or trailing exit trap. Scalar flags have
-a total decoding on arbitrary host words. S7 must also check the
-new imports, representations, resources and external outcomes.
+The S2 scalar writer emits one standalone module without imports.
+It uses no trap instruction, allocator, switch default or trailing
+exit trap. Scalar flags have a total decoding on arbitrary host words.
 
-The generated Errand verification program must pass the Errand
-checker and replay the entire search, including all candidates, the
-law checks, the stopping reason and the verdicts. Compare both targets
-on the same fixtures.
+[S7](TARGETS.md) emits separate Wasm modules for search, apply-and-check
+and replay. Each imports one total lookup of a fixed record. The byte
+reader checks the import, signatures, resource bounds and both arms
+of each branch. The modules have no trap instruction.
+
+The generated Errand verifier runs a fresh search on the same inputs.
+It compares all six proposals, the checks on each copy, the stopping
+reason, verdicts and applied diff. The [M1 comparison](VALIDATION.md#s7-compiled-repair)
+covers three input pairs. Tool failures leave obligations open.
 
 ### 2.7 The M1 fixture
 
@@ -275,13 +277,10 @@ entry representation and import.
 
 ## 7. Targets (R2, R5)
 
-TinyCC builds the compiler. Following the scalar target in S2, S7
-must emit three Wasm modules and an Errand verification program for
-the whole search (section 2.6).
-The design lists a
-machine-readable plan, a source diff and an evidence trace as the
-first outputs of a run. They are data that a program returns. They
-are not compilation targets.
+TinyCC builds the compiler. The [three Wasm modules and Errand
+verifier](#26-the-two-compilation-targets) implement the M1 search.
+Each successful run returns a machine-readable plan, a source diff and an
+evidence trace.
 
 ## 8. Execution proofs (R6)
 

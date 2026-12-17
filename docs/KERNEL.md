@@ -143,7 +143,7 @@ recursion and all structured data from an entry. Every dynamic fit
 operation must use the same operands as its dominating test. A
 division must have a checked nonzero literal or a matching guard.
 
-The writer emits no memory, imports, calls, loops, indirect jumps or
+The scalar writer emits no memory, imports, calls, loops, indirect jumps or
 trap instructions. [The scanner](../src/notrap.c) independently
 decodes the whole module, including both arms of each branch. It
 checks the section layout, signatures, export names, local indices,
@@ -174,6 +174,7 @@ discarded. `check`, `eval`, `ir`, `abi` and `build` all run the
 same safety checks. Exit 1 denotes a refusal, exit 2 a usage, input
 or I/O error. `build` opens the output only after certification.
 
-These limits describe the current standalone target. The three
-search modules, host imports and whole-search Errand verifier are
-S7 work. See [validation](VALIDATION.md) for the exercised cases.
+These limits describe the standalone target. The [S7 modules](TARGETS.md)
+have a separate reader and a single total host lookup each. The scalar
+reader still refuses imports. See [validation](VALIDATION.md) for the
+exercised cases.

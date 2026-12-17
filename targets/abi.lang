@@ -1,0 +1,36 @@
+-- Signed spellings denote the same bit patterns on both word interfaces.
+def slotInput : List Int -> Nat -> Int := fun (xs : List Int) (n : Nat) => option -1 (fun (x : Int) => x) (listGet xs n)
+def hasArity : Int -> List Int -> Bool := fun (n : Int) (xs : List Int) => intEq n (natToInt (listLen xs))
+
+def Rule : Type 0 := Sum (Sum Unit Unit) (Sum (Sum Unit Unit) (Sum Unit Unit))
+def ltRule : Rule := inl (inl unit)
+def leRule : Rule := inl (inr unit)
+def gtRule : Rule := inr (inl (inl unit))
+def geRule : Rule := inr (inl (inr unit))
+def eqRule : Rule := inr (inr (inl unit))
+def neRule : Rule := inr (inr (inr unit))
+def ruleAt : Int -> Option Rule := fun (n : Int) => boolIf (intEq n 0) (some ltRule) (boolIf (intEq n 1) (some leRule) (boolIf (intEq n 2) (some gtRule) (boolIf (intEq n 3) (some geRule) (boolIf (intEq n 4) (some eqRule) (boolIf (intEq n 5) (some neRule) none)))))
+def ruleIndex : Rule -> Int := either (either (fun (_ : Unit) => 0) (fun (_ : Unit) => 1)) (either (either (fun (_ : Unit) => 2) (fun (_ : Unit) => 3)) (either (fun (_ : Unit) => 4) (fun (_ : Unit) => 5)))
+def tagFor : Text -> Option Rule := fun (s : Text) => boolIf (textEq s "<") (some ltRule) (boolIf (textEq s "<=") (some leRule) (boolIf (textEq s ">") (some gtRule) (boolIf (textEq s ">=") (some geRule) (boolIf (textEq s "==") (some eqRule) (boolIf (textEq s "!=") (some neRule) none)))))
+def ruleWord : Text -> Int := fun (s : Text) => option -1 ruleIndex (tagFor s)
+
+def ScopeCheck : Type 0 := Sum Unit Unit
+def acceptedCheck : ScopeCheck := inr unit
+def rejectedCheck : ScopeCheck := inl unit
+def InterruptedRun : Type 0 := Sum (Sum Unit Unit) (Sum Unit (Sum Unit Unit))
+def staleRun : InterruptedRun := inl (inl unit)
+def toolRun : InterruptedRun := inl (inr unit)
+def extractionRun : InterruptedRun := inr (inl unit)
+def semanticsRun : InterruptedRun := inr (inr (inl unit))
+def limitRun : InterruptedRun := inr (inr (inr unit))
+def Terminal : Type 0 := Sum Unit (Sum Unit Unit)
+def RoleOutput : Type 0 := Result InterruptedRun (Sum (Option Rule) (Sum ScopeCheck Terminal))
+def failureOut : InterruptedRun -> RoleOutput := resErr InterruptedRun (Sum (Option Rule) (Sum ScopeCheck Terminal))
+def completeOut : Sum (Option Rule) (Sum ScopeCheck Terminal) -> RoleOutput := resOk InterruptedRun (Sum (Option Rule) (Sum ScopeCheck Terminal))
+def ruleOut : Rule -> RoleOutput := fun (op : Rule) => completeOut (inl (some op))
+def noneOut : RoleOutput := completeOut (inl none)
+def checkOut : ScopeCheck -> RoleOutput := fun (v : ScopeCheck) => completeOut (inr (inl v))
+def doneOut : RoleOutput := completeOut (inr (inr (inl unit)))
+def badOut : RoleOutput := completeOut (inr (inr (inr (inl unit))))
+def manyOut : RoleOutput := completeOut (inr (inr (inr (inr unit))))
+def replyOf : Int -> Option RoleOutput := fun (n : Int) => boolIf (intEq n 6) (some doneOut) (boolIf (intEq n 7) (some noneOut) (boolIf (intEq n 8) (some (checkOut rejectedCheck)) (boolIf (intEq n 9) (some (checkOut acceptedCheck)) (boolIf (intEq n 10) (some (failureOut staleRun)) (boolIf (intEq n 11) (some (failureOut toolRun)) (boolIf (intEq n 12) (some (failureOut extractionRun)) (boolIf (intEq n 13) (some (failureOut semanticsRun)) (boolIf (intEq n 14) (some (failureOut limitRun)) (boolIf (intEq n 15) (some badOut) (boolIf (intEq n 16) (some manyOut) (option none (fun (r : Rule) => some (ruleOut r)) (ruleAt n))))))))))))

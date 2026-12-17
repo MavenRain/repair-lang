@@ -11,6 +11,15 @@ six comparison operators. In the [S1 check](docs/VALIDATION.md), only
 `<` passed the unchanged law on its three input pairs. The other five
 failed at that law. An obligation with no evidence stays open.
 
+**S7 compiled search.** Run `make check-roles` to compile a checked
+repair into [three Wasm modules and an Errand verifier](docs/TARGETS.md).
+The live check repeats the whole search, including failed candidates.
+It compares the plan, observations, selection and applied diff.
+
+**S6 Rust replay.** The [M1 adapter](docs/M1.md) finds the site in
+the broken source and checks each replacement on a fresh copy. Only
+`<` passed the three fixed pairs. The check relies on external tools.
+
 **S5 typed comparisons.** The [bounded example](examples/bounded.lang)
 enumerates the six edits in order at one fixed site. It keeps the
 unchanged input once. The [M0 laws](docs/M0.md) check composition and
@@ -28,10 +37,8 @@ keeps the program, scope, site and target type. A checked step also
 requires evidence from the input boundary.
 
 The kernel checks computational paths, directed observations, Glue,
-univalence and local truncation. Only bounded scalar computations reach
-Wasm. The checker also checks the emitted bytes. The Rust result above
-used an external driver and a supplied site. Automatic search, diff
-generation and replay remain future work.
+univalence and local truncation. The standalone scalar target and the
+three search modules each check the complete emitted bytes.
 
 repair-lang will be the language of typed source repairs with
 evidence. The [plan](docs/PLAN.md) requires the compiler to reject
@@ -46,7 +53,7 @@ proofs must be post-quantum and zero-knowledge with no lattice assumption.
 |---|---|---|
 | Check a law or try bounded arithmetic | This checkout | Compare `priceOr` in the evaluator and Wasm. |
 | Check a change against stored callers and laws | [The definition store](docs/STORE.md) | Use `--db` to update a definition or query its dependents. |
-| Propose a patch and show which requirements it meets | Read the design now. The first automated Rust repair is planned for S6. | Change `n <= limit` to `n < limit` in `bounded`, then replay the search. |
+| Check a patch on the planted Rust fixture | [Run the compiled search](docs/TARGETS.md#build-and-run). | Change `n <= limit` to `n < limit` in `bounded`, then replay the search. |
 | Automate files, processes or HTTP today | errand-lang | Run a check and collect diagnostics. |
 | Edit source with no stated law to check | An ordinary editor | Rename a local variable. |
 

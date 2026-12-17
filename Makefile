@@ -1,4 +1,4 @@
-# Build the repair kernel and the bounded scalar Wasm target with TinyCC.
+# Build the repair kernel, scalar Wasm and checked repair targets with TinyCC.
 TCC ?= tcc
 CC ?= cc
 CFLAGS = -std=c99 -Wall -Werror -Isrc
@@ -8,10 +8,10 @@ TARGET = src/wasm.c src/notrap.c
 STORE = src/store/hash.c src/store/terms.c src/store/check.c src/store/database.c src/store/snapshot.c src/store/query.c src/store.c
 DRIVER = src/driver.c $(FRONT) $(TARGET) $(STORE)
 SQLITE_LIBS ?= -lsqlite3
-SRC = src/main.c $(DRIVER)
+SRC = src/main.c $(DRIVER) $(ROLE_SOURCE)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
 HEADERS = $(wildcard src/*.h src/front/*.h src/front/*.inc src/store/*.h)
-GUEST_GOOD = examples/checked.lang examples/universes.lang examples/bounded.lang examples/search.lang $(wildcard test/s2/*.lang test/s3/*.lang test/s5/*.lang)
+GUEST_GOOD = examples/checked.lang examples/universes.lang examples/bounded.lang examples/search.lang build/verified-repair.lang $(wildcard test/s2/*.lang test/s3/*.lang test/s5/*.lang)
 STORE_GUESTS = $(GUEST_GOOD) $(wildcard test/s4/*.lang)
 GUEST_FILES = $(GUEST_GOOD) \
               -- $(wildcard test/s2/refuse/*.lang) -- $(wildcard test/s3/refuse/*.lang) \
@@ -22,12 +22,81 @@ SANITIZE = $(CFLAGS) -Wextra -Wswitch-enum -O1 -fsanitize=undefined -fno-sanitiz
 
 build: build/langc build/fronttool
 
+SCRIPT_PARTS = build/roles-abi.inc build/roles-laws.inc build/roles-run.inc build/roles-verify.inc build/roles-obligations.inc
+ROLE_SOURCE = src/roles/compile.c src/roles/wasm.c src/roles/scan.c src/roles/errand.c src/roles/driver.c
+ROLE_HEADERS = $(wildcard src/roles/*.h)
+ROLE_INPUTS = $(ROLE_HEADERS) build/shared.c $(SCRIPT_PARTS)
+ROLE_MODULES = build/roles/search.wasm build/roles/apply_check.wasm build/roles/replay.wasm
+
+build/roles-%.inc: targets/%.lang gen/embed.c
+	mkdir -p build
+	$(TCC) -run gen/embed.c $< $@
+
+build/roles-run.inc: m1/run.lang gen/embed.c
+	mkdir -p build
+	$(TCC) -run gen/embed.c $< $@
+
+build/repair.lang: examples/search.lang targets/policy.lang
+	mkdir -p build
+	cat $^ > $@
+
+# Feed the complete guest and all compiler obligations to the legacy gates.
+build/verified-repair.lang: build/repair.lang targets/obligations.lang
+	cat $^ > $@
+
+build/role-host: Makefile src/roles/host.c src/roles/scan.c $(ROLE_HEADERS) src/notrap.h
+	mkdir -p build
+	$(TCC) $(CFLAGS) -o $@ src/roles/host.c src/roles/scan.c
+
+build/role-tests: Makefile test/s7/roles.c src/roles/scan.c src/notrap.c $(ROLE_HEADERS) src/notrap.h
+	mkdir -p build
+	$(TCC) $(CFLAGS) -o $@ test/s7/roles.c src/roles/scan.c src/notrap.c
+
+ROLE_CHECKER = $(filter-out src/roles/driver.c src/front/front.c,$(ROLE_SOURCE) $(FRONT)) $(TARGET) src/store/hash.c
+build/role-programs: Makefile test/s7/programs.c $(ROLE_CHECKER) $(ROLE_INPUTS) $(HEADERS)
+	mkdir -p build
+	$(TCC) $(CFLAGS) -Ibuild -o $@ test/s7/programs.c $(ROLE_CHECKER)
+
+.PHONY: roles check-roles
+roles: build/langc build/repair.lang build/role-host
+	mkdir -p build/roles
+	build/langc targets build/repair.lang build/roles
+
+check-roles: roles build/role-tests build/role-programs
+	build/langc check build/repair.lang
+	wasm-validate build/roles/search.wasm
+	wasm-validate build/roles/apply_check.wasm
+	wasm-validate build/roles/replay.wasm
+	wasm-objdump -x build/roles/search.wasm
+	wasm-objdump -x build/roles/apply_check.wasm
+	wasm-objdump -x build/roles/replay.wasm
+	test -s build/role-tests
+	build/role-tests $(ROLE_MODULES)
+	test -s build/role-programs
+	build/role-programs build/repair.lang
+	"$(ERRAND)" check --json build/roles/verify.lang
+	cat build/roles/verify.lang test/s7/controls.lang > build/roles/controls.lang
+	"$(ERRAND)" check --json build/roles/controls.lang
+	mkdir -p build/role-controls
+	"$(ERRAND)" run build/roles/controls.lang controls "$(CURDIR)" "$(CURDIR)/build/role-controls"
+	"$(ERRAND)" run build/roles/controls.lang boundaries "$(CURDIR)" "$(CURDIR)/build/role-controls"
+	cat build/roles/verify.lang test/s7/engine.lang > build/roles/engine.lang
+	"$(ERRAND)" check --json build/roles/engine.lang
+
+# Compare the two saved input streams before replaying them in Wasmtime.
+.PHONY: check-s7-engine
+check-s7-engine: check-roles
+	$(if $(strip $(WASMTIME)),,$(error set WASMTIME to the absolute executable path))
+	$(if $(strip $(M1_OUT)),,$(error set M1_OUT to a completed S7 run))
+	$(if $(strip $(ENGINE_OUT)),,$(error set ENGINE_OUT to a fresh absolute path))
+	"$(ERRAND)" run build/roles/engine.lang engine "$(CURDIR)" "$(WASMTIME)" "$(M1_OUT)" "$(ENGINE_OUT)"
+
 build/domain.c: domain/domain.lang gen/embed.c
 	mkdir -p build
 	$(TCC) -run gen/embed.c domain/domain.lang build/domain.c
 
-build/langc: $(SRC) $(HEADERS) build/domain.c
-	$(TCC) $(CFLAGS) -o build/langc $(SRC) build/domain.c $(SQLITE_LIBS)
+build/langc: $(SRC) $(HEADERS) build/domain.c $(ROLE_INPUTS)
+	$(TCC) $(CFLAGS) -Ibuild -o build/langc $(SRC) build/domain.c $(SQLITE_LIBS)
 
 build/fronttool: $(FRONT_TOOL) $(HEADERS)
 	mkdir -p build
@@ -91,7 +160,15 @@ check-m1: m1-tools
 	$(TCC) $(CFLAGS) $(M1_FLAGS) -DREPAIR_M1_HOST -o build/m1-policy test/s6/policy.c $(M1_CHECKER) build/m1-vendor.o
 	build/m1-policy
 
-# The acceptance table is a separate program. Run it only after replay.
+# In both live targets below, the acceptance table is a separate
+# program. Run it only after replay.
+.PHONY: check-s7-live
+check-s7-live: check-roles check-m1 check-s6-errand
+	$(if $(strip $(M1_GRAPH)),,$(error set M1_GRAPH to the proof driver checkout))
+	$(if $(strip $(M1_OUT)),,$(error set M1_OUT to a fresh absolute path))
+	"$(ERRAND)" run build/roles/verify.lang main "$(CURDIR)" "$(M1_GRAPH)" "$(HOME)" "$(M1_VENDOR)" "$(M1_OUT)"
+	"$(ERRAND)" run test/s6/accept.lang both "$(M1_OUT)"
+
 check-m1-live: build/langc check-m1 check-s6-errand
 	$(if $(strip $(M1_GRAPH)),,$(error set M1_GRAPH to the proof driver checkout))
 	$(if $(strip $(M1_OUT)),,$(error set M1_OUT to a fresh absolute path))
@@ -122,7 +199,7 @@ check-m0: build/m0tool
 check-store: build/storetool
 	build/storetool
 
-check-roundtrip: build/storecases
+check-roundtrip: build/storecases build/verified-repair.lang
 	@build/storecases $(STORE_GUESTS)
 
 build/vectors: test/vectors.c $(FRONT) $(TARGET) $(HEADERS) build/domain.c
@@ -145,16 +222,33 @@ build/dashtool: test/dashtool.c
 check-dashes: build/dashtool
 	build/dashtool
 
-check-clang: build/domain.c
-	$(CC) $(CLANG_FLAGS) $(SRC) build/domain.c
+check-clang: build/domain.c $(ROLE_INPUTS)
+	$(CC) $(CLANG_FLAGS) -Ibuild $(SRC) build/domain.c src/roles/host.c test/s7/roles.c test/s7/programs.c
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
 	$(CC) $(CLANG_FLAGS) test/guesttool.c test/notraptool.c test/vectors.c test/resourcetool.c test/dashtool.c test/storetool.c test/storecases.c test/s5/source.c
 
-check-guests: build/guesttool
+check-guests: build/guesttool build/verified-repair.lang
 	@build/guesttool $(GUEST_FILES)
 
 # Optional second implementation of the C checks for a host with UBSan.
-check-sanitize: build/domain.c check-s6-errand
+# Exercise the compiler, scanner and host together in an isolated output tree.
+ROLE_SAN = build/role-sanitize/build
+.PHONY: check-roles-sanitize
+check-roles-sanitize: build/domain.c build/repair.lang $(ROLE_INPUTS)
+	mkdir -p $(ROLE_SAN)/roles $(ROLE_SAN)/controls
+	$(CC) $(SANITIZE) -Ibuild -o $(ROLE_SAN)/langc $(SRC) build/domain.c $(SQLITE_LIBS)
+	$(CC) $(SANITIZE) -o $(ROLE_SAN)/role-host src/roles/host.c src/roles/scan.c
+	$(CC) $(SANITIZE) -o $(ROLE_SAN)/role-tests test/s7/roles.c src/roles/scan.c src/notrap.c
+	$(CC) $(SANITIZE) -Ibuild -o $(ROLE_SAN)/role-programs test/s7/programs.c $(ROLE_CHECKER)
+	$(ROLE_SAN)/role-programs build/repair.lang
+	$(ROLE_SAN)/langc targets build/repair.lang $(ROLE_SAN)/roles
+	$(ROLE_SAN)/role-tests $(addprefix build/role-sanitize/,$(ROLE_MODULES))
+	cat $(ROLE_SAN)/roles/verify.lang test/s7/controls.lang > $(ROLE_SAN)/controls.lang
+	"$(ERRAND)" check --json $(ROLE_SAN)/controls.lang
+	"$(ERRAND)" run $(ROLE_SAN)/controls.lang controls "$(CURDIR)/build/role-sanitize" "$(CURDIR)/$(ROLE_SAN)/controls"
+	"$(ERRAND)" run $(ROLE_SAN)/controls.lang boundaries "$(CURDIR)/build/role-sanitize" "$(CURDIR)/$(ROLE_SAN)/controls"
+
+check-sanitize: build/domain.c build/verified-repair.lang check-s6-errand check-roles-sanitize
 	$(CC) $(SANITIZE) -o build/guest-sanitize test/guesttool.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
 	@build/guest-sanitize $(GUEST_FILES)
 	$(CC) $(SANITIZE) -o build/store-sanitize test/storetool.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
@@ -225,7 +319,7 @@ check-wasm: build/langc build/vectors
 	cmp build/limits.got test/limits.want
 	node test/runner-test.mjs
 
-check: build/langc build/fronttool build/notraptool check-clang check-dashes check-s6 check-wasm check-resources check-store check-roundtrip check-m0
+check: check-roles build/langc build/fronttool build/notraptool check-clang check-dashes check-s6 check-wasm check-resources check-store check-roundtrip check-m0
 	build/fronttool
 	build/notraptool
 

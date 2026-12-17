@@ -1,5 +1,64 @@
 # Validation
 
+## S7 compiled repair
+
+The [compiled targets](TARGETS.md) ran the same frozen M1 search.
+Wasm drove the first pass. Generated Errand drove a fresh pass.
+Both checked the broken source separately and saw `PATH_END` at
+`lawBounded`. Both found one unchanged row in six proposals.
+Each proposal used its own copy, fresh extraction, graph and checks.
+The runs stopped after the sixth rule.
+
+| Edit | (4, 8) | (9, 8) | (4294967295, 4294967295) | Fixed claim |
+|---|---:|---:|---:|---|
+| `<` | 5 | 8 | 4294967295 | Pass |
+| `<=` (unchanged) | 5 | 8 | panic | Fail |
+| `>` | 8 | 10 | 4294967295 | Fail |
+| `>=` | 8 | 10 | panic | Fail |
+| `==` | 8 | 8 | panic | Fail |
+| `!=` | 5 | 10 | 4294967295 | Fail |
+
+All six operations, bindings, destinations, observations and verdicts
+matched. The selected diff changed `n <= limit` to `n < limit`.
+Each pass applied the diff to another broken copy and checked it again.
+The independent acceptance table passed. All 513 file pins in the
+compiled run matched after replay. In a separate check, Wasmtime
+matched 21 saved calls. Three [extra calls](../test/s7/engine.lang)
+returned 15 for a malformed word, 12 for a failed extraction and
+10 for a changed replay row.
+
+A separate live run of the hand-written runner repeated the search.
+A post-run check compared all four passes. It verified four failed
+preflights and 28 receipt chains, including the four patch checks.
+It compared each operation and its bytes under the run's own tool
+profile. All 502 file pins in the reference run matched. Both
+reference passes matched both compiled passes.
+
+The [role tests](../test/s7/roles.c) checked malformed modules, all
+64 patterns of six pass or fail verdicts and a change to each replay
+row. Both targets matched [36 independent cases](../test/s7/controls.lang).
+The host passed 12 further word and process checks. A stale binding,
+a tool refusal, a failed extraction, unsupported semantics and an
+exhausted budget each left the claim open.
+
+| Input or output | SHA-256 |
+|---|---|
+| Shared library | `a1278cc57962791dfc8ff8124507dfcdeaf7045dce9c6edab2bcd5771075642c` |
+| Guest | `7425462e2264d1c4f612dd83b1df0bb877eeea670806e9106fce67d5bc52695e` |
+| Compiler obligations | `c89d5cc06da12c5b4e192587abd69d734092fa536503becfa65cdc80d12870d2` |
+| Search | `a696797dda43c36b23ccb4216d84d407afc5f9883bf644b2d77ee76cf7f12868` |
+| Apply and check | `8341d44c2d36a1cd4d88151a0928b95a24e660248d007a80572f0ee5ca97177f` |
+| Replay | `0d9f0c30b07217abebf29351455112c81ff40088a06a2759f83f0c2841407eb2` |
+| Generated verifier | `6e00c52391f2d0c440e39b2d099bdedfd6aa30f88502bdd04959e8ed387de81e` |
+| Compiled profile | `69515d2271982911e3d9b61a6a382bde7144f2d48fa9e238c2e4926a4d92dd79` |
+| Reference profile | `bb7f934889587c331a8e7f7b0986feb858b13a245f37170afdd1149679c91149` |
+| Ordered plan | `2e38ad1f52567e5d31e35e63c0888c41bb868b6a90e03b2fb76e4682e27079a8` |
+
+The results, selected source and diff have the same hashes as in
+[S6](#s6-rust-search-and-replay). Profiles include the deployed tools.
+The [external assumptions](TARGETS.md#limits-and-evidence) still apply.
+This checks only the three pairs. There is no execution proof or score.
+
 ## S6 Rust search and replay
 
 The [M1 run](M1.md) found the comparison in `bounded` from the broken
