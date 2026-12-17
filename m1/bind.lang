@@ -1,0 +1,13 @@
+-- Checked after the five fixed interpreter modules and observe.lang.
+def PrepareInput : Type 0 := Text -> Text -> Result Text LWorld
+def SelectInput : Type 0 := Result Text LWorld -> LPolicy -> Text -> LSelection
+def EvaluateInput : Type 0 := LSelection -> Nat -> List LValue -> LOutcome
+def fromInterpreter : PrepareInput -> SelectInput -> EvaluateInput -> Text -> Text -> Probe := fun (prepare : PrepareInput) (select : SelectInput) (call : EvaluateInput) (graph llbc : Text) (n limit : Int) => call (select (prepare graph llbc) lStrict "counter::bounded") 2 (cons (lWord n) (cons (lWord limit) lNoArgs))
+def SelectedLaw : PrepareInput -> SelectInput -> EvaluateInput -> Type 0 := fun (prepare : PrepareInput) (select : SelectInput) (call : EvaluateInput) => (graph llbc : Text) -> (n limit : Int) -> Path ReturnReading (fromInterpreter prepare select call graph llbc n limit) (call (select (prepare graph llbc) lStrict "counter::bounded") 2 (cons (lWord n) (cons (lWord limit) lNoArgs)))
+def readsInterpreter : (prepare : PrepareInput) -> (select : SelectInput) -> (call : EvaluateInput) -> SelectedLaw prepare select call := fun (prepare : PrepareInput) (select : SelectInput) (call : EvaluateInput) (graph llbc : Text) (n limit : Int) => refl
+-- Specialize underneath the reader so type checking never unfolds
+-- the full interpreter on symbolic graph and LLBC strings.
+def readsSelected : (prepare : PrepareInput) -> (select : SelectInput) -> (call : EvaluateInput) -> SelectedLaw prepare select call := readsInterpreter
+def fromLLBC : (prepare : PrepareInput) -> (select : SelectInput) -> (call : EvaluateInput) -> SelectedLaw prepare select call -> Script ExitCode := fun (prepare : PrepareInput) (select : SelectInput) (call : EvaluateInput) (_ : SelectedLaw prepare select call) => readBoth (fromInterpreter prepare select call)
+def checkedReader : PrepareInput -> SelectInput -> EvaluateInput -> Script ExitCode := fun (prepare : PrepareInput) (select : SelectInput) (call : EvaluateInput) => fromLLBC prepare select call (readsSelected prepare select call)
+def actual : Entry := entryOf 2097152 0 (checkedReader lPrepare lSelect lEval) onReadingInterrupt

@@ -6,6 +6,7 @@ storage assumptions. S2 added the [kernel and bounded Wasm target](KERNEL.md).
 S3 added the [data presentations and indexed observations](FORMERS.md).
 S4 added the [checked SQLite store](STORE.md).
 S5 checks a [typed comparison replacement](M0.md) at a supplied site.
+S6 [finds the Rust site, checks six candidates and replays the repair](M1.md).
 [Validation](VALIDATION.md) gives the checkers and the limits of each
 result.
 
@@ -16,10 +17,13 @@ uses `n <= limit`. When both arguments are the maximum u32, that
 branch attempts to increment the maximum. The unchanged law expects
 the limit itself.
 
-With the site and six alternatives supplied by hand, only `<` passed
-all three input pairs. The external Errand proof driver reported
-`PATH_END` at `lawBounded` for every other operator. S1 did not locate
-the site automatically, generate a patch or replay a search.
+S1 supplied the site and alternatives by hand. S6 found the site
+from source. Only `<` passed on (4, 8), (9, 8) and (4294967295,
+4294967295). The unchanged Errand driver reported `PATH_END` at
+`lawBounded` for the other five operators. The runner applied the
+diff to a fresh broken copy and checked it again. A clean replay
+matched all six edits and verdicts. This result covers only those
+three pairs in the supported LLBC fragment.
 
 ## What runs today
 
@@ -39,12 +43,15 @@ the site automatically, generate a patch or replay a search.
   A location also keeps the scope and target type. The closed model
   supplies a single writable comparison and two ordered operands.
   Only their six typed comparisons can replace it. The constructors
-  stay private. No external adapter issues receipts yet.
+  stay private.
 - [M0](M0.md) checks identity on the input bytes, both units,
   associativity and conditional type preservation. It reads a raw
   destination by step receipt and checks its bytes, operator and
   bindings. The [example](../examples/bounded.lang) lists six plans,
   including the input once. Each keeps its Rust obligation open.
+- [M1](M1.md) reparses each candidate, runs Charon and rebuilds the
+  graph. It records the external check against the candidate, pinned
+  claims and driver. A failed law stays open.
 - Two twisted finite monoids pass, including a noncommutative example.
   Under an explicit observation `(F, act)`, `Reversible` checks both
   inverse equations on a non-identity step and `Independent` checks a
@@ -60,8 +67,7 @@ the site automatically, generate a patch or replay a search.
 
 ## Next slices
 
-S6 must locate the Rust site, check actual candidates and replay
-from clean inputs (M1). S7 compares the three
-Wasm modules with the Errand verifier for the entire search. The
+S7 compares separate Wasm modules for search, apply-and-check and
+replay with a generated Errand verifier for the entire search. The
 [remaining slices](PLAN.md#10-slices) cover execution proofs, larger
 repairs, Lean and adoption. None of those results is claimed here.

@@ -1,0 +1,189 @@
+-- The adapter supplies one parsed Boolean site and ordered u32 bindings.
+-- No source position, operand name or successful operator is a constant here.
+def rustWord : Ty rust := targetTy rust (bytes (cons 117 (cons 51 (cons 50 nil))))
+def rustPredicate : Ty rust := targetTy rust
+  (bytes (cons 98 (cons 111 (cons 111 (cons 108 nil)))))
+
+def Inputs : (p : Program rust) -> Context rust p -> Type 0 :=
+  fun p g => Prod (Location rust p g rustPredicate)
+    (Prod (Expression rust p g rustWord) (Expression rust p g rustWord))
+
+def comparison : (p : Program rust) -> (g : Context rust p) ->
+  Inputs p g -> CmpOp -> Syntax rust := fun p g a op =>
+    fork rust (leaf rust (cmpToken op))
+      (fork rust (expressionTree (first (second a))) (expressionTree (second (second a))))
+
+def Builder : (p : Program rust) -> (g : Context rust p) -> Inputs p g -> Type 0 :=
+  fun p g a => (op : CmpOp) -> Sigma (x : Expression rust p g rustPredicate)
+    (Path (Syntax rust) (expressionTree x) (comparison p g a op))
+
+def Proposal : (p : Program rust) -> (g : Context rust p) ->
+  (a : Inputs p g) -> Builder p g a -> Type 0 :=
+  fun p g a build => Sigma (op : CmpOp) (Sigma (e : Edit rust p)
+    (Path (Edit rust p) e
+      (replace rust p g rustPredicate (first a) (witness (build op)))))
+
+def searchGrammar : List CmpOp :=
+  cons cmpLt (cons cmpLe (cons cmpGt (cons cmpGe (cons cmpEq (cons cmpNe nil)))))
+def searchBudget : Fin 7 := 6
+
+def issue : (p : Program rust) -> (g : Context rust p) ->
+  (a : Inputs p g) -> (build : Builder p g a) -> CmpOp ->
+  Proposal p g a build := fun p g a build op =>
+    pack op (pack (replace rust p g rustPredicate (first a) (witness (build op))) refl)
+
+def proposeAll : (p : Program rust) -> (g : Context rust p) ->
+  (a : Inputs p g) -> (build : Builder p g a) -> Fin 7 ->
+  Outcome (List (Proposal p g a build)) := fun p g a build budget =>
+    flagIf (natEq (finValue 7 budget) 6)
+      (succeeded (List (Proposal p g a build)) (map (issue p g a build) searchGrammar))
+      (budgetExhausted (List (Proposal p g a build)))
+
+-- The last reading commits to the two unchanged blocks with their lengths.
+def Destination : Type 0 :=
+  Prod (Prod (Ty rust) (Syntax rust)) (Prod Bytes (Prod Bytes Digest32))
+
+def expectedDestination : (p : Program rust) -> Edit rust p -> Digest32 ->
+  Destination := fun p e blocks =>
+    pair (pair (editType e) (expressionTree (replacement e)))
+      (pair (scopeKey (editContext e)) (pair (configBytes (revision p)) blocks))
+
+def actualDestination : (q : Program rust) -> Context rust q -> Ty rust ->
+  Digest32 -> Destination := fun q g t blocks =>
+    pair (pair t (programTree q)) (pair (scopeKey g) (pair (configBytes (revision q)) blocks))
+
+def Application : (p : Program rust) -> Edit rust p -> Digest32 ->
+  (q : Program rust) -> Context rust q -> Ty rust -> Digest32 -> Type 0 :=
+  fun p e before q g t after =>
+    Path Destination (actualDestination q g t after) (expectedDestination p e before)
+
+-- An external observation is data, with a digest of the retained evidence.
+-- The left arm is a counterexample. The right arm is a bounded observation.
+def Observation : Type 0 := Sum Digest32 Digest32
+def External : Type 0 := Outcome Observation
+
+def Binding : (p : Program rust) -> (s : Specification rust) -> Type 0 :=
+  fun p s => Prod (Edit rust p) (Prod (Program rust) (Obligation rust s))
+
+def Receipt : (p : Program rust) -> Edit rust p -> Program rust ->
+  (s : Specification rust) -> Obligation rust s -> Type 0 :=
+  fun p e q s claim => Sigma (inputs : Binding p s)
+    (Prod (Path (Binding p s) inputs (pair e (pair q claim))) (Prod Digest32 External))
+
+def Report : (p : Program rust) -> Edit rust p -> Program rust ->
+  Specification rust -> Type 0 := fun p e q s =>
+    Prod Digest32 (Prod External (Option (Pending rust p e q s)))
+
+def outstanding : (A : Type 0) -> A -> External -> Option A :=
+  fun A debt event =>
+    fold (fun result => either (fun _ => some debt) (fun _ => none) result)
+      (some debt) (some debt) (some debt) (some debt) (some debt) event
+
+def report : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> (claim : Obligation rust s) ->
+  Receipt p e q s claim -> Report p e q s := fun p e q s claim receipt =>
+    pair (first (second (payload receipt)))
+      (pair (second (second (payload receipt)))
+        (outstanding (Pending rust p e q s) (stillOwes rust p e q s claim)
+          (second (second (payload receipt)))))
+
+def Choices : Type 0 := Outcome (List CmpOp)
+def includeChoice : CmpOp -> Choices -> Choices := fun op rest =>
+  fold (fun xs => succeeded (List CmpOp) (cons op xs))
+    (staleRevision (List CmpOp)) (toolRefusal (List CmpOp))
+    (extractionFailed (List CmpOp)) (unsupportedSemantics (List CmpOp))
+    (budgetExhausted (List CmpOp)) rest
+
+def consider : CmpOp -> External -> Choices -> Choices :=
+  fun op event rest =>
+    fold (fun result => either (fun _ => rest) (fun _ => includeChoice op rest) result)
+      (staleRevision (List CmpOp)) (toolRefusal (List CmpOp))
+      (extractionFailed (List CmpOp)) (unsupportedSemantics (List CmpOp))
+      (budgetExhausted (List CmpOp)) event
+def collect : List (Prod CmpOp External) -> Choices := fun rows =>
+  fold (fun row tail => consider (first row) (second row) tail)
+    (succeeded (List CmpOp) nil) rows
+
+-- Keep the operator, ordered arguments and scope under the original indices.
+law def seedOrder : Path (List (Prod CmpOp Bytes))
+  (map (fun op => pair op (cmpToken op)) searchGrammar)
+  (cons (pair cmpLt (bytes (cons 60 nil)))
+  (cons (pair cmpLe (bytes (cons 60 (cons 61 nil))))
+  (cons (pair cmpGt (bytes (cons 62 nil)))
+  (cons (pair cmpGe (bytes (cons 62 (cons 61 nil))))
+  (cons (pair cmpEq (bytes (cons 61 (cons 61 nil))))
+  (cons (pair cmpNe (bytes (cons 33 (cons 61 nil)))) nil)))))) := refl
+
+law def editReading : (p : Program rust) -> (g : Context rust p) ->
+  (a : Inputs p g) -> (b : Builder p g a) -> (op : CmpOp) -> (keep : Digest32) ->
+  Path Destination (expectedDestination p (witness (payload (issue p g a b op))) keep)
+    (pair (pair rustPredicate
+      (fork rust (leaf rust (cmpToken op))
+        (fork rust (expressionTree (first (second a))) (expressionTree (second (second a))))))
+      (pair (scopeKey g) (pair (configBytes (revision p)) keep))) :=
+  fun p g a b op keep i =>
+    pair (pair rustPredicate (payload (b op) @ i))
+      (pair (scopeKey g) (pair (configBytes (revision p)) keep))
+
+law def boundedEnumeration : (p : Program rust) -> (g : Context rust p) ->
+  (a : Inputs p g) -> (b : Builder p g a) ->
+  Path (Prod (Outcome (List (Proposal p g a b))) (Outcome (List (Proposal p g a b))))
+    (pair (proposeAll p g a b searchBudget) (proposeAll p g a b 5))
+    (pair (succeeded (List (Proposal p g a b))
+      (cons (issue p g a b cmpLt) (cons (issue p g a b cmpLe)
+      (cons (issue p g a b cmpGt) (cons (issue p g a b cmpGe)
+      (cons (issue p g a b cmpEq) (cons (issue p g a b cmpNe) nil)))))))
+      (budgetExhausted (List (Proposal p g a b)))) := fun p g a b => refl
+
+law def keepObligation : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> (claim : Obligation rust s) -> (key : Digest32) ->
+  Path (Prod (Report p e q s) (Prod (Report p e q s) (Report p e q s)))
+    (pair (report p e q s claim (pack (pair e (pair q claim))
+      (pair refl (pair key (succeeded Observation (inr key))))))
+      (pair (report p e q s claim (pack (pair e (pair q claim))
+        (pair refl (pair key (succeeded Observation (inl key))))))
+        (report p e q s claim (pack (pair e (pair q claim))
+          (pair refl (pair key (extractionFailed Observation)))))))
+    (pair (pair key (pair (succeeded Observation (inr key)) none))
+      (pair (pair key (pair (succeeded Observation (inl key))
+        (some (stillOwes rust p e q s claim))))
+        (pair key (pair (extractionFailed Observation)
+          (some (stillOwes rust p e q s claim)))))) :=
+    fun p e q s claim key => refl
+
+law def moveReport : (p : Program rust) -> (e : Edit rust p) ->
+  (q r : Program rust) -> (dest : Path (Program rust) q r) ->
+  (s t : Specification rust) -> (spec : Path (Specification rust) s t) ->
+  (a : Obligation rust s) -> (b : Obligation rust t) ->
+  (obs : PathP (fun i => Obligation rust (spec @ i)) a b) -> (key : Digest32) ->
+  PathP (fun i => Report p e (dest @ i) (spec @ i))
+    (pair key (pair (staleRevision Observation) (some (stillOwes rust p e q s a))))
+    (pair key (pair (staleRevision Observation) (some (stillOwes rust p e r t b)))) :=
+  fun p e q r dest s t spec a b obs key i =>
+    pair key (pair (staleRevision Observation)
+      (some (stillOwes rust p e (dest @ i) (spec @ i) (obs @ i))))
+
+law def chooseByEvidence : (a b : CmpOp) -> (key : Digest32) ->
+  Path (Prod Choices (Prod Choices Choices))
+    (pair (collect (cons (pair a (succeeded Observation (inl key)))
+                    (cons (pair b (succeeded Observation (inr key))) nil)))
+      (pair (collect (cons (pair a (succeeded Observation (inr key)))
+                     (cons (pair b (succeeded Observation (inr key))) nil)))
+            (collect (cons (pair a (succeeded Observation (inr key)))
+                     (cons (pair b (unsupportedSemantics Observation)) nil)))))
+    (pair (succeeded (List CmpOp) (cons b nil))
+      (pair (succeeded (List CmpOp) (cons a (cons b nil)))
+            (unsupportedSemantics (List CmpOp)))) := fun a b key => refl
+
+law def outsideFailures : (op : CmpOp) -> (tail : Choices) ->
+  Path (Prod Choices (Prod Choices (Prod Choices (Prod Choices Choices))))
+    (pair (consider op (staleRevision Observation) tail)
+      (pair (consider op (toolRefusal Observation) tail)
+        (pair (consider op (extractionFailed Observation) tail)
+          (pair (consider op (unsupportedSemantics Observation) tail)
+                (consider op (budgetExhausted Observation) tail)))))
+    (pair (staleRevision (List CmpOp))
+      (pair (toolRefusal (List CmpOp))
+        (pair (extractionFailed (List CmpOp))
+          (pair (unsupportedSemantics (List CmpOp))
+                (budgetExhausted (List CmpOp)))))) := fun op tail => refl

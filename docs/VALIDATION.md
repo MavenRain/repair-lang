@@ -1,5 +1,53 @@
 # Validation
 
+## S6 Rust search and replay
+
+The [M1 run](M1.md) found the comparison in `bounded` from the broken
+source. The runner read the claim from the pinned file before checking
+the baseline. `lawBounded` failed on the unchanged input. The six rows
+then ran in grammar order on separate copies. Each went through a new
+parse, Charon extraction, LLBC graph build and Errand proof check.
+
+Only `<` returned 5, 8 and 4294967295 on (4, 8), (9, 8) and
+(4294967295, 4294967295). The other five rows failed at `lawBounded`.
+The unchanged `<=` row panicked on the last pair. As the
+[full table](M1.md#check-every-candidate) shows, `!=` avoided that
+panic but returned 10 on (9, 8).
+The selected hunk changed `n <= limit` to `n < limit`. Applying it to
+a fresh broken copy passed the same checks.
+
+Both searches exhausted the six rules. Replay matched all operations,
+candidate hashes, observations, verdicts, selection and applied diffs.
+The separate acceptance program checked both results against its own
+table. The following SHA-256 values identify the recorded run.
+
+| Artifact | SHA-256 |
+|---|---|
+| Broken `counter.rs` | `3cc0f2dbbbdda2eaad25e7a2278fc0925aeb92776cab9fd8d24ea5b92a36bd2d` |
+| Profile | `09ce09ab19e41aef76acbb4d7107f2edf27e9b0020c5826e0f09e560163cc353` |
+| Results | `6756334757958f96f66ec854c7ceffc194d5b67372a1399e47416ccda166d683` |
+| Selected source | `da0ce9babf89bf44e5b3d2daac74da0b5ac5bcd0395bb0d673ee5a9e58c31590` |
+| Both copies of `selected.diff` | `99fe03af104212fffb319bb6bdc7f52b80efd315d392e131ff2fcac265013879` |
+
+### Gates and refusals
+
+- `make check-s6` passed with 51 positive guests, the earlier refusal
+  manifests, four private constructor refusals, five negative overlays
+  in both check and build, and three Errand checks. The grammar
+  replacement failed at `seedOrder`. The runner, observer and
+  acceptance program checked with 288, 27 and 44 definitions.
+- `make check-m1` passed. The policy test requires three synthetic
+  `PATH_END` refusals at `readDestination`. These are separate from
+  the five failures of `lawBounded` in each live search.
+- With `M1_VENDOR` set, `make check` and `make check-sanitize` both
+  exited 0. Without it, `make check` exited 0 and printed
+  `SKIP M1 adapter tests (set M1_VENDOR)`. The live Rust run used
+  [`make check-m1-live`](M1.md#run-the-checks) and exited 0.
+
+The checks rely on the [trusted tools](M1.md#trust-and-limits).
+They cover three pairs in the supported LLBC fragment. They give no
+general Rust proof, execution proof or benchmark result.
+
 ## S5 typed comparison
 
 [The M0 example](M0.md) uses the supplied `bounded` site. The entry
@@ -291,8 +339,8 @@ body is typed.
 
 This evidence covers the three inputs in the supported LLBC fragment.
 It relies on the extractor, graph builder, interpreter and checker.
-The operator and site were supplied. Locating the site, emitting a diff,
-applying it to a fresh copy and replaying the search remain M1 work.
+S1 supplied the operator and site. [S6](#s6-rust-search-and-replay)
+later found the site, emitted and applied the diff and replayed the search.
 The planted case is excluded from benchmark scores.
 
 S1 also located the Lean source, compiled fixture and oracle in

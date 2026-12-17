@@ -3538,9 +3538,10 @@ static int partial_result_ok(Checker *c, const Head *h, const Value *found, cons
   return FAIL(c, "REFUSE_PARTIAL", "%s gives an Option, not a value of type %s: take it apart with option or bind", known_name(c, h), show(c, want));
 }
 
-/* Only these closed definitions supply syntax for the fixed bounded model.
-   The declaration origin comes from the loader. A guest spelling, a stored
-   row or a signature query never grants access. No receipt is built here. */
+/* The ordinary compiler has the closed model. The separate M1 host omits
+   that model and loads only its own parser-derived, closed input records.
+   No guest, store, query or partial application can grant authority.
+   Neither branch can construct a Step or a Satisfies value. */
 static int model_input(const Checker *c, const FamilyInfo *f) {
   const Decl *d;
   if (c->decls == NULL || c->decl_index >= c->decls->count)
@@ -3548,9 +3549,14 @@ static int model_input(const Checker *c, const FamilyInfo *f) {
   d = &c->decls->items[c->decl_index];
   if (d->origin != ORIGIN_DOMAIN || f->origin != ORIGIN_DOMAIN)
     return 0;
+#ifdef REPAIR_M1_HOST
+  return (strcmp(d->name, "m1ParsedHole") == 0 && strcmp(f->name, "Location") == 0) ||
+         (strcmp(d->name, "m1ParsedTerm") == 0 && strcmp(f->name, "Expression") == 0);
+#else
   if (strcmp(d->name, "m0Inputs") == 0)
     return strcmp(f->name, "Location") == 0 || strcmp(f->name, "Expression") == 0;
   return strcmp(d->name, "compareBound") == 0 && strcmp(f->name, "Expression") == 0;
+#endif
 }
 
 static const Core *apply_known(Checker *c, const Term *whole, const Head *h, const Term *const *args, uint32_t argc, const Value *hint, const Value **type) {

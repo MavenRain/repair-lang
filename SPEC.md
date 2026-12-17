@@ -4,6 +4,7 @@ S1 fixed the contract on 2026-12-15. S2 implements the kernel and
 a bounded execution profile. S3 checks the [data formers](docs/FORMERS.md).
 S4 adds the [checked SQLite store](docs/STORE.md). S5 checks
 [M0 comparison replacement](docs/M0.md) at one supplied Rust site.
+S6 [discovers the site and replays the Rust repair](docs/M1.md).
 The [validation record](docs/VALIDATION.md)
 separates checks in this checkout from the S1 reference probes.
 
@@ -488,22 +489,34 @@ operators by hand at a supplied site. M0 checks all six proposals
 and their model laws. It refuses mismatched operands, scope and
 revisions in [separate controls](test/s5/refuse/). The
 [fixture check](test/s5/source.c) compares the declaration, parameters,
-uses, digests and six outputs against the supplied bytes. M1 stays open.
+uses, digests and six outputs against the supplied bytes.
 
 For [M1][m1], use the [planted input and frozen law](test/fixtures/m1/README.md).
 Pin the source revision, compiler configuration, harness, observation
-bindings, laws and assumptions before search. Supply the broken file,
-the function name, the laws and the seed grammar. Withhold the original
-solution, the edit location and the solution diff.
+bindings, laws, assumptions, grammar order and budgets before search.
+Supply the broken file, the function name, the laws and the seed
+grammar. Withhold the original source, provenance, expected answer,
+edit location, M0 model, solution diff and earlier candidate artifacts.
 
-First confirm failure at `lawBounded`. Locate comparisons in the
-function's source tree. Check each alternative in isolation through
-fresh parsing, Charon extraction, graph generation and the unchanged
-proof driver. Require `<` to pass and the other five to fail at the
-same law. Emit the selected edit, diff and evidence. Apply the diff to
-a fresh broken copy, check again and replay. Require identical edits
-and verdicts. Report only the three checked inputs, including the
-maximum u32 value. Exclude the planted case from benchmark scores.
+Confirm failure at `lawBounded` before the six rows. Locate the site
+in the function's source tree. Try `<`, `<=`, `>`, `>=`, `==`, `!=` in
+order, counting the unchanged input once. For each row start with a
+fresh copy, reparse the destination, check the bindings, run Charon,
+rebuild the LLBC graph and run the unchanged driver. Read the LLBC
+bodies even when graph hashes agree. Bind each external observation
+to its operation, candidate, profile, claims and harness. A tool
+failure cannot discharge or refute the claim.
+
+Require only `<` to pass and the other five to fail at the same law.
+Emit the selected typed edit, unified diff and evidence. Apply the
+diff to a fresh broken copy and check again. Replay the entire search
+from clean inputs. Compare every operation, candidate hash, reading
+and verdict, the selection and the applied diffs.
+
+The [S6 run](docs/VALIDATION.md#s6-rust-search-and-replay) met these
+checks for (4, 8), (9, 8) and (4294967295, 4294967295). The result
+depends on the [external tools](docs/M1.md#trust-and-limits). It
+gives no proof for other inputs. Exclude this case from benchmark scores.
 
 ## 9. S1 decisions and remaining work
 

@@ -1,0 +1,2 @@
+def m1Proof : (q : Program rust) -> (s : Specification rust) ->
+  Digest32 -> Satisfies rust q s := fun q s d => certified rust q s (witness d)

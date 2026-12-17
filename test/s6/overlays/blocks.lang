@@ -1,0 +1,3 @@
+def otherBlocks : (p : Program rust) -> (e : Edit rust p) -> (a b : Digest32) ->
+  Path Destination (expectedDestination p e a) (expectedDestination p e b) :=
+  fun p e a b => refl

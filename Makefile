@@ -11,10 +11,11 @@ SQLITE_LIBS ?= -lsqlite3
 SRC = src/main.c $(DRIVER)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
 HEADERS = $(wildcard src/*.h src/front/*.h src/front/*.inc src/store/*.h)
-GUEST_GOOD = examples/checked.lang examples/universes.lang examples/bounded.lang $(wildcard test/s2/*.lang test/s3/*.lang test/s5/*.lang)
+GUEST_GOOD = examples/checked.lang examples/universes.lang examples/bounded.lang examples/search.lang $(wildcard test/s2/*.lang test/s3/*.lang test/s5/*.lang)
 STORE_GUESTS = $(GUEST_GOOD) $(wildcard test/s4/*.lang)
 GUEST_FILES = $(GUEST_GOOD) \
-              -- $(wildcard test/s2/refuse/*.lang) -- $(wildcard test/s3/refuse/*.lang)
+              -- $(wildcard test/s2/refuse/*.lang) -- $(wildcard test/s3/refuse/*.lang) \
+              -- $(wildcard test/s6/refuse/*.lang)
 SANITIZE = $(CFLAGS) -Wextra -Wswitch-enum -O1 -fsanitize=undefined -fno-sanitize-recover=undefined
 
 .PHONY: build check check-guests check-wasm check-resources check-dashes check-clang check-sanitize clean
@@ -44,6 +45,75 @@ build/storecases: test/storecases.c $(DRIVER) $(HEADERS) build/domain.c
 M0_SOURCE = test/s5/source.c $(FRONT) src/store/hash.c build/domain.c
 build/m0tool: $(M0_SOURCE) $(HEADERS)
 	$(TCC) $(CFLAGS) -o $@ $(M0_SOURCE)
+
+# Tree-sitter is a read-only external input. Set M1_VENDOR to a directory
+# containing tree-sitter/{include,src} and rust/{parser.c,scanner.c,tree_sitter}.
+M1_TS = $(M1_VENDOR)/tree-sitter
+M1_RUST = $(M1_VENDOR)/rust
+M1_FLAGS = -D_DARWIN_C_SOURCE -DTREE_SITTER_HIDE_SYMBOLS -I$(M1_TS)/include -I$(M1_TS)/src -I$(M1_RUST) -Ibuild
+M1_LIB = $(M1_TS)/src/lib.c $(M1_RUST)/parser.c $(M1_RUST)/scanner.c
+M1_SOURCE = src/m1/parse.c src/m1/rust.c src/store/hash.c
+M1_CHECKER = $(M1_SOURCE) src/m1/policy.c $(FRONT) $(TARGET) build/shared.c
+M1_HEADERS = $(HEADERS) $(wildcard src/m1/*.h)
+ERRAND ?= $(HOME)/.local/bin/langc
+
+.PHONY: check-s6 check-s6-errand
+check-s6: check-guests check-s6-errand
+
+# bind.lang uses the pinned interpreter and is checked by the live gate.
+check-s6-errand:
+	"$(ERRAND)" check --json m1/observe.lang
+	"$(ERRAND)" check --json m1/run.lang
+	"$(ERRAND)" check --json test/s6/accept.lang
+
+build/shared.c: domain/domain.lang gen/embed.c
+	mkdir -p build
+	$(TCC) -run gen/embed.c domain/domain.lang $@ --shared
+
+build/search.inc: examples/search.lang gen/embed.c
+	mkdir -p build
+	$(TCC) -run gen/embed.c examples/search.lang $@
+
+.PHONY: m1-tools m1-config check-m1 check-m1-sanitize check-m1-live
+m1-config:
+	$(if $(strip $(M1_VENDOR)),,$(error set M1_VENDOR to the Tree-sitter source directory))
+
+# TinyCC does not implement the GCC pragmas inside Tree-sitter. Compile
+# only the external library separately. Keep CFLAGS on all project code.
+m1-tools: m1-config build/shared.c build/search.inc $(M1_HEADERS)
+	$(CC) $(CLANG_FLAGS) $(M1_FLAGS) -DREPAIR_M1_HOST $(M1_CHECKER) src/m1/main.c test/s6/site.c test/s6/policy.c
+	$(TCC) -std=c99 $(M1_FLAGS) -r -o build/m1-vendor.o $(M1_LIB)
+	$(TCC) $(CFLAGS) $(M1_FLAGS) -DREPAIR_M1_HOST -o build/m1 src/m1/main.c $(M1_CHECKER) build/m1-vendor.o
+
+check-m1: m1-tools
+	$(TCC) $(CFLAGS) $(M1_FLAGS) -o build/m1-site test/s6/site.c $(M1_SOURCE) build/m1-vendor.o
+	build/m1-site
+	$(TCC) $(CFLAGS) $(M1_FLAGS) -DREPAIR_M1_HOST -o build/m1-policy test/s6/policy.c $(M1_CHECKER) build/m1-vendor.o
+	build/m1-policy
+
+# The acceptance table is a separate program. Run it only after replay.
+check-m1-live: build/langc check-m1 check-s6-errand
+	$(if $(strip $(M1_GRAPH)),,$(error set M1_GRAPH to the proof driver checkout))
+	$(if $(strip $(M1_OUT)),,$(error set M1_OUT to a fresh absolute path))
+	"$(ERRAND)" run m1/run.lang main "$(CURDIR)" "$(M1_GRAPH)" "$(HOME)" "$(M1_VENDOR)" "$(M1_OUT)"
+	"$(ERRAND)" run test/s6/accept.lang both "$(M1_OUT)"
+
+check-m1-sanitize: m1-config build/shared.c build/search.inc $(M1_HEADERS)
+	$(CC) -std=c99 -O1 -Isrc $(M1_FLAGS) -fsanitize=undefined -fno-sanitize-recover=undefined -o build/m1-site-sanitize test/s6/site.c $(M1_SOURCE) $(M1_LIB)
+	build/m1-site-sanitize
+	$(CC) -std=c99 -O1 -Isrc $(M1_FLAGS) -fsanitize=undefined -fno-sanitize-recover=undefined -DREPAIR_M1_HOST -o build/m1-sanitize src/m1/main.c $(M1_CHECKER) $(M1_LIB)
+	$(CC) -std=c99 -O1 -Isrc $(M1_FLAGS) -fsanitize=undefined -fno-sanitize-recover=undefined -DREPAIR_M1_HOST -o build/m1-policy-sanitize test/s6/policy.c $(M1_CHECKER) $(M1_LIB)
+	build/m1-policy-sanitize
+
+ifneq ($(strip $(M1_VENDOR)),)
+check: check-m1
+check-sanitize: check-m1-sanitize
+else
+.PHONY: skip-m1
+skip-m1:
+	@echo "SKIP M1 adapter tests (set M1_VENDOR). Run check-m1-live for Rust extraction and replay."
+check check-sanitize: skip-m1
+endif
 
 .PHONY: check-m0 check-store check-roundtrip
 check-m0: build/m0tool
@@ -84,7 +154,7 @@ check-guests: build/guesttool
 	@build/guesttool $(GUEST_FILES)
 
 # Optional second implementation of the C checks for a host with UBSan.
-check-sanitize: build/domain.c
+check-sanitize: build/domain.c check-s6-errand
 	$(CC) $(SANITIZE) -o build/guest-sanitize test/guesttool.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
 	@build/guest-sanitize $(GUEST_FILES)
 	$(CC) $(SANITIZE) -o build/store-sanitize test/storetool.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
@@ -155,7 +225,7 @@ check-wasm: build/langc build/vectors
 	cmp build/limits.got test/limits.want
 	node test/runner-test.mjs
 
-check: build/langc build/fronttool build/notraptool check-clang check-dashes check-guests check-wasm check-resources check-store check-roundtrip check-m0
+check: build/langc build/fronttool build/notraptool check-clang check-dashes check-s6 check-wasm check-resources check-store check-roundtrip check-m0
 	build/fronttool
 	build/notraptool
 

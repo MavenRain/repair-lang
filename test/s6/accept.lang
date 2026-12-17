@@ -1,0 +1,48 @@
+-- Run only after selection and replay. This oracle is never a search input.
+def CmpOp : Type 0 := Sum (Sum Unit Unit) (Sum (Sum Unit Unit) (Sum Unit Unit))
+def less : CmpOp := inl (inl unit)
+def atMost : CmpOp := inl (inr unit)
+def greater : CmpOp := inr (inl (inl unit))
+def greaterEqual : CmpOp := inr (inl (inr unit))
+def equalTo : CmpOp := inr (inr (inl unit))
+def different : CmpOp := inr (inr (inr unit))
+def Judgement : Type 0 := Sum Unit Unit
+def failsBounded : Judgement := inl unit
+def passesClaims : Judgement := inr unit
+def cmpSign : Text -> Text -> Sum Unit Unit -> Text := fun (a b : Text) => either (fun (_ : Unit) => a) (fun (_ : Unit) => b)
+def sign : CmpOp -> Text := either (cmpSign "<" "<=") (either (cmpSign ">" ">=") (cmpSign "==" "!="))
+def signs : List Text := cons "<" (cons "<=" (cons ">" (cons ">=" (cons "==" (cons "!=" nil)))))
+def operators : List CmpOp := cons less (cons atMost (cons greater (cons greaterEqual (cons equalTo (cons different nil)))))
+def operator : Text -> Option CmpOp := fun (s : Text) => fold (fun (op : CmpOp) (rest : Option CmpOp) => boolIf (textEq s (sign op)) (some op) rest) none operators
+def operatorCases : Path (Prod (List Text) (List (Option CmpOp))) (pair (map sign operators) (map operator (cons "" (cons "< " signs)))) (pair signs (cons none (cons none (map (fun (op : CmpOp) => some op) operators)))) := refl
+def Readings : Type 0 := Prod (Option Int) (Prod (Option Int) (Option Int))
+def Expected : Type 0 := Prod CmpOp (Prod Judgement Readings)
+def resultLine : Option Int -> Text := option "panic" intToText
+def tag : Judgement -> Text := either (fun (_ : Unit) => "N") (fun (_ : Unit) => "Y")
+def rowText : Text -> Judgement -> Readings -> Text := fun (op : Text) (j : Judgement) (r : Readings) => "{op}\t{tag j}\n4,8\t{resultLine (first r)}\n9,8\t{resultLine (first (second r))}\n4294967295,4294967295\t{resultLine (second (second r))}\n"
+def rendering : (op : Text) -> (judgement : Judgement) -> (a b c : Option Int) -> Path Text (rowText op judgement (pair a (pair b c))) "{op}\t{tag judgement}\n4,8\t{resultLine a}\n9,8\t{resultLine b}\n4294967295,4294967295\t{resultLine c}\n" := fun (op : Text) (judgement : Judgement) (a b c : Option Int) => refl
+def formatRow : Expected -> Text := fun (row : Expected) => rowText (sign (first row)) (first (second row)) (second (second row))
+def renderExpected : (op : CmpOp) -> (j : Judgement) -> (r : Readings) -> Path Text (formatRow (pair op (pair j r))) (rowText (sign op) j r) := fun (op : CmpOp) (j : Judgement) (r : Readings) => refl
+
+def expected : List Expected := cons (pair less (pair passesClaims (pair (some 5) (pair (some 8) (some 4294967295))))) (cons (pair atMost (pair failsBounded (pair (some 5) (pair (some 8) none)))) (cons (pair greater (pair failsBounded (pair (some 8) (pair (some 10) (some 4294967295))))) (cons (pair greaterEqual (pair failsBounded (pair (some 8) (pair (some 10) none)))) (cons (pair equalTo (pair failsBounded (pair (some 8) (pair (some 8) none)))) (cons (pair different (pair failsBounded (pair (some 5) (pair (some 10) (some 4294967295))))) nil)))))
+def table : Text := fold (fun (r : Expected) (s : Text) => textConcat (formatRow r) s) "" expected
+def acceptsRow : CmpOp -> Text -> Bool := fun (winner : CmpOp) (matrix : Text) => boolAnd (textEq (sign winner) (sign less)) (textEq matrix table)
+def accepts : Text -> Text -> Bool := fun (winner matrix : Text) => option false (fun (op : CmpOp) => acceptsRow op matrix) (operator winner)
+def control : Path (Prod Bool (Prod Bool (Prod Bool (Prod Bool Bool)))) (pair (accepts "<" table) (pair (accepts "<=" table) (pair (accepts "<" (textReplace "panic" "4294967295" table)) (pair (accepts "<" (textReplace "!=\tN" "!=\tY" table)) (accepts "<" ""))))) (pair true (pair false (pair false (pair false false)))) := refl
+
+def no : Script ExitCode := scriptPure ExitCode (exitCodeOf 1)
+def get : FsPath -> (Text -> Script ExitCode) -> Script ExitCode := fun (name : FsPath) (next : Text -> Script ExitCode) => scriptBind (Capped FsErr Bytes) ExitCode (fsRead name 16384) (fun (r : Capped FsErr Bytes) => fold (fun (b : Bytes) => option no next (bytesToText b)) no (fun (_ : FsErr) => no) r)
+def selected : Json -> Option CmpOp := fun (j : Json) => option none (fun (e : Json) => option none (fun (op : Json) => option none operator (jsonAsText op)) (jsonField e "to")) (jsonField j "edit")
+def yes : Script ExitCode := scriptPure ExitCode (exitCodeOf 0)
+def checkFiles : FsPath -> FsPath -> Script ExitCode -> Script ExitCode := fun (winner matrix : FsPath) (next : Script ExitCode) => get winner (fun (s : Text) => get matrix (fun (t : Text) => resultCase JsonErr Json (Script ExitCode) (fun (_ : JsonErr) => no) (fun (j : Json) => option no (fun (op : CmpOp) => boolIf (acceptsRow op t) next no) (selected j)) (jsonParse s)))
+def stop : Interrupt -> Script ExitCode := fun (_ : Interrupt) => exit ExitCode (exitCodeOf 130)
+def main : Entry := entryOf 32768 0 (checkFiles (fsPathOf b"selected.json") (fsPathOf b"results.tsv") yes) stop
+
+def PassFiles : Type 0 := Prod (Option FsPath) (Option FsPath)
+def filesAt : Bytes -> PassFiles := fun (dir : Bytes) => pair (fsPath (bytesConcat dir b"/selected.json")) (fsPath (bytesConcat dir b"/results.tsv"))
+def fileNames : (pass : Bytes) -> Path PassFiles (filesAt pass) (pair (fsPath (bytesConcat pass b"/selected.json")) (fsPath (bytesConcat pass b"/results.tsv"))) := fun (pass : Bytes) => refl
+def bothFiles : Bytes -> Prod PassFiles PassFiles := fun (dir : Bytes) => pair (filesAt (bytesConcat dir b"/first")) (filesAt (bytesConcat dir b"/replay"))
+def separateInputs : (dir : Bytes) -> Path (Prod PassFiles PassFiles) (bothFiles dir) (pair (filesAt (bytesConcat dir b"/first")) (filesAt (bytesConcat dir b"/replay"))) := fun (dir : Bytes) => refl
+def checkPass : PassFiles -> Script ExitCode -> Script ExitCode := fun (files : PassFiles) (next : Script ExitCode) => option no (fun (winner : FsPath) => option no (fun (matrix : FsPath) => checkFiles winner matrix next) (second files)) (first files)
+def checkBoth : List Bytes -> Script ExitCode := fun (args : List Bytes) => boolIf (intEq (natToInt (listLen args)) 1) (option no (fun (dir : Bytes) => (fun (files : Prod PassFiles PassFiles) => checkPass (first files) (checkPass (second files) yes)) (bothFiles dir)) (listGet args 0)) no
+def both : Entry := entryOf 65536 0 (scriptBind (List Bytes) ExitCode argv checkBoth) stop

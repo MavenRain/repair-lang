@@ -1,0 +1,24 @@
+M1 external observation profile v1
+File counter.rs, crate counter, function counter::bounded
+Claim lawBounded in the fixed counter.lang, plus the complete file
+Observe (4,8), (9,8), (4294967295,4294967295) in that order
+u32 with checked overflow, including panic on addition past MAX
+Rust 2021 library, --opaque core, -C overflow-checks=on
+Charon rustc, explicit sysroot, native host and default debug target
+Rust LLBC graph compact, strict selection, two units of call fuel
+Read LLBC with the Errand interpreter engine. Keep the driver unchanged.
+The graph alone is insufficient. Read each full LLBC body.
+Trust Rust parsing and binding checks, rustc, Charon, graph extraction,
+the pinned LLBC interpreter, driver, checker, host IO and SHA-256.
+These are external observations. No equivalence to Rust is proved.
+No claim for other inputs. No execution proof, benchmark or model.
+Target one top-level function, one binary comparison, two u32 inputs.
+Order < <= > >= == != . Include the unchanged candidate once.
+Use six rows per search with a separate preflight and diff recheck.
+No history, fallback, learned proposals, original source or supplied site.
+8192 source bytes, 8192 tree nodes, depth 64, 4096 parser progress calls.
+Noninteractive sequential processes with a 180 second outer timeout,
+1048576 stdout bytes and 262144 stderr bytes per command.
+The unchanged proof driver also enforces its own smaller limits.
+The search process receives an empty environment and uses only stdin
+and argv. Rust tools receive HOME and a PATH of cargo bin, /usr/bin, /bin.

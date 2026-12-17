@@ -1,0 +1,3 @@
+def unrelatedEdit : (p : Program rust) -> (g : Context rust p) ->
+  (a : Inputs p g) -> (b : Builder p g a) -> Edit rust p -> Proposal p g a b :=
+  fun p g a b supplied => pack cmpEq (pack supplied refl)

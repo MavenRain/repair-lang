@@ -1,0 +1,2 @@
+def searchGrammar : List CmpOp :=
+  cons cmpLe (cons cmpLt (cons cmpGt (cons cmpGe (cons cmpEq (cons cmpNe nil)))))

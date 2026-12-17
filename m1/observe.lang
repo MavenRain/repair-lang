@@ -1,0 +1,31 @@
+-- Wire carriers of the frozen interpreter. Check this file alone too.
+def StopReading : Type 0 := Sum Bool Text
+def ValueReading : Type 0 := Sum Int (Sum Bool (Prod Int Bool))
+def ReturnReading : Type 0 := Result StopReading ValueReading
+def PairReading : Type 0 := Result (Sum Unit Text) (Option Int)
+def readStop : StopReading -> PairReading := fun (stop : StopReading) => either (fun (panic : Bool) => boolIf panic (resOk (Sum Unit Text) (Option Int) none) (resErr (Sum Unit Text) (Option Int) (inl unit))) (fun (msg : Text) => resErr (Sum Unit Text) (Option Int) (inr msg)) stop
+def readWord : ValueReading -> PairReading := fun (value : ValueReading) => either (fun (n : Int) => boolIf (boolAnd (intLe 0 n) (intLe n 4294967295)) (resOk (Sum Unit Text) (Option Int) (some n)) (resErr (Sum Unit Text) (Option Int) (inr "range"))) (fun (_ : Sum Bool (Prod Int Bool)) => resErr (Sum Unit Text) (Option Int) (inr "type")) value
+def reading : ReturnReading -> PairReading := resultCase StopReading ValueReading PairReading readStop readWord
+def valueReading : Int -> ReturnReading := fun (x : Int) => resOk StopReading ValueReading (inl x)
+def stoppedReading : StopReading -> ReturnReading := resErr StopReading ValueReading
+def wordReading : Option Int -> PairReading := resOk (Sum Unit Text) (Option Int)
+def failedReading : Sum Unit Text -> PairReading := resErr (Sum Unit Text) (Option Int)
+def preserveReadings : Path (Prod PairReading (Prod PairReading (Prod PairReading PairReading))) (pair (reading (valueReading 4294967295)) (pair (reading (stoppedReading (inl true))) (pair (reading (stoppedReading (inl false))) (reading (stoppedReading (inr "unsupported")))))) (pair (wordReading (some 4294967295)) (pair (wordReading none) (pair (failedReading (inl unit)) (failedReading (inr "unsupported"))))) := refl
+def rejectNonWords : Path (Prod PairReading (Prod PairReading PairReading)) (pair (reading (valueReading -1)) (pair (reading (valueReading 4294967296)) (reading (resOk StopReading ValueReading (inr (inl false)))))) (pair (failedReading (inr "range")) (pair (failedReading (inr "range")) (failedReading (inr "type")))) := refl
+
+def displayReading : PairReading -> Text := resultCase (Sum Unit Text) (Option Int) Text (fun (e : Sum Unit Text) => either (fun (_ : Unit) => "exhausted") (fun (_ : Text) => "unsupported") e) (fun (v : Option Int) => option "panic" intToText v)
+def observationStatus : PairReading -> ExitCode := resultCase (Sum Unit Text) (Option Int) ExitCode (fun (e : Sum Unit Text) => either (fun (_ : Unit) => exitCodeOf 6) (fun (_ : Text) => exitCodeOf 7) e) (fun (_ : Option Int) => exitCodeOf 0)
+def readingWire : PairReading -> Prod Text ExitCode := fun (r : PairReading) => pair (displayReading r) (observationStatus r)
+def readingCases : Path (Prod (Prod Text ExitCode) (Prod (Prod Text ExitCode) (Prod (Prod Text ExitCode) (Prod Text ExitCode)))) (pair (readingWire (wordReading (some 4294967295))) (pair (readingWire (wordReading none)) (pair (readingWire (failedReading (inl unit))) (readingWire (failedReading (inr "fault")))))) (pair (pair "4294967295" (exitCodeOf 0)) (pair (pair "panic" (exitCodeOf 0)) (pair (pair "exhausted" (exitCodeOf 6)) (pair "unsupported" (exitCodeOf 7))))) := refl
+
+def Probe : Type 0 := Int -> Int -> ReturnReading
+def ThreeReadings : Type 0 := Prod PairReading (Prod PairReading PairReading)
+def invokeBounded : Probe -> ThreeReadings := fun (call : Probe) => pair (reading (call 4 8)) (pair (reading (call 9 8)) (reading (call 4294967295 4294967295)))
+def inputPairs : (call : Probe) -> Path ThreeReadings (invokeBounded call) (pair (reading (call 4 8)) (pair (reading (call 9 8)) (reading (call 4294967295 4294967295)))) := fun (call : Probe) => refl
+
+def inputFailure : Script ExitCode := scriptPure ExitCode (exitCodeOf 2)
+def firstStatus : ExitCode -> ExitCode -> ExitCode := fun (a b : ExitCode) => boolIf (intEq (natToInt (exitCodeNat a)) 0) b a
+def printReadings : ThreeReadings -> Script ExitCode := fun (v : ThreeReadings) => scriptBind (Result StdioErr Unit) ExitCode (writeStdout (textToBytes "4,8\t{displayReading (first v)}\n9,8\t{displayReading (first (second v))}\n4294967295,4294967295\t{displayReading (second (second v))}\n")) (resultCase StdioErr Unit (Script ExitCode) (fun (_ : StdioErr) => inputFailure) (fun (_ : Unit) => scriptPure ExitCode (firstStatus (observationStatus (first v)) (firstStatus (observationStatus (first (second v))) (observationStatus (second (second v)))))))
+def readArtifact : FsPath -> (Text -> Script ExitCode) -> Script ExitCode := fun (f : FsPath) (k : Text -> Script ExitCode) => scriptBind (Capped FsErr Bytes) ExitCode (fsRead f 1048576) (fun (r : Capped FsErr Bytes) => fold (fun (b : Bytes) => option inputFailure k (bytesToText b)) (scriptPure ExitCode (exitCodeOf 6)) (fun (_ : FsErr) => inputFailure) r)
+def readBoth : (Text -> Text -> Probe) -> Script ExitCode := fun (f : Text -> Text -> Probe) => readArtifact (fsPathOf b"graph.json") (fun (g : Text) => readArtifact (fsPathOf b"input.llbc") (fun (l : Text) => printReadings (invokeBounded (f g l))))
+def onReadingInterrupt : Interrupt -> Script ExitCode := fun (_ : Interrupt) => exit ExitCode (exitCodeOf 130)

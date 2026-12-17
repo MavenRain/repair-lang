@@ -1,0 +1,2 @@
+def m1CheckedStep : (p q : Program rust) -> Edit rust p -> Bytes -> Step rust p q :=
+  fun p q e d => checkedStep rust p q e d

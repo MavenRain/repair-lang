@@ -1,0 +1,349 @@
+-- External observations. The language of the repair decides among the rows.
+def Reason : Type 0 := Sum (Sum Unit Unit) (Sum Unit (Sum Unit Unit))
+def stale : Reason := inl (inl unit)
+def tool : Reason := inl (inr unit)
+def extract : Reason := inr (inl unit)
+def unsupported : Reason := inr (inr (inl unit))
+def exhausted : Reason := inr (inr (inr unit))
+def Verdict : Type 0 := Sum Unit Unit
+def counterexample : Verdict := inl unit
+def observed : Verdict := inr unit
+def Assessment : Type 0 := Result Reason Verdict
+def failed : Reason -> Assessment := resErr Reason Verdict
+def checked : Verdict -> Assessment := resOk Reason Verdict
+
+def decode : Bytes -> Text := fun (b : Bytes) => option "" (fun (s : Text) => s) (bytesToText b)
+def field : Json -> Text -> Json := fun (j : Json) (name : Text) => option jsonNull (fun (v : Json) => v) (jsonField j name)
+def string : Json -> Text -> Text := fun (j : Json) (name : Text) => option "" (fun (v : Text) => v) (jsonAsText (field j name))
+def countOf : Json -> Text -> Int := fun (j : Json) (name : Text) => option -1 (fun (v : Int) => v) (jsonAsInt (field (field j "counts") name))
+def sizeIs : (A : Type 0) -> Int -> List A -> Bool := fun (A : Type 0) (n : Int) (xs : List A) => intEq n (natToInt (listLen xs))
+def atLine : Text -> Nat -> Text := fun (s : Text) (n : Nat) => option "" (fun (line : Text) => line) (listGet (textLines s) n)
+def isCounterexample : Json -> Bool := fun (d : Json) => boolAnd (textEq (string d "code") "PATH_END") (textEq (string d "def") "lawBounded")
+def reportKind : Bool -> Int -> Int -> List Json -> Assessment := fun (ok : Bool) (typed parsed : Int) (ds : List Json) => boolIf ok (boolIf (boolAnd (intEq typed parsed) (sizeIs Json 0 ds)) (checked observed) (failed tool)) (boolIf (boolAnd (intLt typed parsed) (boolAnd (sizeIs Json 1 ds) (option false isCounterexample (listGet ds 0)))) (checked counterexample) (failed tool))
+def inspectCheck : Bool -> Json -> Assessment := fun (success : Bool) (j : Json) => boolIf (boolAnd (textEq (string j "schema") "errand-check-v1") (intLt 0 (countOf j "typed"))) (option (failed tool) (fun (ok : Bool) => boolIf (boolEq ok success) (option (failed tool) (reportKind ok (countOf j "typed") (countOf j "parsed")) (jsonAsArray (field j "diagnostics"))) (failed tool)) (jsonAsBool (field j "ok"))) (failed tool)
+def parseCheck : Bool -> Text -> Assessment := fun (success : Bool) (s : Text) => resultCase JsonErr Json Assessment (fun (_ : JsonErr) => failed tool) (inspectCheck success) (jsonParse s)
+def proofExit : Nat -> Bytes -> Bytes -> Assessment := fun (rc : Nat) (out err : Bytes) => boolIf (boolAnd (intEq (natToInt rc) 0) (bytesEq err b"")) (parseCheck true (decode out)) (boolIf (boolAnd (intEq (natToInt rc) 1) (boolAnd (bytesEq out b"") (textEq (atLine (decode err) 0) "prove: proof check failed"))) (parseCheck false (atLine (decode err) 1)) (failed tool))
+def assess : ProcResult -> Assessment := fun (pr : ProcResult) => fold proofExit (fun (_ : Nat) (_ _ : Bytes) => failed tool) (fun (_ : FsErr) => failed tool) (fun (_ _ : Bytes) => failed exhausted) (failed exhausted) pr
+def stageFailure : Reason -> ProcResult -> Reason := fun (why : Reason) (pr : ProcResult) => fold (fun (_ : Nat) (_ _ : Bytes) => why) (fun (_ : Nat) (_ _ : Bytes) => tool) (fun (_ : FsErr) => tool) (fun (_ _ : Bytes) => exhausted) exhausted pr
+
+def good : Bytes := b"{\"schema\":\"errand-check-v1\",\"ok\":true,\"counts\":{\"typed\":23,\"parsed\":23},\"diagnostics\":[]}\n"
+def bad : Bytes := b"prove: proof check failed\n{\"schema\":\"errand-check-v1\",\"ok\":false,\"counts\":{\"typed\":18,\"parsed\":23},\"diagnostics\":[{\"code\":\"PATH_END\",\"def\":\"lawBounded\"}]}\n\nlangc: PATH_END: lawBounded: mismatch\n"
+def wrongLaw : Bytes := b"prove: proof check failed\n{\"schema\":\"errand-check-v1\",\"ok\":false,\"counts\":{\"typed\":18,\"parsed\":23},\"diagnostics\":[{\"code\":\"PATH_END\",\"def\":\"lawOther\"}]}\n\nlangc: PATH_END: lawBounded: unrelated\n"
+def incomplete : Bytes := b"{\"schema\":\"errand-check-v1\",\"ok\":true,\"counts\":{\"typed\":22,\"parsed\":23},\"diagnostics\":[]}\n"
+
+def proofVerdicts : Path (Prod Assessment Assessment) (pair (assess (procExited 0 good b"")) (assess (procExited 1 b"" bad))) (pair (checked observed) (checked counterexample)) := refl
+def noFalseReceipt : Path (Prod Assessment (Prod Assessment (Prod Assessment Assessment))) (pair (assess (procExited 1 b"" wrongLaw)) (pair (assess (procExited 0 incomplete b"")) (pair (assess (procExited 1 good b"")) (assess (procExited 0 b"" bad))))) (pair (failed tool) (pair (failed tool) (pair (failed tool) (failed tool)))) := refl
+def driverFailures : Path (Prod Assessment (Prod Assessment (Prod Reason Reason))) (pair (assess (procTimedOut good bad)) (pair (assess procOver) (pair (stageFailure extract (procExited 1 b"" bad)) (stageFailure extract (procTimedOut b"" b""))))) (pair (failed exhausted) (pair (failed exhausted) (pair extract exhausted))) := refl
+
+-- The replay projection omits paths and tool timestamps.
+def Row : Type 0 := Prod Sha256Digest (Prod Sha256Digest (Prod Verdict Sha256Digest))
+def digestEqual : Sha256Digest -> Sha256Digest -> Bool := fun (a b : Sha256Digest) => bytesEq (sha256ToBytes a) (sha256ToBytes b)
+def passed : Verdict -> Bool := fun (v : Verdict) => either (fun (_ : Unit) => false) (fun (_ : Unit) => true) v
+def sameRow : Row -> Row -> Bool := fun (x y : Row) => boolAnd (digestEqual (first x) (first y)) (boolAnd (digestEqual (first (second x)) (first (second y))) (boolAnd (boolEq (passed (first (second (second x)))) (passed (first (second (second y))))) (digestEqual (second (second (second x))) (second (second (second y))))))
+def sample : Bytes -> Bytes -> Verdict -> Bytes -> Row := fun (op src : Bytes) (v : Verdict) (pairs : Bytes) => pair (sha256 op) (pair (sha256 src) (pair v (sha256 pairs)))
+def rowA : Row := sample b"edit" b"source" observed b"observations"
+def exactReplay : Path (Prod Bool (Prod Bool (Prod Bool (Prod Bool Bool)))) (pair (sameRow rowA rowA) (pair (sameRow rowA (sample b"other" b"source" observed b"observations")) (pair (sameRow rowA (sample b"edit" b"other" observed b"observations")) (pair (sameRow rowA (sample b"edit" b"source" counterexample b"observations")) (sameRow rowA (sample b"edit" b"source" observed b"other")))))) (pair true (pair false (pair false (pair false false)))) := refl
+
+def rowAt : List Row -> List Row -> Nat -> Bool := fun (xs ys : List Row) (i : Nat) => option false (fun (a : Row) => option false (sameRow a) (listGet ys i)) (listGet xs i)
+def positions : List Nat := cons 0 (cons 1 (cons 2 (cons 3 (cons 4 (cons 5 nil)))))
+def complete : List Row -> List Row -> Bool := fun (xs ys : List Row) => boolAnd (boolAnd (sizeIs Row 6 xs) (sizeIs Row 6 ys)) (fold (fun (i : Nat) (same : Bool) => boolAnd (rowAt xs ys i) same) true positions)
+def six : List Row := cons rowA (cons rowA (cons rowA (cons rowA (cons rowA (cons rowA nil)))))
+def everyRow : Path (Prod Bool (Prod Bool (Prod Bool Bool))) (pair (complete six six) (pair (complete nil nil) (pair (complete six (cons rowA six)) (complete six (cons rowA (cons rowA (cons rowA (cons rowA (cons rowA (cons (sample b"tail" b"source" observed b"observations") nil)))))))))) (pair true (pair false (pair false false))) := refl
+
+def reasonLabel : Reason -> Text := fun (r : Reason) => either (fun (x : Sum Unit Unit) => either (fun (_ : Unit) => "stale-input") (fun (_ : Unit) => "tool-refusal") x) (fun (x : Sum Unit (Sum Unit Unit)) => either (fun (_ : Unit) => "extraction-failed") (fun (y : Sum Unit Unit) => either (fun (_ : Unit) => "unsupported-semantics") (fun (_ : Unit) => "budget-exhausted") y) x) r
+def stamp : Bytes -> Text := fun (data : Bytes) => "sha256:{hexEncode (sha256ToBytes (sha256 data))}"
+def proofTag : Verdict -> Text := fun (v : Verdict) => boolIf (passed v) "Y" "N"
+def policies : Path (Prod (List Text) (Prod Text (Prod Text Text))) (pair (map reasonLabel (cons stale (cons tool (cons extract (cons unsupported (cons exhausted nil)))))) (pair (stamp b"abc") (pair (proofTag counterexample) (proofTag observed)))) (pair (cons "stale-input" (cons "tool-refusal" (cons "extraction-failed" (cons "unsupported-semantics" (cons "budget-exhausted" nil))))) (pair "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" (pair "N" "Y"))) := refl
+
+def allowedGrammar : List Text := cons "<" (cons "<=" (cons ">" (cons ">=" (cons "==" (cons "!=" nil)))))
+def rulesMatch : List Text -> Bool := fun (xs : List Text) => boolAnd (sizeIs Text 6 xs) (fold (fun (i : Nat) (same : Bool) => boolAnd same (option false (fun (v : Text) => option false (textEq v) (listGet allowedGrammar i)) (listGet xs i))) true positions)
+def grammarChecks : Path (Prod Bool (Prod Bool Bool)) (pair (rulesMatch (cons "<" (cons "<=" (cons ">" (cons ">=" (cons "==" (cons "!=" nil))))))) (pair (rulesMatch (cons "<" (cons "<=" (cons ">" (cons ">=" (cons "==" (cons "==" nil))))))) (rulesMatch (cons "<=" (cons "<" (cons ">" (cons ">=" (cons "==" (cons "!=" nil))))))))) (pair true (pair false false)) := refl
+
+def outcomeFor : Int -> Reason := fun (c : Int) => boolIf (intEq c 6) exhausted (boolIf (intEq c 7) unsupported tool)
+def statusCodes : Path (Prod Reason (Prod Reason Reason)) (pair (outcomeFor 2) (pair (outcomeFor 6) (outcomeFor 7))) (pair tool (pair exhausted unsupported)) := refl
+
+def rustFlags : Bytes -> List Bytes := fun (src : Bytes) => cons b"--edition=2021" (cons b"--crate-type=lib" (cons b"--crate-name" (cons b"counter" (cons b"-C" (cons b"overflow-checks=on" (cons src nil))))))
+def charonArgs : Bytes -> Bytes -> Bytes -> Bytes -> List Bytes := fun (bin sys out src : Bytes) => cons bin (cons b"rustc" (cons b"--sysroot" (cons sys (cons b"--opaque" (cons b"core" (cons b"--dest-file" (cons (bytesConcat out b"/input.llbc") (cons b"--" (cons b"--out-dir" (cons out (rustFlags src)))))))))))
+def extractionProfile : (bin sys out src : Bytes) -> Path (List Bytes) (charonArgs bin sys out src) (cons bin (cons b"rustc" (cons b"--sysroot" (cons sys (cons b"--opaque" (cons b"core" (cons b"--dest-file" (cons (bytesConcat out b"/input.llbc") (cons b"--" (cons b"--out-dir" (cons out (cons b"--edition=2021" (cons b"--crate-type=lib" (cons b"--crate-name" (cons b"counter" (cons b"-C" (cons b"overflow-checks=on" (cons src nil)))))))))))))))))) := fun (bin sys out src : Bytes) => refl
+
+def exactInput : Text -> Bytes -> Bool := fun (hash : Text) (blob : Bytes) => boolAnd (boolNot (bytesEq blob b"")) (textEq hash (stamp blob))
+def pinCases : Path (Prod Bool (Prod Bool Bool)) (pair (exactInput (stamp b"a") b"a") (pair (exactInput (stamp b"a") b"b") (exactInput "" b""))) (pair true (pair false false)) := refl
+
+-- Effects have a single failure exit. Commands take argument vectors.
+def Action : Type 0 := Script ExitCode
+def success : Action := scriptPure ExitCode (exitCodeOf 0)
+def interrupted : Interrupt -> Action := fun (_ : Interrupt) => exit ExitCode (exitCodeOf 130)
+def fail : Reason -> Text -> Action := fun (why : Reason) (message : Text) => scriptBind (Result StdioErr Unit) ExitCode (writeStderr (textToBytes "unresolved\t{reasonLabel why}\t{message}\n")) (fun (_ : Result StdioErr Unit) => scriptPure ExitCode (exitCodeOf 2))
+def say : Text -> Action := fun (line : Text) => scriptBind (Result StdioErr Unit) ExitCode (writeStdout (textToBytes "{line}\n")) (resultCase StdioErr Unit Action (fun (_ : StdioErr) => fail tool "stdout") (fun (_ : Unit) => success))
+def checkThen : Bool -> Reason -> Text -> Action -> Action := fun (ok : Bool) (why : Reason) (message : Text) (next : Action) => boolIf ok next (fail why message)
+def absolute : Bytes -> Bool := fun (b : Bytes) => boolAnd (textStartsWith "/" (decode b)) (boolAnd (textEq (decode b) (textReplace "\n" "" (decode b))) (textEq (decode b) (textReplace "\r" "" (decode b))))
+def pathOf : Bytes -> (FsPath -> Action) -> Action := fun (b : Bytes) (next : FsPath -> Action) => boolIf (absolute b) (option (fail tool "bad path") next (fsPath b)) (fail tool "expected absolute path")
+def child : Bytes -> Text -> Bytes := fun (dir : Bytes) (name : Text) => bytesConcat dir (textToBytes "/{name}")
+def read : Bytes -> Nat -> (Bytes -> Action) -> Action := fun (file : Bytes) (cap : Nat) (next : Bytes -> Action) => pathOf file (fun (f : FsPath) => scriptBind (Capped FsErr Bytes) ExitCode (fsRead f cap) (fun (r : Capped FsErr Bytes) => fold next (fail exhausted "read {decode file}") (fun (_ : FsErr) => fail tool "read {decode file}") r))
+def fsEnd : Bytes -> Action -> Result FsErr Unit -> Action := fun (file : Bytes) (next : Action) => resultCase FsErr Unit Action (fun (_ : FsErr) => fail tool "write {decode file}") (fun (_ : Unit) => next)
+def save : Bytes -> Bytes -> Action -> Action := fun (path data : Bytes) (next : Action) => pathOf path (fun (f : FsPath) => scriptBind (Result FsErr Unit) ExitCode (fsWrite f data) (fsEnd path next))
+def storeText : Bytes -> Text -> Text -> Action -> Action := fun (dir : Bytes) (file s : Text) => save (child dir file) (textToBytes s)
+def fresh : Bytes -> Action -> Action := fun (path : Bytes) (next : Action) => pathOf path (fun (f : FsPath) => scriptBind (Result FsErr Unit) ExitCode (fsMkdir f false) (fsEnd path next))
+def arg : List Bytes -> Nat -> (Bytes -> Action) -> Action := fun (args : List Bytes) (i : Nat) (next : Bytes -> Action) => option (fail tool "missing argument") (fun (b : Bytes) => pathOf b (fun (_ : FsPath) => next b)) (listGet args i)
+def io : Nat -> (List Bytes -> Action) -> Entry := fun (budget : Nat) (body : List Bytes -> Action) => entryOf budget 0 (scriptBind (List Bytes) ExitCode argv body) interrupted
+
+-- Assemble the observation reader only from checked source modules. The
+-- graph and LLBC remain data, even when they contain source-like strings.
+def assembleSources : Type 0 := (Bytes -> Action) -> Action
+def joinFile : Bytes -> assembleSources -> assembleSources := fun (file : Bytes) (tail : assembleSources) (k : Bytes -> Action) => read file 262144 (fun (b : Bytes) => tail (fun (rest : Bytes) => k (bytesConcat b (bytesConcat b"\n" rest))))
+def assembleList : List Bytes -> assembleSources := fun (paths : List Bytes) => fold joinFile (fun (k : Bytes -> Action) => k b"") paths
+def interpreterFiles : List Text := cons "theory/graph.lang" (cons "theory/types.lang" (cons "theory/decode.lang" (cons "theory/frame.lang" (cons "theory/semantics.lang" nil))))
+def observerSource : Bytes -> Bytes -> assembleSources := fun (repo graph : Bytes) => assembleList (listAppend (map (child graph) interpreterFiles) (cons (child repo "m1/observe.lang") (cons (child repo "m1/bind.lang") nil)))
+def assembleArgs : List Bytes -> Action := fun (args : List Bytes) => arg args 0 (fun (repo : Bytes) => arg args 1 (fun (graph : Bytes) => arg args 2 (fun (dest : Bytes) => fresh dest (observerSource repo graph (fun (data : Bytes) => save (child dest "observer.lang") data (say (stamp data)))))))
+def assemble : Entry := entryOf 4194304 0 (scriptBind (List Bytes) ExitCode argv assembleArgs) interrupted
+
+-- Keep both byte streams, including failures. Only an ordinary exit
+-- can be evidence. The status distinguishes a signal from an exit code.
+def Termination : Type 0 := Sum Nat (Sum Nat (Sum Unit (Sum Unit Unit)))
+def Trace : Type 0 := Prod Termination (Prod Bytes Bytes)
+def exited : Nat -> Termination := fun (n : Nat) => inl n
+def signalled : Nat -> Termination := fun (n : Nat) => inr (inl n)
+def launch : Termination := inr (inr (inl unit))
+def timed : Termination := inr (inr (inr (inl unit)))
+def capped : Termination := inr (inr (inr (inr unit)))
+def trace : Termination -> Bytes -> Bytes -> Trace := fun (status : Termination) (out err : Bytes) => pair status (pair out err)
+def traceOf : ProcResult -> Trace := fun (p : ProcResult) => fold (fun (n : Nat) => trace (exited n)) (fun (n : Nat) => trace (signalled n)) (fun (_ : FsErr) => trace launch b"" b"") (trace timed) (trace capped b"" b"") p
+def rawExits : (n : Nat) -> (out err : Bytes) -> Path (Prod Trace Trace) (pair (traceOf (procExited n out err)) (traceOf (procTimedOut out err))) (pair (trace (exited n) out err) (trace timed out err)) := fun (n : Nat) (out err : Bytes) => refl
+
+-- Require the independent extraction to agree with the rust entry.
+def agreement : Verdict -> Verdict -> Bool := fun (a b : Verdict) => boolEq (passed a) (passed b)
+def corroborate : Path (Prod Bool (Prod Bool (Prod Bool Bool))) (pair (agreement observed observed) (pair (agreement observed counterexample) (pair (agreement counterexample observed) (agreement counterexample counterexample)))) (pair true (pair false (pair false true))) := refl
+
+def policyFault : Bytes -> Reason := fun (err : Bytes) => boolIf (bytesEq err b"m1: stale-input\n") stale (boolIf (bytesEq err b"m1: unsupported-semantics\n") unsupported (boolIf (bytesEq err b"m1: budget-exhausted\n") exhausted tool))
+def policyFaults : Path (Prod Reason (Prod Reason (Prod Reason Reason))) (pair (policyFault b"m1: stale-input\n") (pair (policyFault b"m1: unsupported-semantics\n") (pair (policyFault b"m1: budget-exhausted\n") (policyFault b"m1: unexpected\n")))) (pair stale (pair unsupported (pair exhausted tool))) := refl
+
+def frozenClaims : Text := "sha256:469d3c06c12103b99e4aa89216cc594a6696d1c4199f55765243afeb591db399"
+def frozenDriver : Text := "sha256:14cec639b62630c62dcddc86cc1210315149a375702d5db8ecfe63c01a2a5d31"
+def frozenSource : Text := "sha256:3cc0f2dbbbdda2eaad25e7a2278fc0925aeb92776cab9fd8d24ea5b92a36bd2d"
+def editOf : Text -> Json := fun (s : Text) => resultCase JsonErr Json Json (fun (_ : JsonErr) => jsonNull) (fun (j : Json) => field j "edit") (jsonParse s)
+def symbol : Text -> Text := fun (s : Text) => string (editOf s) "to"
+def editRead : Path (Prod Text (Prod Text Text)) (pair (symbol "\{\"edit\":\{\"to\":\"==\"}}") (pair (symbol "malformed") (symbol "\{\"to\":\"!=\"}"))) (pair "==" (pair "" "")) := refl
+
+def decimal : Nat -> Text := fun (n : Nat) => intToText (natToInt n)
+def termination : Termination -> Text := fun (t : Termination) => either (fun (rc : Nat) => "exit {decimal rc}") (fun (x : Sum Nat (Sum Unit (Sum Unit Unit))) => either (fun (n : Nat) => "signal {decimal n}") (fun (y : Sum Unit (Sum Unit Unit)) => either (fun (_ : Unit) => "launch") (fun (z : Sum Unit Unit) => either (fun (_ : Unit) => "timeout") (fun (_ : Unit) => "output-limit") z) y) x) t
+def argsText : List Bytes -> Text := fun (words : List Bytes) => fold (fun (b : Bytes) (tail : Text) => "{jsonPrint (jsonText (decode b))}\n{tail}") "" words
+def commandInfo : Bytes -> List Bytes -> Bytes -> Trace -> Text := fun (dir : Bytes) (words : List Bytes) (stdin : Bytes) (t : Trace) => "{termination (first t)}\nstdin {stamp stdin}\nstdout {stamp (first (second t))}\nstderr {stamp (second (second t))}\ncwd {decode dir}\n{argsText words}"
+def retain : Bytes -> Text -> Text -> Trace -> Action -> Action := fun (out : Bytes) (stage info : Text) (t : Trace) (next : Action) => save (child out "{stage}.stdout") (first (second t)) (save (child out "{stage}.stderr") (second (second t)) (storeText out "{stage}.run" info next))
+def Log : Type 0 := Prod ProcResult Text
+def logCall : Bytes -> Text -> Bytes -> List Bytes -> Bytes -> (Log -> Action) -> ProcResult -> Action := fun (out : Bytes) (stage : Text) (dir : Bytes) (words : List Bytes) (stdin : Bytes) (k : Log -> Action) (p : ProcResult) => (fun (info : Text) => retain out stage info (traceOf p) (k (pair p (stamp (textToBytes info))))) (commandInfo dir words stdin (traceOf p))
+def rustEnvironment : Bytes -> CmdSpec -> Option CmdSpec := fun (home : Bytes) (spec : CmdSpec) => option none (cmdWithEnv b"PATH" (bytesConcat home b"/.cargo/bin:/usr/bin:/bin")) (cmdWithEnv b"HOME" home spec)
+def environment : Option Bytes -> CmdSpec -> Option CmdSpec := fun (home : Option Bytes) (base : CmdSpec) => option (some (cmdClearEnv base)) (fun (h : Bytes) => rustEnvironment h (cmdClearEnv base)) home
+def invokeFor : Option Bytes -> Bytes -> Text -> Bytes -> List Bytes -> Bytes -> (Log -> Action) -> Action := fun (home : Option Bytes) (out : Bytes) (stage : Text) (dir : Bytes) (words : List Bytes) (stdin : Bytes) (k : Log -> Action) => pathOf dir (fun (cwd : FsPath) => option (fail tool "command {stage}") (fun (base : CmdSpec) => option (fail tool "cwd {stage}") (fun (spec : CmdSpec) => scriptBind ProcResult ExitCode (procRun spec stdin) (logCall out stage dir words stdin k)) (option none (cmdWithCwd cwd) (environment home base))) (cmdSpec words (durationOf 180000000000) 1048576 262144))
+def invoke : Bytes -> Text -> Bytes -> List Bytes -> Bytes -> (Log -> Action) -> Action := invokeFor none
+def exitOr : Action -> Int -> Reason -> Text -> (Bytes -> Text -> Action) -> Log -> Action := fun (problem : Action) (code : Int) (why : Reason) (stage : Text) (k : Bytes -> Text -> Action) (log : Log) => fold (fun (rc : Nat) (out _ : Bytes) => boolIf (intEq (natToInt rc) code) (k out (second log)) problem) (fun (_ : Nat) (_ _ : Bytes) => problem) (fun (_ : FsErr) => problem) (fun (_ _ : Bytes) => problem) problem (first log)
+def requireExit : Int -> Reason -> Text -> (Bytes -> Text -> Action) -> Log -> Action := fun (code : Int) (why : Reason) (stage : Text) (k : Bytes -> Text -> Action) (log : Log) => exitOr (fail (stageFailure why (first log)) stage) code why stage k log
+def capture : Bytes -> Text -> Bytes -> List Bytes -> Bytes -> Reason -> (Bytes -> Text -> Action) -> Action := fun (out : Bytes) (stage : Text) (dir : Bytes) (words : List Bytes) (stdin : Bytes) (why : Reason) (k : Bytes -> Text -> Action) => invoke out stage dir words stdin (requireExit 0 why stage k)
+def probeArgs : List Bytes -> Action := fun (xs : List Bytes) => arg xs 0 (fun (home : Bytes) => arg xs 1 (fun (dest : Bytes) => fresh dest (invokeFor (some home) dest "probe" dest (cons (child home ".cargo/bin/charon") (cons b"toolchain-path" nil)) b"" (requireExit 0 tool "probe" (fun (out : Bytes) (_ : Text) => say (decode out))))))
+def probe : Entry := entryOf 4194304 0 (scriptBind (List Bytes) ExitCode argv probeArgs) interrupted
+
+-- Pin the entire external interpretation, including the extractor and
+-- quoted proof driver. No upstream example directory enters this list.
+def Pin : Type 0 := Prod Text Text
+def claimsPin : Pin := pair "counter.lang" frozenClaims
+def sourcePin : Pin := pair "counter.rs" frozenSource
+def driverPin : Pin := pair "theory/prove.lang" frozenDriver
+def harnessPins : List Pin := cons driverPin (cons (pair "src/rust_llbc_graph.lang" "sha256:05e92a79ae8fc9b340cf1410f3027e63c4c02c0b04aad0263ba6c024f46df8d1") (cons (pair "theory/graph.lang" "sha256:1051cd492853f645b74dfc89a11d4693faea8db462c674d587f2e8251cb12aec") (cons (pair "theory/types.lang" "sha256:ded1b4e7f49f220c4f8bd492142b1f1c19db17fe46bcecf7044160a2b183fd30") (cons (pair "theory/decode.lang" "sha256:bf02669670be2f18fa74985fae09c6bea1e893a57c20877e10d75c9b07fe0ee6") (cons (pair "theory/frame.lang" "sha256:f845006dcc2ba05e38a1c0b32b8d61897a33eca1ff9316bfe48ce42afc7ed9b7") (cons (pair "theory/semantics.lang" "sha256:2a15c944eecb5517e1644df487573bb66d5062162a16a5692d631db010ed5ba9") nil))))))
+def fixturePins : List Pin := cons sourcePin (cons claimsPin nil)
+def pinsFor : List Pin := listAppend fixturePins harnessPins
+def checksOut : Pin -> Bytes -> Bool := fun (pin : Pin) (contents : Bytes) => exactInput (second pin) contents
+def exactCopy : (name digest : Text) -> (contents : Bytes) -> Path Bool (checksOut (pair name digest) contents) (exactInput digest contents) := fun (name digest : Text) (contents : Bytes) => refl
+
+-- The run descriptor uses distinct fields in fixed order. Commit to the
+-- exact bytes of the full checksums, the reader and the assumptions.
+def Freeze : Type 0 := Prod Sha256Digest (Prod Sha256Digest Sha256Digest)
+def freezeOf : Bytes -> Bytes -> Bytes -> Freeze := fun (tools reader assumptions : Bytes) => pair (sha256 tools) (pair (sha256 reader) (sha256 assumptions))
+def commitsAll : (tools reader assumptions : Bytes) -> Path Freeze (freezeOf tools reader assumptions) (pair (sha256 tools) (pair (sha256 reader) (sha256 assumptions))) := fun (tools reader assumptions : Bytes) => refl
+
+def checkedPatch : Bytes -> Bool := fun (d : Bytes) => textStartsWith "--- a/counter.rs\n+++ b/counter.rs\n@@ -" (decode d)
+def patchNames : Path (Prod Bool (Prod Bool Bool)) (pair (checkedPatch b"--- a/counter.rs\n+++ b/counter.rs\n@@ -1 +1 @@\n-a\n+b\n") (pair (checkedPatch b"--- a/counter.lang\n+++ b/counter.rs\n@@ -1 +1 @@\n-a\n+b\n") (checkedPatch b""))) (pair true (pair false false)) := refl
+
+-- Directory creation is exclusive. Effects never visit upstream examples.
+def Setup : Type 0 := Prod FsPath (Prod FsPath (Prod FsPath FsPath))
+def repoDir : Setup -> Bytes := fun (s : Setup) => fsPathBytes (first s)
+def graphDir : Setup -> Bytes := fun (s : Setup) => fsPathBytes (first (second s))
+def homeDir : Setup -> Bytes := fun (s : Setup) => fsPathBytes (first (second (second s)))
+def vendorDir : Setup -> Bytes := fun (s : Setup) => fsPathBytes (second (second (second s)))
+def errand : Setup -> Bytes := fun (s : Setup) => child (homeDir s) ".local/bin/langc"
+def charon : Setup -> Bytes := fun (s : Setup) => child (homeDir s) ".cargo/bin/charon"
+def adapter : Setup -> Bytes := fun (s : Setup) => child (repoDir s) "build/m1"
+def fixture : Setup -> Bytes := fun (s : Setup) => child (repoDir s) "test/fixtures/m1"
+def atArg : List Bytes -> Nat -> (FsPath -> Action) -> Action := fun (xs : List Bytes) (i : Nat) (k : FsPath -> Action) => option (fail tool "missing argument") (fun (b : Bytes) => pathOf b k) (listGet xs i)
+def configured : (Setup -> Bytes -> Action) -> List Bytes -> Action := fun (k : Setup -> Bytes -> Action) (xs : List Bytes) => checkThen (sizeIs Bytes 5 xs) tool "expected REPO GRAPH HOME VENDOR FRESH" (atArg xs 0 (fun (repo : FsPath) => atArg xs 1 (fun (graph : FsPath) => atArg xs 2 (fun (home : FsPath) => atArg xs 3 (fun (vendor : FsPath) => arg xs 4 (fun (dest : Bytes) => fresh dest (k (pair repo (pair graph (pair home vendor))) dest)))))))
+
+def guardedRead : Bytes -> Pin -> (Bytes -> Action) -> Action := fun (dir : Bytes) (pin : Pin) (next : Bytes -> Action) => read (child dir (first pin)) 262144 (fun (data : Bytes) => checkThen (checksOut pin data) stale (first pin) (next data))
+def verifyPins : Bytes -> List Pin -> Action -> Action := fun (dir : Bytes) (pins : List Pin) (done : Action) => fold (fun (p : Pin) (next : Action) => guardedRead dir p (fun (_ : Bytes) => next)) done pins
+def copyPins : Bytes -> Bytes -> List Pin -> Action -> Action := fun (src dir : Bytes) (pins : List Pin) (done : Action) => fold (fun (p : Pin) (next : Action) => guardedRead src p (fun (data : Bytes) => save (child dir (first p)) data next)) done pins
+def shaCmd : List Bytes := cons b"/usr/bin/shasum" (cons b"-a" (cons b"256" nil))
+def wordsOf : Text -> List Bytes := fun (s : Text) => map textToBytes (textSplit " " s)
+def below : Bytes -> Text -> List Bytes := fun (dir : Bytes) (names : Text) => map (child dir) (textSplit " " names)
+def executables : Setup -> List Bytes := fun (s : Setup) => listAppend (below (homeDir s) ".cargo/bin/charon .cargo/bin/charon-driver .cargo/bin/rustup .cargo/bin/fd .local/bin/langc .local/bin/tcc") (listAppend (below (repoDir s) "build/m1 build/langc build/shared.c build/search.inc examples/search.lang m1/run.lang m1/observe.lang m1/bind.lang m1/assumptions.txt Makefile") (below b"/usr/bin" "shasum diff patch sort cc make sqlite3"))
+def hashPaths : Setup -> List Bytes -> List Bytes -> List Bytes := fun (s : Setup) (extra roots : List Bytes) => cons (child (homeDir s) ".cargo/bin/fd") (listAppend (wordsOf "--absolute-path --no-ignore --hidden --type f --threads 1") (listAppend extra (cons b"." (listAppend roots (cons b"-X" shaCmd)))))
+def rustManifest : Setup -> Bytes -> List Bytes := fun (s : Setup) (sys : Bytes) => hashPaths s (wordsOf "--exclude src --exclude rustc-src") (below sys "bin lib")
+def buildManifest : Setup -> List Bytes := fun (s : Setup) => hashPaths s nil (listAppend (below (vendorDir s) "rust tree-sitter") (below (repoDir s) "src gen"))
+def pinText : Sha256Digest -> Text := fun (h : Sha256Digest) => "sha256:{hexEncode (sha256ToBytes h)}"
+def pinLines : List Pin -> Text := fun (pins : List Pin) => fold (fun (p : Pin) (rest : Text) => "{second p}  {first p}\n{rest}") "" pins
+def descriptor : Freeze -> Bytes -> Text := fun (f : Freeze) (sys : Bytes) => "repair-m1-v1\nsysroot {decode sys}\ntools {pinText (first f)}\nreader {pinText (first (second f))}\nassumptions {pinText (second (second f))}\n{pinLines pinsFor}"
+def Bundle : Type 0 := Prod Setup (Prod FsPath (Prod Bytes (Prod Bytes (Prod Text Text))))
+def settings : Bundle -> Setup := fun (b : Bundle) => first b
+def sysroot : Bundle -> Bytes := fun (b : Bundle) => fsPathBytes (first (second b))
+def checksums : Bundle -> Bytes := fun (b : Bundle) => first (second (second b))
+def observer : Bundle -> Bytes := fun (b : Bundle) => first (second (second (second b)))
+def profile : Bundle -> Text := fun (b : Bundle) => first (second (second (second (second b))))
+def observerPin : Bundle -> Pin := fun (b : Bundle) => pair "observer.lang" (second (second (second (second (second b)))))
+def checkTools : Bundle -> Bytes -> Text -> Action -> Action := fun (b : Bundle) (dir : Bytes) (stage : Text) (next : Action) => capture dir stage dir (listAppend shaCmd (wordsOf "-c --quiet -")) (checksums b) stale (fun (out : Bytes) (_ : Text) => checkThen (bytesEq out b"") stale "unexpected manifest reply" next)
+
+def keepBundle : Setup -> Bytes -> FsPath -> Bytes -> Bytes -> Bytes -> (Bundle -> Action) -> Action := fun (s : Setup) (dir : Bytes) (sys : FsPath) (tools reader assumptions : Bytes) (k : Bundle -> Action) => (fun (info : Text) => (fun (b : Bundle) => save (child dir "toolchain.sha256") tools (save (child dir "observer.lang") reader (save (child dir "assumptions.txt") assumptions (storeText dir "profile.txt" info (storeText dir "profile.sha256" "{profile b}\n" (checkTools b dir "verify" (k b))))))) (pair s (pair sys (pair tools (pair reader (pair (stamp (textToBytes info)) (stamp reader))))))) (descriptor (freezeOf tools reader assumptions) (fsPathBytes sys))
+def freezeTools : Setup -> Bytes -> FsPath -> (Bundle -> Action) -> Action := fun (s : Setup) (dir : Bytes) (sys : FsPath) (k : Bundle -> Action) => capture dir "executables" dir (listAppend shaCmd (executables s)) b"" tool (fun (bins : Bytes) (_ : Text) => capture dir "sysroot" dir (rustManifest s (fsPathBytes sys)) b"" tool (fun (rust : Bytes) (_ : Text) => capture dir "build" dir (buildManifest s) b"" tool (fun (build : Bytes) (_ : Text) => checkThen (boolAnd (boolNot (bytesEq rust b"")) (boolNot (bytesEq build b""))) tool "empty toolchain" (capture dir "sort" dir (cons b"/usr/bin/sort" nil) (bytesConcat bins (bytesConcat rust build)) tool (fun (tools : Bytes) (_ : Text) => observerSource (repoDir s) (graphDir s) (fun (reader : Bytes) => read (child (repoDir s) "m1/assumptions.txt") 8192 (fun (a : Bytes) => keepBundle s dir sys tools reader a k)))))))
+def pinRun : Setup -> Bytes -> (Bundle -> Action) -> Action := fun (s : Setup) (dir : Bytes) (k : Bundle -> Action) => verifyPins (fixture s) fixturePins (verifyPins (graphDir s) harnessPins (invokeFor (some (homeDir s)) dir "toolchain" dir (cons (charon s) (cons b"toolchain-path" nil)) b"" (requireExit 0 tool "toolchain" (fun (out : Bytes) (_ : Text) => pathOf (textToBytes (textTrim (decode out))) (fun (sys : FsPath) => freezeTools s dir sys k)))))
+def freezeOnly : Setup -> Bytes -> Action := fun (s : Setup) (dir : Bytes) => pinRun s dir (fun (b : Bundle) => say (profile b))
+def freeze : Entry := entryOf 33554432 0 (scriptBind (List Bytes) ExitCode argv (configured freezeOnly)) interrupted
+
+-- Failure to extract is distinct from a counterexample. These labels
+-- come from the fixed external driver. Unrecognized output fails closed.
+def containsLabel : Text -> Text -> Bool := fun (s name : Text) => boolNot (textEq s (textReplace name "" s))
+def limitMessage : Text -> Bool := fun (s : Text) => boolOr (containsLabel s "timed out") (boolOr (containsLabel s "over limit") (boolOr (containsLabel s "exceeds") (boolOr (containsLabel s "exceeded") (containsLabel s "OOM"))))
+def driverFault : Text -> Reason := fun (s : Text) => boolIf (limitMessage s) exhausted (boolIf (boolOr (textStartsWith "prove: Charon failed:" s) (textStartsWith "prove: graph extractor failed:" s)) extract tool)
+def nestedFaults : Path (Prod Reason (Prod Reason (Prod Reason Reason))) (pair (driverFault "prove: Charon failed: bad crate") (pair (driverFault "prove: graph extractor timed out") (pair (driverFault "prove: checker output over limit") (driverFault "prove: wrong law")))) (pair extract (pair exhausted (pair exhausted tool))) := refl
+
+-- Read the three words of the pinned law. A different shape is stale.
+def BoundedWords : Type 0 := Prod Int (Prod Int Int)
+def sampleWords : BoundedWords := pair 5 (pair 8 4294967295)
+def sampleClaim : Text := "def lawBounded : Path (Prod LOutcome (Prod LOutcome LOutcome)) (pair (boundAt 4 8) (pair (boundAt 9 8) (boundAt 4294967295 4294967295))) (pair (lOk (lWord 5)) (pair (lOk (lWord 8)) (lOk (lWord 4294967295)))) := refl"
+def claimWordAt : List Text -> Nat -> Option Int := fun (parts : List Text) (index : Nat) => option none (fun (part : Text) => option none (fun (s : Text) => option none (fun (n : Int) => boolIf (boolAnd (intLe 0 n) (intLe n 4294967295)) (some n) none) (textToInt s)) (listGet (textSplit ")" part) 0)) (listGet parts index)
+def boundedDeclaration : BoundedWords -> Text := fun (ws : BoundedWords) => "def lawBounded : Path (Prod LOutcome (Prod LOutcome LOutcome)) (pair (boundAt 4 8) (pair (boundAt 9 8) (boundAt 4294967295 4294967295))) (pair (lOk (lWord {intToText (first ws)})) (pair (lOk (lWord {intToText (first (second ws))})) (lOk (lWord {intToText (second (second ws))})))) := refl"
+def claimWords : Text -> Option BoundedWords := fun (line : Text) => (fun (parts : List Text) => option none (fun (a : Int) => option none (fun (b : Int) => option none (fun (c : Int) => (fun (ws : BoundedWords) => boolIf (textEq line (boundedDeclaration ws)) (some ws) none) (pair a (pair b c))) (claimWordAt parts 3)) (claimWordAt parts 2)) (claimWordAt parts 1)) (textSplit "(lWord " line)
+def claimReadings : BoundedWords -> Bytes := fun (ws : BoundedWords) => textToBytes "4,8\t{intToText (first ws)}\n9,8\t{intToText (first (second ws))}\n4294967295,4294967295\t{intToText (second (second ws))}\n"
+def claimCases : Path (Prod (Option BoundedWords) (Prod (Option BoundedWords) (Prod (Option BoundedWords) (Prod (Option BoundedWords) (Option BoundedWords))))) (pair (claimWords sampleClaim) (pair (claimWords (textReplace "lWord 5" "lWord 0" sampleClaim)) (pair (claimWords (textReplace "lWord 8" "lWord 4294967296" sampleClaim)) (pair (claimWords (textReplace "boundAt 9" "boundAt 7" sampleClaim)) (claimWords ""))))) (pair (some sampleWords) (pair (some (pair 0 (pair 8 4294967295))) (pair none (pair none none)))) := refl
+def wordsOnWire : (a b c : Int) -> Path Bytes (claimReadings (pair a (pair b c))) (textToBytes "4,8\t{intToText a}\n9,8\t{intToText b}\n4294967295,4294967295\t{intToText c}\n") := fun (a b c : Int) => refl
+def validWord : Text -> Bool := fun (s : Text) => boolOr (textEq s "panic") (option false (fun (n : Int) => boolAnd (textEq s (intToText n)) (boolAnd (intLe 0 n) (intLe n 4294967295))) (textToInt s))
+def observedRange : Path (Prod Bool (Prod Bool (Prod Bool (Prod Bool (Prod Bool Bool))))) (pair (validWord "0") (pair (validWord "4294967295") (pair (validWord "4294967296") (pair (validWord "-1") (pair (validWord "panic") (validWord "unsupported")))))) (pair true (pair true (pair false (pair false (pair true false))))) := refl
+def readLine : Text -> Text -> Bool := fun (label line : Text) => (fun (v : Text) => boolAnd (textEq line "{label}\t{v}") (validWord v)) (textReplace "{label}\t" "" line)
+def readout : Text -> Bool := fun (s : Text) => boolAnd (textEq s "{atLine s 0}\n{atLine s 1}\n{atLine s 2}\n") (boolAnd (readLine "4,8" (atLine s 0)) (boolAnd (readLine "9,8" (atLine s 1)) (readLine "4294967295,4294967295" (atLine s 2))))
+def sampleReadings : Bytes := b"4,8\t5\n9,8\t8\n4294967295,4294967295\t4294967295\n"
+def malformedReadings : Path (Prod Bool (Prod Bool (Prod Bool Bool))) (pair (readout (decode sampleReadings)) (pair (readout "4,8\t5\n9,8\t8\n4294967295,9\tpanic\n") (pair (readout "4,8\t5\n9,8\t8\n4294967295,4294967295\tpanic\n\n") (readout "4,8\t5\n9,8\t8\n4294967295,4294967295\tunsupported\n")))) (pair true (pair false (pair false false))) := refl
+def agreesWithClaim : BoundedWords -> Verdict -> Bytes -> Bool := fun (ws : BoundedWords) (v : Verdict) (data : Bytes) => boolAnd (readout (decode data)) (boolEq (passed v) (bytesEq data (claimReadings ws)))
+def readingAgreement : Path (Prod Bool (Prod Bool (Prod Bool (Prod Bool Bool)))) (pair (agreesWithClaim sampleWords observed sampleReadings) (pair (agreesWithClaim sampleWords observed b"4,8\t5\n9,8\t8\n4294967295,4294967295\tpanic\n") (pair (agreesWithClaim sampleWords counterexample sampleReadings) (pair (agreesWithClaim sampleWords counterexample b"4,8\t5\n9,8\t8\n4294967295,4294967295\tpanic\n") (agreesWithClaim sampleWords counterexample b""))))) (pair true (pair false (pair false (pair true false)))) := refl
+def actualAgreement : (ws : BoundedWords) -> (v : Verdict) -> (data : Bytes) -> Path Bool (agreesWithClaim ws v data) (boolAnd (readout (decode data)) (boolEq (passed v) (bytesEq data (claimReadings ws)))) := fun (ws : BoundedWords) (v : Verdict) (data : Bytes) => refl
+
+def ReceiptKey : Type 0 := Prod Sha256Digest (Prod Sha256Digest Verdict)
+def keyFor : Bytes -> Bytes -> Verdict -> ReceiptKey := fun (candidate evidence : Bytes) (v : Verdict) => pair (sha256 candidate) (pair (sha256 evidence) v)
+def eventToken : ReceiptKey -> Bytes := fun (key : ReceiptKey) => textToBytes "{proofTag (second (second key))}{pinText (first (second key))}"
+def labelsEvidence : (src proof : Bytes) -> (v : Verdict) -> Path Bytes (eventToken (keyFor src proof v)) (textToBytes "{proofTag v}{stamp proof}") := fun (src proof : Bytes) (v : Verdict) => refl
+
+def boundStatus : Json -> Verdict -> Bool := fun (j : Json) (v : Verdict) => boolAnd (textEq (string j "observation") (proofTag v)) (option false (boolEq (boolNot (passed v))) (jsonAsBool (field j "pending")))
+def statusAgrees : Text -> Verdict -> Bool := fun (s : Text) (v : Verdict) => resultCase JsonErr Json Bool (fun (_ : JsonErr) => false) (fun (j : Json) => boundStatus j v) (jsonParse s)
+def pendingCases : Path (Prod Bool (Prod Bool (Prod Bool (Prod Bool Bool)))) (pair (statusAgrees "\{\"observation\":\"Y\",\"pending\":false}" observed) (pair (statusAgrees "\{\"observation\":\"N\",\"pending\":true}" counterexample) (pair (statusAgrees "\{\"observation\":\"N\",\"pending\":false}" counterexample) (pair (statusAgrees "\{\"observation\":\"N\",\"pending\":false}" observed) (statusAgrees "\{\"observation\":\"Y\"}" observed))))) (pair true (pair true (pair false (pair false false)))) := refl
+
+-- Each run gets independent copies and an empty directory for the
+-- stdin-only adapter. No law, driver or observer is a writable site.
+def fixtureWords : Bytes -> Option BoundedWords := fun (data : Bytes) => (fun (lines : List Text) => boolIf (sizeIs Text 1 lines) (option none claimWords (listGet lines 0)) none) (fold (fun (line : Text) (rest : List Text) => boolIf (textStartsWith "def lawBounded " line) (cons line rest) rest) nil (textLines (decode data)))
+def uniqueClaim : Path (Prod (Option BoundedWords) (Prod (Option BoundedWords) (Option BoundedWords))) (pair (fixtureWords (textToBytes "header\n{sampleClaim}\nend\n")) (pair (fixtureWords (textToBytes "{sampleClaim}\n{sampleClaim}\n")) (fixtureWords (textToBytes "-- {sampleClaim}\n")))) (pair (some sampleWords) (pair none none)) := refl
+def Work : Type 0 := Prod Bundle FsPath
+def root : Work -> Bytes := fun (w : Work) => fsPathBytes (second w)
+def controlDir : Work -> Bytes := fun (w : Work) => child (root w) "fixed"
+def searchDir : Work -> Bytes := fun (w : Work) => child (root w) "empty"
+def frozen : Work -> Action -> Action := fun (w : Work) => verifyPins (controlDir w) (cons (observerPin (first w)) pinsFor)
+def withClaim : Work -> (BoundedWords -> Action) -> Action := fun (w : Work) (k : BoundedWords -> Action) => guardedRead (controlDir w) claimsPin (fun (data : Bytes) => option (fail stale "expected exactly one bounded claim") k (fixtureWords data))
+def matchReadings : Work -> Verdict -> Bytes -> Action -> Action := fun (w : Work) (v : Verdict) (pairs : Bytes) (next : Action) => withClaim w (fun (ws : BoundedWords) => checkThen (agreesWithClaim ws v pairs) tool "readings disagree" next)
+def prepareRun : Work -> Action -> Action := fun (w : Work) (next : Action) => (fun (base : Bytes) (b : Bundle) => fresh (searchDir w) (fresh base (fresh (child base "theory") (fresh (child base "src") (copyPins (graphDir (settings b)) base harnessPins (copyPins (fixture (settings b)) base fixturePins (save (child base "observer.lang") (observer b) (frozen w (withClaim w (fun (ws : BoundedWords) => save (child (root w) "claim.tsv") (claimReadings ws) next)))))))))) (controlDir w) (first w)
+
+def langc : Work -> Bytes := fun (w : Work) => errand (settings (first w))
+def runVector : Work -> Text -> Text -> List Bytes -> List Bytes := fun (w : Work) (file entry : Text) (args : List Bytes) => cons (langc w) (cons b"run" (cons (child (controlDir w) file) (cons (textToBytes entry) args)))
+def sourceAt : Bytes -> Bytes := fun (dir : Bytes) => child dir "counter.rs"
+def claimsAt : Work -> Bytes := fun (w : Work) => child (controlDir w) "counter.lang"
+def llbcAt : Bytes -> Bytes := fun (dir : Bytes) => child dir "input.llbc"
+def graphAt : Bytes -> Bytes := fun (dir : Bytes) => child dir "graph.json"
+def rustVector : Work -> Bytes -> List Bytes := fun (w : Work) (dir : Bytes) => runVector w "theory/prove.lang" "rust" (cons (langc w) (cons (charon (settings (first w))) (cons b"counter" (cons (sourceAt dir) (cons (claimsAt w) nil)))))
+def graphVector : Work -> Bytes -> List Bytes := fun (w : Work) (dir : Bytes) => runVector w "src/rust_llbc_graph.lang" "main" (cons b"--compact" (cons b"--" (cons (llbcAt dir) nil)))
+def directVector : Work -> Bytes -> List Bytes := fun (w : Work) (dir : Bytes) => runVector w "theory/prove.lang" "main" (cons (langc w) (cons (graphAt dir) (cons (llbcAt dir) (cons (claimsAt w) nil))))
+def unresolved : Bytes -> Text -> Reason -> Action := fun (dir : Bytes) (stage : Text) (why : Reason) => storeText dir "unresolved.txt" "phase {stage}\nreason {reasonLabel why}\nno law verdict or proof\n" (fail why stage)
+def standardError : Log -> Bytes := fun (log : Log) => second (second (traceOf (first log)))
+def proofResult : Bytes -> Text -> (Verdict -> Text -> Action) -> Log -> Action := fun (dir : Bytes) (stage : Text) (k : Verdict -> Text -> Action) (log : Log) => resultCase Reason Verdict Action (fun (_ : Reason) => unresolved dir stage (stageFailure (driverFault (decode (standardError log))) (first log))) (fun (v : Verdict) => k v (second log)) (assess (first log))
+def invokeRust : Work -> Bytes -> Text -> Bytes -> List Bytes -> (Log -> Action) -> Action := fun (w : Work) (dir : Bytes) (stage : Text) (cwd : Bytes) (cmd : List Bytes) => invokeFor (some (homeDir (settings (first w)))) dir stage cwd cmd b""
+def rustProof : Work -> Bytes -> (Verdict -> Text -> Action) -> Action := fun (w : Work) (dir : Bytes) (k : Verdict -> Text -> Action) => invokeRust w dir "rust" (controlDir w) (rustVector w dir) (proofResult dir "rust" k)
+def directProof : Work -> Bytes -> (Verdict -> Text -> Action) -> Action := fun (w : Work) (dir : Bytes) (k : Verdict -> Text -> Action) => invoke dir "direct" (controlDir w) (directVector w dir) b"" (proofResult dir "direct" k)
+def observerFault : ProcResult -> Reason := fun (p : ProcResult) => fold (fun (rc : Nat) (_ _ : Bytes) => outcomeFor (natToInt rc)) (fun (_ : Nat) (_ _ : Bytes) => tool) (fun (_ : FsErr) => tool) (fun (_ _ : Bytes) => exhausted) exhausted p
+def readerCommand : Bytes -> Bytes -> List Bytes := fun (bin reader : Bytes) => cons bin (cons b"--engine" (cons b"eval" (cons b"run" (cons reader (cons b"actual" nil)))))
+def readerEngine : (bin reader : Bytes) -> Path (List Bytes) (readerCommand bin reader) (cons bin (cons b"--engine" (cons b"eval" (cons b"run" (cons reader (cons b"actual" nil)))))) := fun (bin reader : Bytes) => refl
+def observe : Work -> Bytes -> (Bytes -> Text -> Action) -> Action := fun (w : Work) (dir : Bytes) (k : Bytes -> Text -> Action) => invoke dir "readings" dir (readerCommand (langc w) (child (controlDir w) "observer.lang")) b"" (fun (log : Log) => exitOr (unresolved dir "readings" (observerFault (first log))) 0 tool "readings" k log)
+def gate : Bytes -> Text -> Reason -> (Bytes -> Text -> Action) -> Log -> Action := fun (dir : Bytes) (stage : Text) (why : Reason) (k : Bytes -> Text -> Action) (log : Log) => exitOr (unresolved dir stage (stageFailure why (first log))) 0 why stage k log
+def extractBoth : Work -> Bytes -> (Bytes -> Bytes -> Text -> Text -> Action) -> Action := fun (w : Work) (dir : Bytes) (k : Bytes -> Bytes -> Text -> Text -> Action) => invokeRust w dir "charon" dir (charonArgs (charon (settings (first w))) (sysroot (first w)) dir (sourceAt dir)) (gate dir "charon" extract (fun (_ : Bytes) (c : Text) => read (llbcAt dir) 1048576 (fun (llbc : Bytes) => invoke dir "graph" (controlDir w) (graphVector w dir) b"" (gate dir "graph" extract (fun (graph : Bytes) (g : Text) => checkThen (boolAnd (boolNot (bytesEq llbc b"")) (boolNot (bytesEq graph b""))) extract "empty extraction" (save (graphAt dir) graph (k llbc graph c g)))))))
+def unchanged : Bytes -> Bytes -> Nat -> Action -> Action := fun (path expected : Bytes) (limit : Nat) (next : Action) => read path limit (fun (actual : Bytes) => checkThen (bytesEq actual expected) stale "changed {decode path}" next)
+def preflight : Work -> Bytes -> Action -> Action := fun (w : Work) (dir : Bytes) (next : Action) => fresh dir (guardedRead (controlDir w) sourcePin (fun (src : Bytes) => save (sourceAt dir) src (rustProof w dir (fun (v : Verdict) (hash : Text) => checkThen (boolNot (passed v)) stale "baseline did not fail at lawBounded" (unchanged (sourceAt dir) src 8192 (frozen w (storeText dir "preflight.txt" "profile {profile (first w)}\nsource {stamp src}\ncommand {hash}\nPATH_END lawBounded\n" next)))))))
+
+-- Read the external record back before using its vote.
+def KeyFields : Type 0 := Prod Text (Prod Text (Prod Text Text))
+def matches : Json -> KeyFields -> Bool := fun (j : Json) (keys : KeyFields) => boolAnd (textEq (string j "profile") (first keys)) (boolAnd (textEq (string j "candidate") (first (second keys))) (boolAnd (textEq (string j "record") (first (second (second keys)))) (textEq (string j "scope") (second (second (second keys))))))
+def rightFields : KeyFields := pair "p" (pair "c" (pair "e" "external"))
+def fieldTest : KeyFields -> Bool := fun (keys : KeyFields) => resultCase JsonErr Json Bool (fun (_ : JsonErr) => false) (fun (j : Json) => matches j keys) (jsonParse "\{\"profile\":\"p\",\"candidate\":\"c\",\"record\":\"e\",\"scope\":\"external\"}")
+def boundFields : Path (Prod Bool (Prod Bool (Prod Bool (Prod Bool Bool)))) (pair (fieldTest rightFields) (pair (fieldTest (pair "stale" (second rightFields))) (pair (fieldTest (pair "p" (pair "stale" (pair "e" "external")))) (pair (fieldTest (pair "p" (pair "c" (pair "stale" "external")))) (fieldTest (pair "p" (pair "c" (pair "e" "proof")))))))) (pair true (pair false (pair false (pair false false)))) := refl
+
+def Trial : Type 0 := Prod Row (Prod Text (Prod ReceiptKey Bytes))
+def trialOf : Text -> Bytes -> Verdict -> Bytes -> Bytes -> Trial := fun (op : Text) (dst : Bytes) (v : Verdict) (obs evidence : Bytes) => pair (sample (textToBytes op) dst v obs) (pair op (pair (keyFor dst evidence v) obs))
+def vote : Trial -> Bytes := fun (t : Trial) => eventToken (first (second (second t)))
+def opText : Trial -> Text := fun (t : Trial) => first (second t)
+def verdict : Trial -> Verdict := fun (t : Trial) => first (second (second (first t)))
+def readings : Trial -> Bytes := fun (t : Trial) => second (second (second t))
+def candidateKey : Trial -> Sha256Digest := fun (t : Trial) => first (second (first t))
+def viewTrial : Trial -> Prod Row (Prod Bytes (Prod Verdict Bytes)) := fun (t : Trial) => pair (first t) (pair (vote t) (pair (verdict t) (readings t)))
+def projection : (op : Text) -> (dst obs evidence : Bytes) -> (v : Verdict) -> Path (Prod Row (Prod Bytes (Prod Verdict Bytes))) (viewTrial (trialOf op dst v obs evidence)) (pair (sample (textToBytes op) dst v obs) (pair (textToBytes "{proofTag v}{stamp evidence}") (pair v obs))) := fun (op : Text) (dst obs evidence : Bytes) (v : Verdict) => refl
+
+def expectedFields : Bundle -> Trial -> KeyFields := fun (b : Bundle) (t : Trial) => pair (profile b) (pair (pinText (candidateKey t)) (pair (pinText (first (second (first (second (second t)))))) "external"))
+def exactReceipt : Bundle -> Trial -> Bytes -> Bool := fun (b : Bundle) (t : Trial) (data : Bytes) => resultCase JsonErr Json Bool (fun (_ : JsonErr) => false) (fun (j : Json) => boolAnd (matches j (expectedFields b t)) (boolAnd (boundStatus j (verdict t)) (boolAnd (textEq (string j "law") frozenClaims) (textEq (string j "harness") frozenDriver)))) (jsonParse (decode data))
+
+def policyCall : Work -> Bytes -> Text -> List Bytes -> Bytes -> (Bytes -> Text -> Action) -> Action := fun (w : Work) (dir : Bytes) (stage : Text) (args : List Bytes) (stdin : Bytes) (k : Bytes -> Text -> Action) => invoke dir stage (searchDir w) (cons (adapter (settings (first w))) (cons (textToBytes stage) (cons b"bounded" (cons (textToBytes (profile (first w))) args)))) stdin (fun (log : Log) => gate dir stage (policyFault (standardError log)) k log)
+def recordArgs : Bytes -> Trial -> List Bytes := fun (src : Bytes) (t : Trial) => cons (textToBytes (opText t)) (cons (textToBytes (decimal (bytesLen src))) (cons (textToBytes frozenClaims) (cons (textToBytes frozenDriver) (cons (vote t) nil))))
+def recordTrial : Work -> Bytes -> Bytes -> Bytes -> Trial -> Action -> Action := fun (w : Work) (dir src dst : Bytes) (t : Trial) (next : Action) => policyCall w dir "record" (recordArgs src t) (bytesConcat src dst) (fun (data : Bytes) (_ : Text) => checkThen (exactReceipt (first w) t data) stale "external record" (save (child dir "receipt.json") data next))
+
+def contextLine : Work -> Text -> Bytes -> Text -> Text := fun (w : Work) (op : Text) (dst : Bytes) (origin : Text) => "repair-m1-external-v1\nprofile {profile (first w)}\nsource {frozenSource}\noperation {stamp (textToBytes op)}\ncandidate {stamp dst}\nclaims {frozenClaims}\ndriver {frozenDriver}\norigin {origin}\n"
+def evidenceLine : Verdict -> Bytes -> Bytes -> Bytes -> Text -> Text -> Text -> Text -> Text -> Text := fun (v : Verdict) (llbc graph pairs : Bytes) (rust direct c g obs : Text) => "llbc {stamp llbc}\ngraph {stamp graph}\nreadings {stamp pairs}\nrust {rust}\ndirect {direct}\ncharon {c}\nextractor {g}\nobserver {obs}\nverdict {proofTag v}\nclaim lawBounded\nscope three fixed inputs only\npending {boolIf (passed v) "none-in-scope" "lawBounded"}\n"
+def finishTrial : Work -> Bytes -> Text -> Bytes -> Verdict -> Bytes -> Bytes -> (Trial -> Action) -> Action := fun (w : Work) (dir : Bytes) (op : Text) (dst : Bytes) (v : Verdict) (pairs evidence : Bytes) (k : Trial -> Action) => (fun (t : Trial) => save (child dir "evidence.txt") evidence (unchanged (child dir "operation.json") (textToBytes op) 4096 (guardedRead (controlDir w) sourcePin (fun (src : Bytes) => read (sourceAt dir) 8192 (fun (actual : Bytes) => checkThen (bytesEq actual dst) stale "candidate changed" (recordTrial w dir src actual t (k t))))))) (trialOf op dst v pairs evidence)
+
+-- Run both proof paths on every row. Even identical graphs are regenerated.
+def inspectTrial : Work -> Bytes -> Text -> Bytes -> Text -> (Trial -> Action) -> Action := fun (w : Work) (dir : Bytes) (op : Text) (dst : Bytes) (origin : Text) (k : Trial -> Action) => save (child dir "operation.json") (textToBytes op) (frozen w (unchanged (sourceAt dir) dst 8192 (rustProof w dir (fun (v : Verdict) (rust : Text) => unchanged (sourceAt dir) dst 8192 (extractBoth w dir (fun (llbc graph : Bytes) (c g : Text) => directProof w dir (fun (again : Verdict) (direct : Text) => checkThen (agreement v again) tool "proof paths disagree" (observe w dir (fun (pairs : Bytes) (obs : Text) => matchReadings w v pairs (frozen w (unchanged (llbcAt dir) llbc 1048576 (unchanged (graphAt dir) graph 1048576 (finishTrial w dir op dst v pairs (textToBytes (textConcat (contextLine w op dst origin) (evidenceLine v llbc graph pairs rust direct c g obs))) k)))))))))))))
+def evaluateOp : Work -> Bytes -> Text -> (Trial -> Action) -> Action := fun (w : Work) (dir : Bytes) (op : Text) (k : Trial -> Action) => fresh dir (guardedRead (controlDir w) sourcePin (fun (src : Bytes) => policyCall w dir "apply" (cons (textToBytes op) nil) src (fun (dst : Bytes) (origin : Text) => checkThen (boolEq (bytesEq src dst) (textEq (symbol op) (string (editOf op) "from"))) stale "baseline identity" (save (sourceAt dir) dst (inspectTrial w dir op dst origin k)))))
+
+-- The selector sees only bound verdicts in the grammar order.
+def winners : List Trial -> List Trial := fun (rows : List Trial) => fold (fun (t : Trial) (acc : List Trial) => boolIf (passed (verdict t)) (cons t acc) acc) nil rows
+def choiceAgrees : Text -> List Trial -> Bool := fun (chosen : Text) (rows : List Trial) => boolAnd (sizeIs Trial 1 (winners rows)) (option false (fun (t : Trial) => textEq chosen (opText t)) (listGet (winners rows) 0))
+def dummy : Text -> Verdict -> Trial := fun (op : Text) (v : Verdict) => trialOf op b"data" v b"pairs" b"proof"
+def winnerCases : Path (Prod Bool (Prod Bool (Prod Bool (Prod Bool Bool)))) (pair (choiceAgrees "y" (cons (dummy "x" counterexample) (cons (dummy "y" observed) nil))) (pair (choiceAgrees "z" (cons (dummy "y" observed) nil)) (pair (choiceAgrees "x" (cons (dummy "x" counterexample) nil)) (pair (choiceAgrees "y" (cons (dummy "y" observed) (cons (dummy "x" observed) nil))) (choiceAgrees "" nil))))) (pair true (pair false (pair false (pair false false)))) := refl
+
+def Schedule : Type 0 := List Text
+def baselines : Schedule -> Schedule := fun (ops : Schedule) => fold (fun (op : Text) (rest : Schedule) => boolIf (textEq (string (editOf op) "from") (symbol op)) (cons op rest) rest) nil ops
+def exactOrder : Schedule -> Bool := fun (ops : Schedule) => boolAnd (rulesMatch (map symbol ops)) (sizeIs Text 1 (baselines ops))
+def mockOp : Text -> Text := fun (x : Text) => "\{\"edit\":\{\"from\":\"!=\",\"to\":\"{x}\"}}"
+def scheduleLaw : Path (Prod Bool (Prod Bool Bool)) (pair (exactOrder (map mockOp allowedGrammar)) (pair (exactOrder (map mockOp (cons ">" allowedGrammar))) (exactOrder (map mockOp (cons "<" (cons "<=" (cons ">" (cons ">=" (cons "==" (cons "==" nil)))))))))) (pair true (pair false false)) := refl
+
+def rowSummary : Trial -> Text := fun (t : Trial) => "{symbol (opText t)}\t{proofTag (verdict t)}\n{decode (readings t)}"
+def summaryLaw : Path Text (rowSummary (trialOf (mockOp "!=") b"s" counterexample b"abc\n" b"cmd")) "!=\tN\nabc\n" := refl
+def resultRows : List Trial -> Text := fun (ts : List Trial) => fold (fun (t : Trial) (tail : Text) => textConcat (rowSummary t) tail) "" ts
+def trialRows : List Trial -> List Row := fun (ts : List Trial) => map (fun (t : Trial) => first t) ts
+def Finished : Type 0 := Prod Trial (List Trial)
+def edits : List Trial -> Text := fun (xs : List Trial) => fold (fun (t : Trial) (tail : Text) => "{opText t}\n{tail}") "" xs
+def agrees : Finished -> Finished -> Bool := fun (x y : Finished) => boolAnd (sameRow (first (first x)) (first (first y))) (boolAnd (textEq (edits (second x)) (edits (second y))) (boolAnd (textEq (resultRows (second x)) (resultRows (second y))) (complete (trialRows (second x)) (trialRows (second y)))))
+def synthetic : Trial := dummy "x" observed
+def sixTrials : List Trial := cons synthetic (cons synthetic (cons synthetic (cons synthetic (cons synthetic (cons synthetic nil)))))
+def fake : Finished := pair synthetic sixTrials
+def twoPasses : Path (Prod Bool (Prod Bool (Prod Bool Bool))) (pair (agrees fake fake) (pair (agrees fake (pair (dummy "z" observed) sixTrials)) (pair (agrees fake (pair (dummy "x" counterexample) sixTrials)) (agrees fake (pair synthetic nil))))) (pair true (pair false (pair false false))) := refl
+
+def Batch : Type 0 := (List Trial -> Action) -> Action
+def visit : Work -> Schedule -> Nat -> Batch -> Batch := fun (w : Work) (plan : Schedule) (i : Nat) (tail : Batch) (k : List Trial -> Action) => option (fail exhausted "schedule") (fun (op : Text) => evaluateOp w (child (root w) "row-{decimal i}") op (fun (t : Trial) => tail (fun (ts : List Trial) => k (cons t ts)))) (listGet plan i)
+def runAll : Work -> Schedule -> Batch := fun (w : Work) (plan : Schedule) => fold (visit w plan) (fun (k : List Trial -> Action) => k nil) positions
+def selectRow : Work -> List Trial -> (Finished -> Action) -> Action := fun (w : Work) (trials : List Trial) (k : Finished -> Action) => guardedRead (controlDir w) sourcePin (fun (src : Bytes) => policyCall w (root w) "choose" (map vote trials) src (fun (choice : Bytes) (_ : Text) => option (fail tool "missing winner") (fun (winner : Trial) => checkThen (boolAnd (choiceAgrees (textTrim (decode choice)) trials) (bytesEq choice (textToBytes "{opText winner}\n"))) tool "mismatched winner" (save (child (root w) "selected.json") choice (storeText (root w) "results.tsv" (resultRows trials) (k (pair winner trials))))) (listGet (winners trials) 0)))
+def search : Work -> (Finished -> Action) -> Action := fun (w : Work) (k : Finished -> Action) => guardedRead (controlDir w) sourcePin (fun (src : Bytes) => policyCall w (root w) "plan" (cons b"6" nil) src (fun (commands : Bytes) (_ : Text) => (fun (ops : Schedule) => checkThen (exactOrder ops) stale "grammar, scope or baseline" (runAll w ops (fun (ts : List Trial) => checkThen (bytesEq commands (textToBytes (edits ts))) stale "incomplete enumeration" (selectRow w ts k)))) (textLines (decode commands))))
+
+def diffVector : Work -> Bytes -> List Bytes := fun (w : Work) (dir : Bytes) => listAppend (wordsOf "/usr/bin/diff -u -L a/counter.rs -L b/counter.rs") (cons (sourceAt (controlDir w)) (cons (sourceAt dir) nil))
+def patchVector : Bytes -> List Bytes := fun (dir : Bytes) => listAppend (wordsOf "/usr/bin/patch -s -f -F 0 -p1") (cons (sourceAt dir) nil)
+def applyDiff : Work -> Trial -> Bytes -> Bytes -> Bytes -> Action -> Action := fun (w : Work) (t : Trial) (dir dst patch : Bytes) (next : Action) => fresh dir (guardedRead (controlDir w) sourcePin (fun (src : Bytes) => save (sourceAt dir) src (capture dir "patch" dir (patchVector dir) patch tool (fun (_ : Bytes) (origin : Text) => unchanged (sourceAt dir) dst 8192 (inspectTrial w dir (opText t) dst origin (fun (actual : Trial) => checkThen (sameRow (first actual) (first t)) stale "patched trial" (unchanged (child (root w) "selected.diff") patch 32768 next)))))))
+def emitDiff : Work -> Trial -> Bytes -> Action -> Action := fun (w : Work) (t : Trial) (dir : Bytes) (next : Action) => fresh dir (guardedRead (controlDir w) sourcePin (fun (src : Bytes) => policyCall w dir "apply" (cons (textToBytes (opText t)) nil) src (fun (dst : Bytes) (_ : Text) => checkThen (digestEqual (sha256 dst) (candidateKey t)) stale "selected candidate" (save (sourceAt dir) dst (invoke dir "diff" dir (diffVector w dir) b"" (requireExit 1 tool "diff" (fun (patch : Bytes) (_ : Text) => checkThen (checkedPatch patch) tool "patch header" (save (child (root w) "selected.diff") patch (applyDiff w t (child (root w) "patched") dst patch next)))))))))
+def runOnce : Work -> (Finished -> Action) -> Action := fun (w : Work) (k : Finished -> Action) => fresh (root w) (prepareRun w (preflight w (child (root w) "baseline") (search w (fun (result : Finished) => emitDiff w (first result) (child (root w) "selected") (frozen w (checkTools (first w) (root w) "close" (k result)))))))
+def doRun : Bundle -> Bytes -> (Finished -> Action) -> Action := fun (b : Bundle) (dir : Bytes) (k : Finished -> Action) => pathOf dir (fun (p : FsPath) => runOnce (pair b p) k)
+def conclusion : Bundle -> Bytes -> Finished -> Finished -> Action := fun (b : Bundle) (dir : Bytes) (firstPass replay : Finished) => checkThen (agrees firstPass replay) stale "replay differs" (read (child dir "first/selected.diff") 32768 (fun (patch : Bytes) => unchanged (child dir "replay/selected.diff") patch 32768 (verifyPins (fixture (settings b)) fixturePins (verifyPins (graphDir (settings b)) harnessPins (storeText dir "comparison.txt" "profile {profile b}\nrows 6\nedits {stamp (textToBytes (edits (second replay)))}\nresults {stamp (textToBytes (resultRows (second replay)))}\nselected {pinText (candidateKey (first replay))}\ndiff {stamp patch}\nstop grammar exhausted\nmatched operations, candidate hashes, observations, verdicts, selection and applied diffs\n" (say "profile {profile b}\n{resultRows (second firstPass)}matched all six rows and both diff rechecks"))))))
+def execute : Setup -> Bytes -> Action := fun (s : Setup) (dir : Bytes) => pinRun s dir (fun (b : Bundle) => doRun b (child dir "first") (fun (original : Finished) => doRun b (child dir "replay") (conclusion b dir original)))
+def main : Entry := entryOf 134217728 0 (scriptBind (List Bytes) ExitCode argv (configured execute)) interrupted

@@ -115,6 +115,51 @@ static int refusals(const char *manifest, const char *dir, int builds, int argc,
   return ok;
 }
 
+static int read_guest(const char *path, char *text, size_t cap) {
+  FILE *f = fopen(path, "rb");
+  int ok;
+  if (f == NULL)
+    return 0;
+  ok = read_result(f, text, cap);
+  return fclose(f) == 0 && ok && text[0] != 0;
+}
+
+/* Change just the grammar for the order law. The other controls extend
+   the good guest, so a missing dependency cannot mask a bad endpoint. */
+static int search_overlays(void) {
+  static const struct { const char *path; char *fault; int grammar; } cases[] = {
+    {"test/s6/overlays/grammar.lang", "PATH_END: seedOrder", 1},
+    {"test/s6/overlays/application.lang", "PATH_END: wrongType", 0},
+    {"test/s6/overlays/blocks.lang", "PATH_END: otherBlocks", 0},
+    {"test/s6/overlays/receipt.lang", "PATH_END: wrongReceipt", 0},
+    {"test/s6/overlays/wrong-edit.lang", "PATH_END: unrelatedEdit", 0}
+  };
+  static char good[TEXT_MAX], combined[TEXT_MAX], overlay[4096];
+  char path[] = "build/search-control.lang";
+  const char *start, *end;
+  size_t i;
+  if (!read_guest("examples/search.lang", good, sizeof good))
+    return 0;
+  start = strstr(good, "def searchGrammar :");
+  end = strstr(good, "def searchBudget :");
+  if (start == NULL || end == NULL || end <= start)
+    return 0;
+  for (i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+    int n;
+    if (!read_guest(cases[i].path, overlay, sizeof overlay))
+      return 0;
+    n = cases[i].grammar
+      ? snprintf(combined, sizeof combined, "%.*s%s\n%s", (int)(start - good), good, overlay, end)
+      : snprintf(combined, sizeof combined, "%s\n%s", good, overlay);
+    if (n < 0 || (size_t)n >= sizeof combined || !write_source(path, combined) ||
+        !check(path, cases[i].fault) || !reject_build(path, cases[i].fault)) {
+      fprintf(stderr, "search control failed %s\n", cases[i].path);
+      return 0;
+    }
+  }
+  return puts("M1 grammar, application, blocks, receipt and edit refusals passed") >= 0;
+}
+
 static int prepare(void) {
   char deep[2048];
   size_t i, n = 0;
@@ -956,7 +1001,7 @@ static int regressions(void) {
 }
 
 int main(int argc, char **argv) {
-  int i, j;
+  int i, j, k;
   if (!prepare())
     return 1;
   for (i = 1; i < argc && strcmp(argv[i], "--") != 0; i++)
@@ -968,9 +1013,15 @@ int main(int argc, char **argv) {
     continue;
   if (j == i + 1 || j >= argc - 1)
     return 2;
+  for (k = j + 1; k < argc && strcmp(argv[k], "--") != 0; k++)
+    continue;
+  if (k == j + 1 || k >= argc - 1)
+    return 2;
   printf("checked %d positive guest files\n", i - 1);
   if (!refusals("test/s2/refuse/expect.txt", "test/s2/refuse/", 1, j - i - 1, argv + i + 1) ||
-      !refusals("test/s3/refuse/expect.txt", "test/s3/refuse/", 1, argc - j - 1, argv + j + 1) ||
+      !refusals("test/s3/refuse/expect.txt", "test/s3/refuse/", 1, k - j - 1, argv + j + 1) ||
+      !refusals("test/s6/refuse/expect.txt", "test/s6/refuse/", 1, argc - k - 1, argv + k + 1) ||
+      !search_overlays() ||
       !refusals("test/parse/expect.txt", "test/parse/", 0, 0, NULL) ||
       !refusals("test/check/expect.txt", "test/check/", 0, 0, NULL) ||
       !refusals("test/legacy.txt", "", 0, 0, NULL) ||

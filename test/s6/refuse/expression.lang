@@ -1,0 +1,3 @@
+def m1ParsedTerm : (p : Program rust) -> (g : Context rust p) ->
+  (t : Ty rust) -> Syntax rust -> Expression rust p g t :=
+  fun p g t tree => scoped rust p g t tree

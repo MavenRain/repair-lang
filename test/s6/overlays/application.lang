@@ -1,0 +1,2 @@
+def wrongType : (p : Program rust) -> (e : Edit rust p) -> (blocks : Digest32) ->
+  Application p e blocks p (editContext e) rustWord blocks := fun p e blocks => refl

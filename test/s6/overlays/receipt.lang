@@ -1,0 +1,4 @@
+def wrongReceipt : (p : Program rust) -> (e : Edit rust p) -> (q r : Program rust) ->
+  (s : Specification rust) -> (claim : Obligation rust s) ->
+  Digest32 -> Receipt p e q s claim := fun p e q r s claim key =>
+    pack (pair e (pair r claim)) (pair refl (pair key (succeeded Observation (inr key))))

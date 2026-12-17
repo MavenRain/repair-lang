@@ -1,0 +1,3 @@
+def m1ParsedHole : (p : Program rust) -> (g : Context rust p) ->
+  (t : Ty rust) -> Bytes -> Location rust p g t :=
+  fun p g t b => writable rust p g t b
