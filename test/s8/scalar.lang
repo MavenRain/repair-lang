@@ -1,0 +1,8 @@
+-- Check both control arms and a full word at the scalar boundary.
+def checkedSum : Nat -> Nat -> Nat -> Nat := fun a b fallback =>
+  option fallback (fun (ok : AddFits a b) => natAdd a b ok) (addFits a b)
+def atBoundary : Nat -> Nat -> Nat -> Prod Nat Nat := fun a b fallback =>
+  pair (checkedSum a b fallback) (natSub a b)
+law def sumBranches : (fallback : Nat) -> Path (Prod (Prod Nat Nat) (Prod Nat Nat))
+  (pair (atBoundary 2 9 fallback) (atBoundary 18446744073709551615 1 fallback))
+  (pair (pair 11 0) (pair fallback 18446744073709551614)) := fun fallback => refl

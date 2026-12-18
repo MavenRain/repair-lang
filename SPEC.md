@@ -477,6 +477,24 @@ and verdicts in the public claim. Retain complete private inputs for
 whole-search replay. Each evidence record states the scope of the run
 and its reliance on external tools.
 
+S8 implements the [RXT1 private trace and public statement](docs/EXECUTION.md).
+An expected pin comes from the trusted checker and indexer before
+proving. Bind the exact program, library, guards, emitted artifacts,
+frozen law inputs, tool transcript and ordered constraints. A matching
+public verifier must check the entire [STARK and FRI proof](docs/STARK.md)
+before assigning proof status to the indexed execution. Creation of
+a recording, private replay or proof generation cannot supply it.
+Keep the private recording single-use. Record again for another proof.
+
+The current profiles cover a bounded scalar export, a checked role
+call or a complete pair of S7 passes. A single role can report failure
+or an exhausted budget. Keep failed claims open. Refuse unsupported
+entries, partial searches, unbound records and over-limit traces.
+The bounds, trusted preprocessing and hash-model assumptions apply to
+every verdict. The proof checks repair-lang on committed values.
+Rust, extraction, host tool correctness and law adequacy stay outside.
+The SHA-512 proof profile leaves all SHA-256 store identities intact.
+
 ### Compiler interface and adoption (R9)
 
 Under the [adoption brief](design/ADOPTION.md), S15 provides one

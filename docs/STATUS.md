@@ -8,6 +8,7 @@ S4 added the [checked SQLite store](STORE.md).
 S5 checks a [typed comparison replacement](M0.md) at a supplied site.
 S6 [finds the Rust site, checks six candidates and replays the repair](M1.md).
 S7 [compiles the checked search to Wasm and Errand](TARGETS.md).
+S8 [records and proves bounded executions](EXECUTION.md).
 [Validation](VALIDATION.md) gives the checkers and the limits of each
 result.
 
@@ -57,7 +58,15 @@ three pairs in the supported LLBC fragment.
   and replay. A generated Errand verifier repeats all six checks on
   fresh copies. The two passes matched every edit, candidate hash,
   observation, verdict, selection and applied diff. The saved calls
-  also matched in Wasmtime. Failed extractions give no proof status.
+  also matched in Wasmtime. A failed extraction cannot close a Rust claim.
+- [S8](EXECUTION.md) checks an indexed scalar or role call or a
+  complete two-pass search. It can prove that a role returned a failure.
+  Only a successful check with the trusted pin verifies that execution.
+  The compiler and input reader are trusted. Rust, extraction, host
+  tools and law adequacy are outside the proof. The
+  [security analysis](STARK.md) gives conditional bounds and open
+  questions about the concrete hash transcript. There is no audited
+  quantum security level or benchmark score.
 - Two twisted finite monoids pass, including a noncommutative example.
   Under an explicit observation `(F, act)`, `Reversible` checks both
   inverse equations on a non-identity step and `Independent` checks a
@@ -73,6 +82,7 @@ three pairs in the supported LLBC fragment.
 
 ## Next slices
 
-S8 and S9 cover execution proofs. The current traces record external
-checks. S10 starts issue-based localization. See the [remaining
+S9 adds Ligero over the same private trace. Support for programs
+outside the current profiles remains open. S10 starts issue-based
+localization. See the [remaining
 slices](PLAN.md#10-slices) for larger repairs, Lean and adoption.

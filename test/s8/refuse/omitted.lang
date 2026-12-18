@@ -1,0 +1,2 @@
+law def missingRow : Path (Option Reply)
+  (readReply (roleReplay 5 8 6 1 8 8 9 8 8 8 8 8 9 8 8 8)) (some (picked cmpGt)) := refl

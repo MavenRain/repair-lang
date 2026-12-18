@@ -1,0 +1,2 @@
+law def partialWinner : Path (Option Reply)
+  (readReply (roleReplay 6 8 14 1 8 8 9 8 8 8 8 8 9 8 8 8)) (some (picked cmpGt)) := refl

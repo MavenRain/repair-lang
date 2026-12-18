@@ -1,0 +1,6 @@
+law def lostDebt : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> (claim : Obligation rust s) -> (io : ToolPair) ->
+  (key : Digest32) -> Path (Option (Pending rust p e q s))
+  (second (second (first (second (second (traceRow p e q s claim io
+    (pack (pair e (pair q claim)) (pair refl (pair key (extractionFailed Observation)))))))))) none :=
+  fun p e q s claim io key => refl

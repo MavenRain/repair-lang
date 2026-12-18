@@ -19,3 +19,9 @@ Charon 0.1.225
   SHA-256 a15d6078729e8861fb9a41469b41b91861d5fbc8dae80c1b9f1d5014366242d4
 charon-driver for the same toolchain
   SHA-256 3a489f5fd505cecbaaa5f90098cd654a2e2e44b03d1650cdf816c4c5679f1364
+
+S8 execution checks on AArch64 Darwin
+OpenSSL 3.6.3 9 Jun 2026, libcrypto.3.dylib
+  SHA-256 a12805a18cd5e4f733fa8727b91afa08b587f9da5a760517cd79cb508a3a3f71
+The protocol uses SHA-512. The store still uses format 1 SHA-256.
+The recorder and prover need getentropy. See docs/EXECUTION.md.

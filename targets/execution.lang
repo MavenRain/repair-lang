@@ -1,0 +1,172 @@
+-- S8 observations after the checked policy and its compiler guards.
+-- A digest labels data. No constructor issues a Step or a Satisfies.
+def ProofHash : Type 0 := Prod Digest32 Digest32
+def CodeIdentity : Type 0 := Prod ProofHash (Prod ProofHash (Prod ProofHash ProofHash))
+def ToolPair : Type 0 := Prod ProofHash ProofHash
+def Disclosure : Type 0 := Outcome (Sum Unit (Sum Unit (Sum Marking FinalState)))
+def ClaimView : Type 0 := Prod CodeIdentity (Prod ProofHash (Prod ProofHash Disclosure))
+def Visible : Type 0 := Sum Unit (Sum Unit (Sum Marking FinalState))
+def conceal : Reply -> Disclosure := fun reply =>
+  fold (fun d => succeeded Visible
+    (either (fun winner => option (inr (inl unit)) (fun _ => inl unit) winner)
+      (fun other => inr (inr other)) d))
+    (staleRevision Visible) (toolRefusal Visible) (extractionFailed Visible)
+    (unsupportedSemantics Visible) (budgetExhausted Visible) reply
+
+def disclose : CodeIdentity -> ProofHash -> ProofHash -> Reply -> ClaimView :=
+  fun code lawHash inputs reply => pair code (pair lawHash (pair inputs (conceal reply)))
+
+law def noCandidateInClaim : (code : CodeIdentity) -> (lawHash inputs : ProofHash) ->
+  (op : CmpOp) -> Path ClaimView
+    (disclose code lawHash inputs (picked op))
+    (pair code (pair lawHash (pair inputs
+      (succeeded (Sum Unit (Sum Unit (Sum Marking FinalState))) (inl unit))))) :=
+  fun code lawHash inputs op => refl
+
+def ExecutionRow : (p : Program rust) -> Edit rust p -> Program rust ->
+  (s : Specification rust) -> Obligation rust s -> Type 0 :=
+  fun p e q s claim => Prod ToolPair (Linked p e q s claim)
+
+def traceRow : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> (claim : Obligation rust s) ->
+  ToolPair -> Receipt p e q s claim -> ExecutionRow p e q s claim :=
+  fun p e q s claim io r => pair io (retainRow p e q s claim r)
+
+law def rowAndDebt : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> (claim : Obligation rust s) -> (io : ToolPair) ->
+  (r : Receipt p e q s claim) -> Path (ExecutionRow p e q s claim)
+    (traceRow p e q s claim io r)
+    (pair io (pair r (pair (report p e q s claim r)
+      (linkEvent (second (second (payload r))))))) :=
+  fun p e q s claim io r => refl
+
+law def rowAcrossChecks : (p : Program rust) -> (e : Edit rust p) ->
+  (q r : Program rust) -> (change : Path (Program rust) q r) ->
+  (s t : Specification rust) -> (spec : Path (Specification rust) s t) ->
+  (a : Obligation rust s) -> (b : Obligation rust t) ->
+  (owe : PathP (fun i => Obligation rust (spec @ i)) a b) ->
+  (io : ToolPair) -> (key : Digest32) -> (event : External) ->
+  PathP (fun i => ExecutionRow p e (change @ i) (spec @ i) (owe @ i))
+    (traceRow p e q s a io (pack (pair e (pair q a)) (pair refl (pair key event))))
+    (traceRow p e r t b io (pack (pair e (pair r b)) (pair refl (pair key event)))) :=
+  fun p e q r change s t spec a b owe io key event i =>
+    traceRow p e (change @ i) (spec @ i) (owe @ i) io
+      (pack (pair e (pair (change @ i) (owe @ i))) (pair refl (pair key event)))
+
+-- Compose only with a common intermediate revision, under every action.
+def traceSteps : (p q r : Program rust) ->
+  Transformation rust p q -> Transformation rust q r ->
+  (F : Program rust -> Type 0) -> Action rust F -> F p -> F r :=
+  fun p q r a b F act start => compose rust p q r a b F act start
+
+law def traceComposition : (p q r : Program rust) ->
+  (a : Transformation rust p q) -> (b : Transformation rust q r) ->
+  (F : Program rust -> Type 0) -> (act : Action rust F) -> (start : F p) ->
+  Path (F r) (traceSteps p q r a b F act start) (b F act (a F act start)) :=
+  fun p q r a b F act start => refl
+
+def traceGate : Fin 7 -> Flag -> Nat -> Option Reply := fun budget allowed slot =>
+  readReply (roleSearch slot (finValue 7 budget) 6 (flagIf allowed 1 0) 2 1 0 1 2 3 4 5)
+
+law def traceOrder : Path (List (Option Reply))
+  (map (traceGate 6 flagYes) (cons 0 (cons 1 (cons 2 (cons 3 (cons 4 (cons 5 (cons 6 nil))))))))
+  (cons (some (picked cmpLt)) (cons (some (picked cmpLe)) (cons (some (picked cmpGt))
+   (cons (some (picked cmpGe)) (cons (some (picked cmpEq)) (cons (some (picked cmpNe))
+   (cons (some exhausted) nil))))))) := refl
+
+law def traceFilterAndBudget : (slot : Nat) -> Path (Prod (Option Reply) (Option Reply))
+  (pair (traceGate 6 flagNo slot) (traceGate 5 flagYes slot))
+  (pair (some (staleRevision Decision)) (some (budgetExhausted Decision))) :=
+  fun slot => refl
+
+def traceClose : Nat -> Nat -> Option Reply := fun final replayed =>
+  readReply (roleReplay 6 8 6 1 8 8 9 8 8 final 8 8 9 8 8 replayed)
+
+law def unresolvedReplay : Path (List (Option Reply))
+  (cons (traceClose 8 8) (cons (traceClose 12 12) (cons (traceClose 14 14)
+    (cons (traceClose 9 9) (cons (traceClose 8 12) nil)))))
+  (cons (some (picked cmpGt)) (cons (some (extractionFailed Decision))
+    (cons (some (budgetExhausted Decision)) (cons (some ambiguous)
+    (cons (some (staleRevision Decision)) nil))))) := refl
+
+-- The complete public header has eight digests. The role view above
+-- does not need the proof profile or the index. Only a verdict follows.
+def Header : Type 0 := Prod ProofHash
+  (Prod CodeIdentity (Prod ProofHash (Prod ProofHash ProofHash)))
+def VerdictView : Type 0 := Sum Unit (Sum Disclosure Unit)
+def Statement : Type 0 := Prod Header VerdictView
+
+def statementFor : Header -> Sum Unit (Sum Reply Unit) -> Statement :=
+  fun header result => pair header (either (fun _ => inl unit)
+    (either (fun reply => inr (inl (conceal reply))) (fun _ => inr (inr unit))) result)
+
+law def statementKinds : (h : Header) -> (reply : Reply) ->
+  Path (Prod Statement (Prod Statement Statement))
+    (pair (statementFor h (inl unit)) (pair
+      (statementFor h (inr (inl reply))) (statementFor h (inr (inr unit)))))
+    (pair (pair h (inl unit)) (pair (pair h (inr (inl (conceal reply))))
+      (pair h (inr (inr unit))))) :=
+  fun h reply => refl
+
+-- A private replay can return a matching row or fail. It cannot issue
+-- a proof or settle an outstanding obligation.
+def Reproduced : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> (debt : Obligation rust s) ->
+  ExecutionRow p e q s debt -> Type 0 :=
+  fun p e q s debt saved => Sigma (seen : ExecutionRow p e q s debt)
+    (Path (ExecutionRow p e q s debt) saved seen)
+
+def afterReplay : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> (debt : Obligation rust s) ->
+  (saved : ExecutionRow p e q s debt) -> Option (Reproduced p e q s debt saved) ->
+  Option (ExecutionRow p e q s debt) :=
+  fun p e q s debt saved checked => option none (fun matchRow => some (witness matchRow)) checked
+
+law def privateRecheck : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> (debt : Obligation rust s) ->
+  (saved seen : ExecutionRow p e q s debt) ->
+  (agrees : Path (ExecutionRow p e q s debt) saved seen) ->
+  Path (Prod (Option (ExecutionRow p e q s debt)) (Option (ExecutionRow p e q s debt)))
+    (pair (afterReplay p e q s debt saved (some (pack seen agrees)))
+          (afterReplay p e q s debt saved none))
+    (pair (some seen) none) :=
+  fun p e q s debt saved seen agrees => refl
+
+-- Replay the last receipt against itself with the same five earlier
+-- votes as traceClose. Retain the debt of this edit even if another wins.
+def RowResult : (p : Program rust) -> Edit rust p -> Program rust ->
+  Specification rust -> Type 0 := fun p e q s =>
+  Prod (Option (Pending rust p e q s)) (Option Reply)
+
+def closeRow : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> (claim : Obligation rust s) ->
+  ExecutionRow p e q s claim -> RowResult p e q s :=
+  fun p e q s claim row =>
+    (fun (retained : Prod (Report p e q s) Reply) =>
+      pair (second (second (first retained)))
+        (traceClose (replyWord (second retained)) (replyWord (second retained))))
+      (second (second row))
+
+def closeReceipt : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> (claim : Obligation rust s) ->
+  ToolPair -> Digest32 -> External -> RowResult p e q s :=
+  fun p e q s claim io key event => closeRow p e q s claim
+    (traceRow p e q s claim io (pack (pair e (pair q claim)) (pair refl (pair key event))))
+
+law def replayAndDebt : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> (claim : Obligation rust s) -> (io : ToolPair) ->
+  (key tag : Digest32) -> Path (List (RowResult p e q s))
+    (map (closeReceipt p e q s claim io key)
+      (cons (succeeded Observation (inl tag)) (cons (succeeded Observation (inr tag))
+       (cons (staleRevision Observation) (cons (toolRefusal Observation)
+       (cons (extractionFailed Observation) (cons (unsupportedSemantics Observation)
+       (cons (budgetExhausted Observation) nil))))))))
+    ((fun (debt : Pending rust p e q s) =>
+       cons (pair (some debt) (some (picked cmpGt))) (cons (pair none (some ambiguous))
+       (cons (pair (some debt) (some (staleRevision Decision)))
+       (cons (pair (some debt) (some (toolRefusal Decision)))
+       (cons (pair (some debt) (some (extractionFailed Decision)))
+       (cons (pair (some debt) (some (unsupportedSemantics Decision)))
+       (cons (pair (some debt) (some (budgetExhausted Decision))) nil)))))))
+      (stillOwes rust p e q s claim)) :=
+  fun p e q s claim io key tag => refl

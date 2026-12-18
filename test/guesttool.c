@@ -124,6 +124,35 @@ static int read_guest(const char *path, char *text, size_t cap) {
   return fclose(f) == 0 && ok && text[0] != 0;
 }
 
+/* Each S8 overlay breaks one execution law. The checker and the build
+   must both refuse it with the expected fault. */
+static int execution_overlays(void) {
+  static const struct { const char *path; char *fault; } cases[] = {
+    {"test/s8/refuse/omitted.lang", "PATH_END: missingRow"},
+    {"test/s8/refuse/order.lang", "PATH_END: swappedRule"},
+    {"test/s8/refuse/exhausted.lang", "PATH_END: partialWinner"},
+    {"test/s8/refuse/owed.lang", "PATH_END: lostDebt"},
+    {"test/s8/refuse/unlinked.lang", "TYPE_MISMATCH: rebindRun"},
+    {"test/s8/refuse/composition.lang", "TYPE_MISMATCH: invalidHistory"}
+  };
+  static char good[TEXT_MAX], combined[TEXT_MAX], overlay[4096];
+  char path[] = "build/execution-control.lang";
+  size_t i;
+  if (!read_guest("build/execution.lang", good, sizeof good))
+    return 0;
+  for (i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+    int n;
+    if (!read_guest(cases[i].path, overlay, sizeof overlay))
+      return 0;
+    n = snprintf(combined, sizeof combined, "%s\n%s", good, overlay);
+    if (n < 0 || (size_t)n >= sizeof combined || !write_source(path, combined) ||
+        !check(path, cases[i].fault) || !reject_build(path, cases[i].fault))
+      return 0;
+  }
+  return puts("S8 refused six invalid execution paths and preserved the output") >= 0 &&
+         fflush(stdout) == 0;
+}
+
 /* Change just the grammar for the order law. The other controls extend
    the good guest, so a missing dependency cannot mask a bad endpoint. */
 static int search_overlays(void) {
@@ -1021,7 +1050,7 @@ int main(int argc, char **argv) {
   if (!refusals("test/s2/refuse/expect.txt", "test/s2/refuse/", 1, j - i - 1, argv + i + 1) ||
       !refusals("test/s3/refuse/expect.txt", "test/s3/refuse/", 1, k - j - 1, argv + j + 1) ||
       !refusals("test/s6/refuse/expect.txt", "test/s6/refuse/", 1, argc - k - 1, argv + k + 1) ||
-      !search_overlays() ||
+      !search_overlays() || !execution_overlays() ||
       !refusals("test/parse/expect.txt", "test/parse/", 0, 0, NULL) ||
       !refusals("test/check/expect.txt", "test/check/", 0, 0, NULL) ||
       !refusals("test/legacy.txt", "", 0, 0, NULL) ||

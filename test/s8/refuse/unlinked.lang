@@ -1,0 +1,4 @@
+-- A second receipt cannot change the checked destination.
+def rebindRun : (p : Program rust) -> (e : Edit rust p) -> (q r : Program rust) ->
+  (s : Specification rust) -> (c : Obligation rust s) ->
+  ExecutionRow p e q s c -> ExecutionRow p e r s c := fun p e q r s c row => row

@@ -164,3 +164,5 @@ The result depends on the [M1 tools](M1.md#trust-and-limits), the
 compiler, byte reader, Errand runtime, filesystem and total host lookup.
 Hashes identify bytes. These checks give no execution proof, Rust
 equivalence theorem, claim about other inputs or benchmark score.
+For the separate proof of a recorded S7 execution see [S8](EXECUTION.md).
+Keep the matching checker and all private inputs for replay.

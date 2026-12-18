@@ -11,6 +11,13 @@ six comparison operators. In the [S1 check](docs/VALIDATION.md), only
 `<` passed the unchanged law on its three input pairs. The other five
 failed at that law. An obligation with no evidence stays open.
 
+**S8 private execution.** Run `make check-s8` with [OpenSSL 3](PIN).
+The [recorder, prover and verifier](docs/EXECUTION.md) cover bounded
+scalar calls, individual roles and a complete replay of the S7 search.
+Only a matching check against a trusted pin verifies the indexed
+repair-lang execution. Rust, extraction, host tools and law adequacy
+stay outside it. Read the [security assumptions](docs/STARK.md).
+
 **S7 compiled search.** Run `make check-roles` to compile a checked
 repair into [three Wasm modules and an Errand verifier](docs/TARGETS.md).
 The live check repeats the whole search, including failed candidates.

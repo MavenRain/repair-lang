@@ -1,5 +1,131 @@
 # Validation
 
+## S8 indexed executions
+
+See [the private trace and supported entries](EXECUTION.md) and
+[the STARK parameters and assumptions](STARK.md). Only the separate
+verifier can accept a proof against an independently obtained pin.
+It checks repair-lang arithmetic for those committed values. The
+compiler, the private input reader and delivery of the expected pin
+are trusted. Rust, Charon, other host tools and law adequacy remain
+outside that statement.
+
+### Hash choice
+
+Before choosing a hash, the [cost test](../test/s8/cost.c) compared
+three matched pairs of prover and verifier runs. TinyCC compiled the
+same C99 code on AArch64 Darwin with the pinned libcrypto. It used a
+synthetic 12,296-row circuit padded to 16,384. Both proofs were
+14,869,952 bytes. Times are median process CPU seconds. Memory is
+maximum resident bytes.
+
+| Hash | Index | Prove | Verify | Max RSS |
+|---|---:|---:|---:|---:|
+| SHA-512 | 1.358739 | 11.895201 | 0.149655 | 217939968 |
+| BLAKE2b-512 | 1.671349 | 12.911974 | 0.212844 | 218939392 |
+
+SHA-512 cost less in both proving and verification. The production
+suite uses it throughout the proof. Calibration uses a distinct
+domain. No timing here establishes a security level. Store format 1
+still uses SHA-256.
+
+### Entry checks
+
+Each of these fresh recordings replayed byte for byte. Before proving,
+a separate copy of each pin was retained. The matching verifier accepted
+each proof and returned the listed verdict. All proofs have the same
+length. The private file sizes differ.
+
+| Entry | Verdict | Active rows | Private bytes | Prove user seconds | Verify user seconds |
+|---|---|---:|---:|---:|---:|
+| Scalar checked sum | Returned | 749 | 52519 | 16.08 | 0.21 |
+| Search | Budget exhausted | 181 | 181311 | 15.66 | 0.19 |
+| Apply and check | Extraction failed | 291 | 185244 | 15.24 | 0.20 |
+| Replay | Ambiguous | 736 | 201323 | 15.31 | 0.19 |
+
+For the [checked sum](../test/s8/scalar.lang), the unsigned maximum
+plus one used the fallback 777. Wasmtime and the evaluator both returned
+777. The role frames gave 14, 12 and 16 in the independent Wasmtime
+engine, the generated Errand program and the byte reader. These are
+single calls. A failed extraction in a complete search still prevents
+a whole-search proof.
+
+The file tests verified a good proof before each of 18 negative checks.
+They rejected truncated, oversized and full-length zero proofs, a wrong
+pin, swapped proof and claim files, a directory and an extra argument.
+Each spent recording refused a second issuance. Changes to six private
+replay inputs failed, including a valid different frame. Both TinyCC
+and Clang with undefined-behavior checks accepted the four fresh proofs.
+Each proof passed [36 public controls](../test/s8/controls.c), including
+re-pinned changes to individual claim fields. The largest prover and
+verifier resident sets across the four cases were 217808896 and
+19349504 bytes.
+
+After a change to report buffered write errors, the recorder's digest
+changed. Fresh recordings used new blinds. The compiler guard, tool
+and index commitments differed. The earlier recorder rejected each
+new private replay. The remaining claim fields and every gate,
+value and tape byte agreed with the earlier run.
+
+The [terminal test](../test/s8/final.c) rebuilt openings for an
+incorrect final polynomial. It also used a new pin and fresh transcript
+for a false public verdict, while folding the original witness. Both
+failed. Disabling just the public verdict term in a separate test build
+made that test fail. Reindexing after omitting or moving gates also
+invalidated the proof.
+
+### Full search
+
+A fresh [compiled run](TARGETS.md) and an independent [reference
+run](M1.md) each made two passes with the frozen Rust claim and
+harness. The post-run comparison checked all four failed preflights
+and 28 receipt chains. All six operations, candidate bytes, readings,
+verdicts and selections matched. The results were the same as in the
+S7 table below. Both fresh patch checks in each run passed.
+The unchanged candidate remained distinct from the preflight.
+
+The search trace had 15,402 active rows and 11,754 values. Its
+2,959,260 bytes included 597 records in a 2,418,843-byte private tape.
+The pin was saved before proving. The separate verifier accepted the
+proof against that pin with verdict `whole search replayed`. It checks
+only the bounded execution described above.
+
+| TinyCC step | Elapsed seconds | User seconds | Max resident bytes |
+|---|---:|---:|---:|
+| Record and index | 3.38 | 1.83 | 628162560 |
+| Private replay | 2.24 | 1.92 | 681754624 |
+| Prove | 19.86 | 12.43 | 228917248 |
+| Verify | 0.38 | 0.15 | 18759680 |
+
+A separate UBSan recording replayed and its prover took 6.20 seconds
+elapsed, 4.44 user and 235634688 resident bytes. Both verifiers
+accepted both proofs against their respective pins. A third run using
+the Makefile targets and read-only input copies also passed. The
+verdict, gate, value and tape bytes matched across all three. A
+separate C reader checked the wire ranges, equations, framing and
+claim copy without linking the project code.
+
+TinyCC and UBSan both [compared the private tape](../test/s8/independent.c)
+against 42 role frames, 21 independent Wasmtime calls, the reference
+rows and the newly applied patches. The verifier refused all 36 public
+mutations. Both importers rejected [21 private changes](../test/s8/records.c),
+including an omission, reordered slots, a shortened budget, failed
+extraction, and altered laws, observations, receipts, patch and replay.
+Each control required a good verification first.
+
+The public executable linked libSystem and libcrypto. The application
+reader consumed 64 bytes of pin, 513 bytes of claim and 14,869,952
+bytes of proof. Each read reached EOF. The executable passed with
+home-directory data access restricted to itself and these three files.
+Denying any one input caused refusal. This check allowed system and
+library reads outside that directory. It cannot establish zero knowledge
+or a quantum security level.
+
+Both full gates passed with the M1 vendor sources. With that setting
+empty both emitted the explicit adapter skip and still ran the other
+checks. Each gate covered 61 canonical store round trips, six rejected
+trace laws and 800 arithmetic comparisons.
+
 ## S7 compiled repair
 
 The [compiled targets](TARGETS.md) ran the same frozen M1 search.

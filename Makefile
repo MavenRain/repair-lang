@@ -11,7 +11,7 @@ SQLITE_LIBS ?= -lsqlite3
 SRC = src/main.c $(DRIVER) $(ROLE_SOURCE)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
 HEADERS = $(wildcard src/*.h src/front/*.h src/front/*.inc src/store/*.h)
-GUEST_GOOD = examples/checked.lang examples/universes.lang examples/bounded.lang examples/search.lang build/verified-repair.lang $(wildcard test/s2/*.lang test/s3/*.lang test/s5/*.lang)
+GUEST_GOOD = examples/checked.lang examples/universes.lang examples/bounded.lang examples/search.lang build/verified-repair.lang build/execution.lang test/s8/scalar.lang $(wildcard test/s2/*.lang test/s3/*.lang test/s5/*.lang)
 STORE_GUESTS = $(GUEST_GOOD) $(wildcard test/s4/*.lang)
 GUEST_FILES = $(GUEST_GOOD) \
               -- $(wildcard test/s2/refuse/*.lang) -- $(wildcard test/s3/refuse/*.lang) \
@@ -42,6 +42,9 @@ build/repair.lang: examples/search.lang targets/policy.lang
 
 # Feed the complete guest and all compiler obligations to the legacy gates.
 build/verified-repair.lang: build/repair.lang targets/obligations.lang
+	cat $^ > $@
+
+build/execution.lang: build/verified-repair.lang targets/execution.lang
 	cat $^ > $@
 
 build/role-host: Makefile src/roles/host.c src/roles/scan.c $(ROLE_HEADERS) src/notrap.h
@@ -199,7 +202,7 @@ check-m0: build/m0tool
 check-store: build/storetool
 	build/storetool
 
-check-roundtrip: build/storecases build/verified-repair.lang
+check-roundtrip: build/storecases build/verified-repair.lang build/execution.lang
 	@build/storecases $(STORE_GUESTS)
 
 build/vectors: test/vectors.c $(FRONT) $(TARGET) $(HEADERS) build/domain.c
@@ -227,7 +230,7 @@ check-clang: build/domain.c $(ROLE_INPUTS)
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
 	$(CC) $(CLANG_FLAGS) test/guesttool.c test/notraptool.c test/vectors.c test/resourcetool.c test/dashtool.c test/storetool.c test/storecases.c test/s5/source.c
 
-check-guests: build/guesttool build/verified-repair.lang
+check-guests: build/guesttool build/verified-repair.lang build/execution.lang
 	@build/guesttool $(GUEST_FILES)
 
 # Optional second implementation of the C checks for a host with UBSan.
@@ -248,7 +251,7 @@ check-roles-sanitize: build/domain.c build/repair.lang $(ROLE_INPUTS)
 	"$(ERRAND)" run $(ROLE_SAN)/controls.lang controls "$(CURDIR)/build/role-sanitize" "$(CURDIR)/$(ROLE_SAN)/controls"
 	"$(ERRAND)" run $(ROLE_SAN)/controls.lang boundaries "$(CURDIR)/build/role-sanitize" "$(CURDIR)/$(ROLE_SAN)/controls"
 
-check-sanitize: build/domain.c build/verified-repair.lang check-s6-errand check-roles-sanitize
+check-sanitize: build/domain.c build/verified-repair.lang build/execution.lang check-s6-errand check-roles-sanitize
 	$(CC) $(SANITIZE) -o build/guest-sanitize test/guesttool.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
 	@build/guest-sanitize $(GUEST_FILES)
 	$(CC) $(SANITIZE) -o build/store-sanitize test/storetool.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
@@ -325,3 +328,5 @@ check: check-roles build/langc build/fronttool build/notraptool check-clang chec
 
 clean:
 	rm -rf build
+
+include src/proof/build.mk

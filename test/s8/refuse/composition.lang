@@ -1,0 +1,4 @@
+def invalidHistory : (p q r : Program rust) ->
+  Transformation rust p q -> Transformation rust p r ->
+  (F : Program rust -> Type 0) -> Action rust F -> F p -> F r :=
+  fun p q r a b => traceSteps p q r a b
