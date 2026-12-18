@@ -1,0 +1,201 @@
+-- S9. The C checks supply the two results independently. A path here
+-- compares their labels. It cannot perform either proof check.
+def ProofSubject : Type 0 := Prod (Sum ProofHash ProofHash) Statement
+def MatchedSubject : ProofSubject -> Type 0 := fun expected =>
+  Sigma (actual : ProofSubject) (Path ProofSubject expected actual)
+def reported : (expected : ProofSubject) -> Option (MatchedSubject expected) ->
+  Option Statement := fun expected checked =>
+    option none (fun _ => some (second expected)) checked
+
+def Reports : Type 0 := Prod (Option Statement) (Option Statement)
+def reportsFor : (stark ligero : ProofHash) -> (claim : Statement) ->
+  Option (MatchedSubject (pair (inl stark) claim)) ->
+  Option (MatchedSubject (pair (inr ligero) claim)) -> Reports :=
+  fun stark ligero claim left right => pair
+    (reported (pair (inl stark) claim) left)
+    (reported (pair (inr ligero) claim) right)
+
+law def separateChecks : (stark ligero : ProofHash) -> (claim : Statement) ->
+  (a : MatchedSubject (pair (inl stark) claim)) ->
+  (b : MatchedSubject (pair (inr ligero) claim)) ->
+  Path (List Reports)
+    (cons (reportsFor stark ligero claim none none)
+     (cons (reportsFor stark ligero claim (some a) none)
+     (cons (reportsFor stark ligero claim none (some b))
+     (cons (reportsFor stark ligero claim (some a) (some b)) nil))))
+    (cons (pair none none) (cons (pair (some claim) none)
+     (cons (pair none (some claim)) (cons (pair (some claim) (some claim)) nil)))) :=
+  fun stark ligero claim a b => refl
+
+-- Preserve the complete row and its own debt through the second reading.
+def ReplayView : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> Obligation rust s -> Type 0 := fun p e q s c =>
+  Prod (ExecutionRow p e q s c) (RowResult p e q s)
+
+def replayView : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> (c : Obligation rust s) -> (row : ExecutionRow p e q s c) ->
+  Option (Reproduced p e q s c row) -> Option (ReplayView p e q s c) :=
+  fun p e q s c row reading =>
+    option none (fun seen => some (pair seen (closeRow p e q s c seen)))
+      (afterReplay p e q s c row reading)
+
+law def sameReading : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> (c : Obligation rust s) ->
+  (saved seen : ExecutionRow p e q s c) ->
+  (agrees : Path (ExecutionRow p e q s c) saved seen) ->
+  Path (Prod (Option (ReplayView p e q s c)) (Option (ReplayView p e q s c)))
+    (pair (replayView p e q s c saved (some (pack seen agrees)))
+          (replayView p e q s c saved none))
+    (pair (some (pair seen (closeRow p e q s c seen))) none) :=
+  fun p e q s c saved seen agrees => refl
+
+law def viewAcrossChecks : (p : Program rust) -> (e : Edit rust p) ->
+  (q r : Program rust) -> (change : Path (Program rust) q r) ->
+  (s t : Specification rust) -> (spec : Path (Specification rust) s t) ->
+  (a : Obligation rust s) -> (b : Obligation rust t) ->
+  (owe : PathP (fun i => Obligation rust (spec @ i)) a b) ->
+  (left : ExecutionRow p e q s a) -> (right : ExecutionRow p e r t b) ->
+  (rows : PathP (fun i => ExecutionRow p e (change @ i) (spec @ i) (owe @ i)) left right) ->
+  PathP (fun i => ReplayView p e (change @ i) (spec @ i) (owe @ i))
+    (pair left (closeRow p e q s a left)) (pair right (closeRow p e r t b right)) :=
+  fun p e q r change s t spec a b owe left right rows i =>
+    pair (rows @ i) (closeRow p e (change @ i) (spec @ i) (owe @ i) (rows @ i))
+
+-- At the ABI, compare all six events and the stop before projecting a
+-- whole-search verdict. A single call may still report its own failure.
+def PassEvents : Type 0 := Fin 6 -> Reply
+def reviewEvents : Fin 7 -> Reply -> Reply -> Flag -> PassEvents -> PassEvents ->
+  Option Reply := fun count baseline stop agree a b =>
+  readReply (roleReplay (finValue 7 count) (replyWord baseline) (replyWord stop)
+    (flagIf agree 1 0)
+    (replyWord (a 0)) (replyWord (a 1)) (replyWord (a 2))
+    (replyWord (a 3)) (replyWord (a 4)) (replyWord (a 5))
+    (replyWord (b 0)) (replyWord (b 1)) (replyWord (b 2))
+    (replyWord (b 3)) (replyWord (b 4)) (replyWord (b 5)))
+
+def Review : Type 0 := Prod (Option Disclosure) (Option Statement)
+def reviewAs : Header -> Fin 7 -> Reply -> Reply -> Flag -> PassEvents -> PassEvents ->
+  Review := fun h count baseline stop agree a b =>
+  option (pair none none) (fun result => pair (some (conceal result))
+    (fold (fun decision => either
+      (fun selected => option none
+        (fun _ => some (statementFor h (inr (inr unit)))) selected)
+      (fun _ => none) decision) none none none none none result))
+    (reviewEvents count baseline stop agree a b)
+
+-- Vary the final event after one earlier observation. The example is
+-- independent of the Rust instance and its selected rule.
+def lastEvent : Reply -> PassEvents := fun last i =>
+  flagIf (natEq (finValue 6 i) 5) last
+    (flagIf (natEq (finValue 6 i) 2) witnessed refuted)
+
+law def wholeOrRole : (h : Header) -> Path (List Review)
+  (cons (reviewAs h 6 refuted exhausted flagYes (lastEvent refuted) (lastEvent refuted))
+  (cons (reviewAs h 5 refuted exhausted flagYes (lastEvent refuted) (lastEvent refuted))
+  (cons (reviewAs h 6 witnessed exhausted flagYes (lastEvent refuted) (lastEvent refuted))
+  (cons (reviewAs h 6 refuted (budgetExhausted Decision) flagYes (lastEvent refuted) (lastEvent refuted))
+  (cons (reviewAs h 6 refuted exhausted flagNo (lastEvent refuted) (lastEvent refuted))
+  (cons (reviewAs h 6 refuted exhausted flagYes (lastEvent witnessed) (lastEvent refuted))
+  (cons (reviewAs h 6 refuted exhausted flagYes (lastEvent witnessed) (lastEvent witnessed))
+  (cons (reviewAs h 6 refuted exhausted flagYes (lastEvent (extractionFailed Decision))
+     (lastEvent (extractionFailed Decision)))
+  (cons (reviewAs h 6 refuted exhausted flagYes (fun _ => refuted) (fun _ => refuted))
+    nil)))))))))
+  (cons (pair (some (conceal (picked cmpGt))) (some (pair h (inr (inr unit)))))
+  (cons (pair (some (conceal malformed)) none)
+  (cons (pair (some (conceal (staleRevision Decision))) none)
+  (cons (pair (some (conceal (budgetExhausted Decision))) none)
+  (cons (pair (some (conceal (staleRevision Decision))) none)
+  (cons (pair (some (conceal (staleRevision Decision))) none)
+  (cons (pair (some (conceal ambiguous)) none)
+  (cons (pair (some (conceal (extractionFailed Decision))) none)
+  (cons (pair (some (conceal absent)) none) nil))))))))) := fun h => refl
+
+-- The private parser classifies a recording before indexing. A
+-- complete role may disclose a refusal. Neither tape fault can.
+def TapeFault : Type 0 := Sum Unit Unit
+def unknownKind : TapeFault := inl unit
+def missingRecord : TapeFault := inr unit
+def RecordedResult : Type 0 := Sum Unit (Sum Reply Unit)
+def TapeReading : Type 0 := Sum TapeFault RecordedResult
+
+def indexStatement : Header -> TapeReading -> Option Statement :=
+  fun h reading => either (fun _ => none)
+    (fun result => some (statementFor h result)) reading
+
+law def completeOnly : (h : Header) -> (result : RecordedResult) ->
+  Path (List (Option Statement))
+    (cons (indexStatement h (inl unknownKind))
+     (cons (indexStatement h (inl missingRecord))
+     (cons (indexStatement h (inr result)) nil)))
+    (cons none (cons none (cons (some (statementFor h result)) nil))) :=
+  fun h result => refl
+
+-- Abstract the decoder at the end of one body. The declared kind,
+-- its parsed result and the unread suffix are independent inputs.
+def TapeKind : Type 0 := Sum Unit (Sum Unit Unit)
+def scalarKind : TapeKind := inl unit
+def roleKind : TapeKind := inr (inl unit)
+def searchKind : TapeKind := inr (inr unit)
+def TapeEnd : Type 0 := Sum Unit Unit
+def atEnd : TapeEnd := inl unit
+def trailing : TapeEnd := inr unit
+
+def matchBody : TapeKind -> RecordedResult -> Option RecordedResult :=
+  fun kind result => either
+    (fun _ => either (fun _ => some result) (fun _ => none) result)
+    (either
+      (fun _ => either (fun _ => none)
+        (either (fun _ => some result) (fun _ => none)) result)
+      (fun _ => either (fun _ => none)
+        (either (fun _ => none) (fun _ => some result)) result)) kind
+
+def bindTape : Header -> Option TapeKind -> Option RecordedResult -> TapeEnd ->
+  Option Statement := fun h tag body end =>
+    either (fun _ => option none (fun kind => option none (fun result =>
+      option none (fun r => indexStatement h (inr r)) (matchBody kind result)) body) tag)
+      (fun _ => none) end
+
+def byKind : Header -> Option RecordedResult -> List (Option Statement) :=
+  fun h body =>
+    cons (bindTape h (some scalarKind) body atEnd)
+    (cons (bindTape h (some roleKind) body atEnd)
+    (cons (bindTape h (some searchKind) body atEnd)
+    (cons (bindTape h none body atEnd) nil)))
+
+law def supportedForms : (h : Header) -> (reply : Reply) ->
+  Path (List (List (Option Statement)))
+    (cons (byKind h (some (inl unit)))
+    (cons (byKind h (some (inr (inl reply))))
+    (cons (byKind h (some (inr (inr unit))))
+    (cons (byKind h none) nil))))
+    (cons (cons (some (pair h (inl unit))) (cons none (cons none (cons none nil))))
+    (cons (cons none (cons (some (pair h (inr (inl (conceal reply))))) (cons none (cons none nil))))
+    (cons (cons none (cons none (cons (some (pair h (inr (inr unit)))) (cons none nil))))
+    (cons (cons none (cons none (cons none (cons none nil)))) nil)))) :=
+  fun h reply => refl
+
+law def noTrailingRecords : (h : Header) -> (tag : Option TapeKind) ->
+  (body : Option RecordedResult) ->
+  Path (Option Statement) (bindTape h tag body trailing) none :=
+  fun h tag body => refl
+
+-- Each image gets a private label only after the module check. Even a
+-- single role uses the commitment to all three modules and the verifier.
+def RoleArtifacts : Type 0 := Prod ProofHash (Prod ProofHash (Prod ProofHash ProofHash))
+
+def collectRoles : Option ProofHash -> Option ProofHash -> Option ProofHash ->
+  Option ProofHash -> Option RoleArtifacts := fun search apply replay verifier =>
+    option none (fun s => option none (fun a => option none (fun r =>
+      option none (fun v => some (pair s (pair a (pair r v)))) verifier) replay) apply) search
+
+law def completeRoles : (s a r v : ProofHash) ->
+  Path (List (Option RoleArtifacts))
+    (cons (collectRoles (some s) (some a) (some r) (some v))
+    (cons (collectRoles none (some a) (some r) (some v))
+    (cons (collectRoles (some s) none (some r) (some v))
+    (cons (collectRoles (some s) (some a) none (some v))
+    (cons (collectRoles (some s) (some a) (some r) none) nil)))))
+    (cons (some (pair s (pair a (pair r v))))
+    (cons none (cons none (cons none (cons none nil))))) :=
+  fun s a r v => refl

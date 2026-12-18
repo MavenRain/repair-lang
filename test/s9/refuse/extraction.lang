@@ -1,0 +1,4 @@
+law def incomplete : (h : Header) -> Path (Option Statement)
+  (second (reviewAs h 6 refuted exhausted flagYes
+    (lastEvent (extractionFailed Decision)) (lastEvent (extractionFailed Decision))))
+  (some (pair h (inr (inr unit)))) := fun h => refl

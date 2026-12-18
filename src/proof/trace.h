@@ -35,6 +35,7 @@ F value(const Builder *, Wire);
 int finish(Builder *, Wire);
 int valid_trace(const Trace *);
 int note(Trace *, const char *, View);
+int next_note(View *, View *, View *);
 int encode_trace(const Trace *, Buffer *);
 int decode_trace(View, Trace *);
 void discard_trace(Trace *);

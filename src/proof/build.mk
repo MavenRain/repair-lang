@@ -37,7 +37,7 @@ build/s8-controls: $(S8_HEADERS) $(S8_VERIFY) test/s8/controls.c
 	$(S8_TCC) -o $@ test/s8/controls.c $(S8_VERIFY) $(S8_LIBS)
 
 S8_COMPARE = test/s8/independent.c $(S8_ORACLE) src/proof/issue.c src/proof/verify.c
-build/s8-compare: $(S8_HEADERS) $(S8_COMPARE)
+build/s8-compare: $(S8_HEADERS) $(S8_COMPARE) test/s8/checked.h
 	mkdir -p build
 	$(S8_TCC) -o $@ $(S8_COMPARE) $(S8_LIBS)
 
@@ -101,7 +101,7 @@ build/s8-record-live: m1-config $(S8_INPUTS) $(M1_HEADERS) $(S8_SEARCH) src/proo
 	$(TCC) -std=c99 $(M1_FLAGS) -r -o build/s8-vendor.o $(M1_LIB)
 	$(S8_TCC) $(M1_FLAGS) -DS8_M1 -o $@ $(S8_SEARCH) src/proof/recorder.c build/s8-vendor.o $(S8_LIBS)
 
-build/s8-refusals: build/s8-record-live $(S8_REFUSALS)
+build/s8-refusals: build/s8-record-live $(S8_REFUSALS) test/s8/checked.h
 	$(S8_TCC) $(M1_FLAGS) -DS8_M1 -o $@ $(S8_REFUSALS) build/s8-vendor.o $(S8_LIBS)
 
 # Match check-m1-sanitize for vendor code. Keep all warnings on project code.

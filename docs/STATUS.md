@@ -9,6 +9,7 @@ S5 checks a [typed comparison replacement](M0.md) at a supplied site.
 S6 [finds the Rust site, checks six candidates and replays the repair](M1.md).
 S7 [compiles the checked search to Wasm and Errand](TARGETS.md).
 S8 [records and proves bounded executions](EXECUTION.md).
+S9 adds [Ligero over the same private trace](LIGERO.md).
 [Validation](VALIDATION.md) gives the checkers and the limits of each
 result.
 
@@ -67,6 +68,12 @@ three pairs in the supported LLBC fragment.
   [security analysis](STARK.md) gives conditional bounds and open
   questions about the concrete hash transcript. There is no audited
   quantum security level or benchmark score.
+- [S9](LIGERO.md) indexes the same RXT1 bytes and 513-byte claim
+  with separate randomness and a second pin. Either proof can be
+  checked alone. The Ligero proof uses 3,975,424 bytes and the STARK
+  uses 14,869,952. Each index permits one issuance. The same trust
+  boundary applies. The [soundness bound](LIGERO.md#conditional-soundness)
+  assumes ideal challenges and binding commitments.
 - Two twisted finite monoids pass, including a noncommutative example.
   Under an explicit observation `(F, act)`, `Reversible` checks both
   inverse equations on a non-identity step and `Independent` checks a
@@ -82,7 +89,6 @@ three pairs in the supported LLBC fragment.
 
 ## Next slices
 
-S9 adds Ligero over the same private trace. Support for programs
-outside the current profiles remains open. S10 starts issue-based
-localization. See the [remaining
+S10 starts issue-based localization. Support for programs outside
+the current proof profiles remains open. See the [remaining
 slices](PLAN.md#10-slices) for larger repairs, Lean and adoption.

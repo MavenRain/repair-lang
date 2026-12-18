@@ -179,8 +179,8 @@ A mismatched library gives `STORE_DOMAIN`. Open older files with
 their matching checker. Recheck source and any pins in a new store
 to use the new library. No old proof or status carries over.
 
-The content hash is independent of the future S8 and S9 proof and
-commitment measurements. It checks content identity. An independent
+The content hash stays SHA-256. The S8 and S9 proofs use SHA-512
+in separate domains. Neither changes a stored identity. An independent
 trusted digest is needed to authenticate a file from another party.
 
 ## Bounds and copying

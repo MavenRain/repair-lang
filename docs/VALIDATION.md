@@ -1,5 +1,156 @@
 # Validation
 
+## S9 paired execution proofs
+
+The [Ligero argument](LIGERO.md) and the [STARK](STARK.md) share
+one [RXT1 file](EXECUTION.md#private-format-rxt1) per recording. Each
+public result below requires its own verifier success against a pin
+retained from the trusted recorder before proving. The results cover
+indexed arithmetic on committed values. They rely on the checker,
+compiler, input reader, recorder, hash model and pin delivery. Rust,
+extraction, host tool correctness and law adequacy remain external.
+
+### Commitment measurements
+
+The [cost program](../test/s9/cost.c) uses a separate hash domain and
+a 12,296-gate synthetic relation. Each process generates new randomness,
+indexes, proves and verifies its own 3,975,424-byte proof. Proving
+includes the private index check. TinyCC built both suites on AArch64
+Darwin with [the pinned libcrypto](../PIN). After a pilot pair, ten
+pairs alternated which hash ran first. The first series preceded the
+production choice. The second used the final proof sources. Each time
+is a median in CPU seconds. RSS is the highest process peak in bytes.
+
+| Series | Suite | Index | Prove | Verify | Peak RSS |
+|---|---|---:|---:|---:|---:|
+| Initial | SHA-512 | 0.853231 | 3.831315 | 0.3064335 | 77234176 |
+| Initial | BLAKE2b-512 | 0.8787385 | 3.8563225 | 0.322322 | 77938688 |
+| Repeat | SHA-512 | 0.9542465 | 4.2347250 | 0.3444825 | 77774848 |
+| Repeat | BLAKE2b-512 | 1.0235275 | 4.3238005 | 0.3390345 | 82231296 |
+
+SHA-512 had the lower median index and proof time in both series.
+BLAKE2b verified slightly faster in the repeat. The ranges overlap.
+The choice of SHA-512 applies to this profile. It leaves the format 1
+store and all S8 identities intact.
+
+### Gates and independent execution
+
+Both `make check` and `make check-sanitize` passed with the pinned
+`M1_VENDOR`. Both passed without it and printed the explicit M1 adapter
+skip. The guest checks covered 54 inputs and the refusal sets. All
+61 canonical views round-tripped. The [argument test](../test/s9/arguments.c)
+used a valid proof before each bad selector, copy, verdict, code, zero
+or sum test. Its synthetic rows go through `lg_prepare`. Live indexing
+also requires `lg_bind` to consume the exact private tape.
+
+The [compiled search and Wasmtime replay](TARGETS.md#build-and-run)
+and [reference search](M1.md#run-the-checks) used three fresh absolute
+directories. No prior result went into a search. The four independent
+baseline commands failed at `lawBounded` with distinct command digests.
+Each pass tried all six edits in order, including the unchanged second
+row once. Only the first passed. Results, selected diffs and freshly
+patched files matched byte for byte. Wasmtime matched 21 live frames
+and three controls. In separate checks it matched the Errand model
+on the five role fixtures below. Both the evaluator and Wasmtime
+returned 777 on the scalar overflow input.
+
+### Fresh pairs
+
+The trusted recorder issued separate pins from one private trace per
+case. Each pin was saved outside the recording before either proof.
+The private replay and both proof runs used the original bytes.
+Each verifier received its retained pin, the shared claim and its own
+proof, in that order. A role failure leaves the Rust obligation open.
+
+| Input | RXT1 bytes | STARK accepted | Ligero accepted |
+|---|---:|---|---|
+| Overflow | 52519 | scalar returned | scalar returned |
+| Short search | 192016 | budget exhausted | budget exhausted |
+| Extraction | 195949 | extraction failed | extraction failed |
+| Two winners | 212028 | ambiguous result | ambiguous result |
+| Changed vote | 212028 | stale input | stale input |
+| High word | 192412 | malformed input | malformed input |
+| Full search | 2997946 | whole search replayed | whole search replayed |
+| Full repeat | 2997946 | whole search replayed | whole search replayed |
+
+An independent C reader with no project dependencies checked the
+claim bytes, all wire references, gate equations, verdict, tape
+framing and exact length of all eight traces. Each full run had
+15,402 gates, 11,754 values and 597 records in 2,457,529 tape bytes.
+The two recordings used different pins. Trace, claim and pin hashes
+stayed fixed across both proof issuances within each recording.
+
+The [read counters](../test/s9/reads.c) saw a 64-byte pin, a
+513-byte claim and exactly one proof per reader. They checked EOF
+and close on all three. The instrumented reader opened no fourth file.
+These counts exclude library and operating system activity. The proof
+lengths were 14,869,952 bytes for STARK and 3,975,424 for Ligero,
+about 73.3 percent fewer bytes for Ligero.
+
+Each row below is one run. Times are seconds from the host's
+`time -l`. CPU adds user and system time. RSS is the process peak
+in bytes. The recorder built both indices before timing either prover.
+Ligero ran first. Host load varied. These observations give local
+costs, with no claim about general performance.
+
+| Input | Backend | Prove elapsed | Prove CPU | Prove RSS | Verify elapsed | Verify CPU | Verify RSS |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Overflow | STARK | 16.77 | 13.04 | 218054656 | 0.42 | 0.16 | 18939904 |
+| Overflow | Ligero | 4.16 | 3.88 | 74137600 | 0.56 | 0.32 | 12402688 |
+| Short search | STARK | 20.55 | 14.45 | 218775552 | 0.17 | 0.16 | 18808832 |
+| Short search | Ligero | 5.35 | 4.52 | 71598080 | 0.42 | 0.37 | 12582912 |
+| Extraction | STARK | 16.11 | 13.82 | 217415680 | 0.18 | 0.17 | 19038208 |
+| Extraction | Ligero | 6.28 | 4.42 | 71647232 | 0.34 | 0.33 | 12435456 |
+| Two winners | STARK | 22.65 | 14.61 | 219103232 | 0.18 | 0.17 | 19021824 |
+| Two winners | Ligero | 7.70 | 4.81 | 70090752 | 0.85 | 0.40 | 12730368 |
+| Changed vote | STARK | 32.05 | 15.11 | 218103808 | 0.22 | 0.20 | 18743296 |
+| Changed vote | Ligero | 12.38 | 4.86 | 70139904 | 0.64 | 0.41 | 12746752 |
+| High word | STARK | 27.45 | 15.19 | 217612288 | 0.18 | 0.17 | 18857984 |
+| High word | Ligero | 11.87 | 4.90 | 70139904 | 0.46 | 0.40 | 12910592 |
+| Full search | STARK | 22.34 | 14.39 | 216956928 | 0.54 | 0.20 | 18857984 |
+| Full search | Ligero | 8.01 | 4.60 | 72351744 | 0.40 | 0.37 | 12697600 |
+| Full repeat | STARK | 25.40 | 16.14 | 217415680 | 0.23 | 0.21 | 18923520 |
+| Full repeat | Ligero | 4.16 | 1.43 | 78020608 | 0.92 | 0.11 | 22708224 |
+
+Recording both indices for the full search took 4.46 elapsed seconds
+and peaked at 689979392 bytes. The first private replay took 5.45
+seconds and peaked at 703152128 bytes. The two [independent checks](../test/s8/independent.c)
+each matched 42 frames, 21 Wasmtime calls, six candidates and fresh
+patches to the checked recording.
+
+The repeat used a new recording of the completed compiled run.
+The recorder, Ligero prover and verifier, Ligero public controls,
+both instrumented readers, paired test, independent comparisons and
+private controls used Clang with undefined-behavior checks. The
+STARK prover, verifier and public controls still used TinyCC. The
+same comparisons passed. Use the first full run to compare TinyCC
+costs. The repeat mixes builds.
+
+### Refusals
+
+The [paired checks](../test/s9/paired.c) verified both proofs before
+each change. They rejected swapped pins or proofs, changed wires,
+missing or reordered gates, corrupted tape records and partial inputs.
+There were 23 refusals for the scalar, 24 for each single role and
+23 for each full search recording. The production Ligero verifier
+also rejected both calibration pilots from the repeat. A live scalar
+check passed directly before each rejection. Both refusals returned
+exit 1 with no standard output.
+
+All eight recordings passed 36 [STARK](../test/s8/controls.c) and
+53 [Ligero](../test/s9/controls.c) public refusal checks. These cover
+the expected pin, program, library, guards, artifacts, laws, tools,
+index, claim, verdict, lengths, coefficients, openings and terminal
+checks. The Ligero C check preserved the supplied result on failure.
+Both readers also verified all six standalone results under UBSan.
+
+On each full recording the two backends separately rejected all
+21 [private changes](../test/s8/records.c),
+including a missing row, reordered search, short budget, failed
+extraction, changed evidence, selection, diff and patch recheck.
+The original proof passed before every change. The original recording
+replayed again after the controls.
+
 ## S8 indexed executions
 
 See [the private trace and supported entries](EXECUTION.md) and

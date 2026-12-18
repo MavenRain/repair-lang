@@ -1,4 +1,4 @@
-# Working on repair-lang at S8
+# Working on repair-lang at S9
 
 Start with [when to use repair-lang](README.md#when-to-use-repair-lang).
 Keep the two files in [design](design/) byte for byte. Use plain
@@ -22,6 +22,7 @@ versions and the [kernel guide](docs/KERNEL.md) for the syntax and limits.
 | `build/langc check test/s3/refuse/leak.lang` | The checker refuses the mark observer with `PATH_END`. |
 | `make check-roles` | TinyCC emits three Wasm modules and a generated Errand verifier. Both run the S7 controls. |
 | `make check-s8` | TinyCC checks recording, arithmetic, FRI and rejection of changed proofs. |
+| `make check-s9` | TinyCC builds both readers and checks Ligero selectors, copies, verdict, code, zero and sum. |
 | `make check-m0` | The checked comparison rows match the supplied Rust bytes and pins. |
 | `make check-store` | The host checks SQLite updates, queries, refusals and standalone copies. |
 | `make check-roundtrip` | The canonical views reload with identical checked terms. |
@@ -51,12 +52,13 @@ Change only disposable copies of the planted input.
 ## Planned slices
 
 Follow the [S1 rulings](docs/PLAN.md#12-s1-rulings) and [contract](SPEC.md).
-M0 to M6 are the design milestones. S1 through S8 have
+M0 to M6 are the design milestones. S1 through S9 have
 [validation notes](docs/VALIDATION.md). Read the [formation rules](docs/FORMERS.md)
 before adding data. Read the [store format](docs/STORE.md) before
-changing a core tag or signature. The next slice is S9. Read the
+changing a core tag or signature. The next slice is S10. Read the
 [compiled targets](docs/TARGETS.md), [M1 trust boundary](docs/M1.md#trust-and-limits),
-[private trace](docs/EXECUTION.md) and [STARK assumptions](docs/STARK.md).
+[private trace](docs/EXECUTION.md), [STARK assumptions](docs/STARK.md)
+and [Ligero assumptions](docs/LIGERO.md).
 Keep the supplied site and expected result out of the M1 search inputs.
 
 | Slice | Planned work |

@@ -1,6 +1,6 @@
 /* Compare the verified private replay with independent executions.
    No output of this test enters the guest or its search. */
-#include "proof/trace.h"
+#include "checked.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -176,11 +176,15 @@ static int no_raw_copies(const char *dir, View tape, const View *public_files) {
     "first/row-0/counter.rs", "first/row-1/counter.rs", "first/row-2/counter.rs",
     "first/row-3/counter.rs", "first/row-4/counter.rs", "first/row-5/counter.rs"
   };
-  static const char *const secrets[] = {"private.key", "private.seal"};
+  static const char *const secrets[] = {"private.key", "private.seal"
+#ifdef S9_LIGERO
+    , "ligero.key"
+#endif
+  };
   unsigned i;
   View invocation;
   const unsigned char *start, *end;
-  for (i = 0; i < 2; ++i) {
+  for (i = 0; i < sizeof secrets/sizeof secrets[0]; ++i) {
     Buffer data = {0};
     int ok = bound_in(dir, secrets[i], PIN_SIZE, &data) && data.n == PIN_SIZE &&
              absent(public_files, (View){data.p, data.n});
@@ -201,13 +205,13 @@ static int no_raw_copies(const char *dir, View tape, const View *public_files) {
 static int audit(Trace *t, const char *dir, const char *engine, const char *ref) {
   Buffer pin = {0}, claim = {0}, proof = {0}, raw = {0};
   Verdict got = VERDICTS;
-  int ok = bound_in(dir, "pin", PIN_SIZE, &pin) &&
+  int ok = bound_in(dir, TEST_PIN, PIN_SIZE, &pin) &&
            bound_in(dir, "claim", CLAIM_SIZE, &claim) &&
-           bound_in(dir, "proof", PROOF_CAP, &proof) &&
-           verify_execution((View){pin.p, pin.n}, (View){claim.p, claim.n},
+           bound_in(dir, TEST_PROOF, PROOF_CAP, &proof) &&
+           checked_execution((View){pin.p, pin.n}, (View){claim.p, claim.n},
                             (View){proof.p, proof.n}, &got) && got == REPLAYED &&
            bound_in(dir, "execution.rxt", TRACE_LIMIT, &raw) &&
-           decode_trace((View){raw.p, raw.n}, t) && replay_record(t, SHA2_512, dir);
+           decode_trace((View){raw.p, raw.n}, t) && checked_replay(t, dir);
   if (ok) {
     unsigned char statement[CLAIM_SIZE];
     View tape = {t->tape.p, t->tape.n};
@@ -228,6 +232,6 @@ int main(int argc, char **argv) {
   int ok = argc == 4 && t && audit(t, argv[1], argv[2], argv[3]);
   discard_trace(t);
   if (!ok) return 1;
-  return puts("Private comparison matched 42 frames, 21 engine calls, six candidates and fresh patches. "
+  return puts(TEST_NAME " private comparison matched 42 frames, 21 engine calls, six candidates and fresh patches. "
               BOUNDARY) < 0 || fflush(stdout) != 0;
 }

@@ -44,7 +44,14 @@ build/repair.lang: examples/search.lang targets/policy.lang
 build/verified-repair.lang: build/repair.lang targets/obligations.lang
 	cat $^ > $@
 
-build/execution.lang: build/verified-repair.lang targets/execution.lang
+build/trace-laws.lang: targets/execution.lang targets/ligero.lang
+	mkdir -p build
+	cat $^ > $@
+
+build/roles-execution.inc: build/trace-laws.lang gen/embed.c
+	$(TCC) -run gen/embed.c $< $@
+
+build/execution.lang: build/verified-repair.lang build/trace-laws.lang
 	cat $^ > $@
 
 build/role-host: Makefile src/roles/host.c src/roles/scan.c $(ROLE_HEADERS) src/notrap.h
@@ -330,3 +337,4 @@ clean:
 	rm -rf build
 
 include src/proof/build.mk
+include src/ligero/build.mk

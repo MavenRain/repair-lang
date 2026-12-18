@@ -412,8 +412,8 @@ indices. Program references use definition hashes in both forms.
 Names are metadata. A rename changes one indexed row regardless of
 caller count. All aliases of one hash move together on replacement.
 Text is input. The store reconstructs the canonical declaration
-view that `langc fmt` will print in S15. The S8 and S9 benchmarks
-can choose other hashes for commitments and proofs. A public claim
+view that `langc fmt` will print in S15. S8 and S9 each selected
+SHA-512 for commitments and proofs. A public claim
 may bind the tagged store digest directly or rehash the canonical
 bytes with the chosen proof hash. Neither changes a stored identity.
 
@@ -477,14 +477,20 @@ and verdicts in the public claim. Retain complete private inputs for
 whole-search replay. Each evidence record states the scope of the run
 and its reliance on external tools.
 
-S8 implements the [RXT1 private trace and public statement](docs/EXECUTION.md).
-An expected pin comes from the trusted checker and indexer before
-proving. Bind the exact program, library, guards, emitted artifacts,
-frozen law inputs, tool transcript and ordered constraints. A matching
-public verifier must check the entire [STARK and FRI proof](docs/STARK.md)
-before assigning proof status to the indexed execution. Creation of
-a recording, private replay or proof generation cannot supply it.
-Keep the private recording single-use. Record again for another proof.
+S8 and S9 share the [RXT1 private trace and public statement](docs/EXECUTION.md).
+Bind the exact program, library, guards, emitted artifacts, frozen law
+inputs, tool transcript and ordered constraints. The paired recorder
+issues separate pins for [STARK with FRI](docs/STARK.md) and
+[Ligero](docs/LIGERO.md) over identical bytes. Obtain each expected
+pin from the trusted checker and indexer before proving. Keep the two
+hash domains, randomness, fixed commitments and spent markers separate.
+Each index permits one proof. Record again to repeat either backend.
+
+The matching public verifier must consume its entire pin, claim and
+proof and accept the expected verdict. Track the two results separately.
+Recording, private replay, proof generation and acceptance by the other
+verifier leave that result pending. A calibration index cannot establish
+execution of a program.
 
 The current profiles cover a bounded scalar export, a checked role
 call or a complete pair of S7 passes. A single role can report failure

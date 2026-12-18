@@ -1,0 +1,4 @@
+law def inferLigero : (a b : ProofHash) -> (c : Statement) ->
+  (ok : MatchedSubject (pair (inl a) c)) ->
+  Path (Option Statement) (second (reportsFor a b c (some ok) none)) (some c) :=
+  fun a b c ok => refl

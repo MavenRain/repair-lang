@@ -24,15 +24,25 @@ int note(Trace *t, const char *tag, View v) {
   return 1;
 }
 
+/* Advance only after checking both lengths. Empty streams are valid
+   record bodies. A zero-length label is never valid. */
+int next_note(View *tape, View *tag, View *body) {
+  size_t n, len;
+  if (!tape || !tag || !body || !tape->p || !tape->n) return 0;
+  n = tape->p[0];
+  if (!n || tape->n < n+5 || memchr(tape->p+1, 0, n)) return 0;
+  len = get32(tape->p+1+n);
+  if (len > tape->n-n-5) return 0;
+  *tag = (View){tape->p+1, n};
+  *body = (View){tape->p+5+n, len};
+  tape->n -= len+n+5;
+  tape->p += len+n+5;
+  return 1;
+}
+
 static int tape_ok(View tape) {
-  while (tape.n) {
-    size_t n = tape.p[0], len;
-    if (!n || tape.n < n+5 || memchr(tape.p+1, 0, n)) return 0;
-    len = get32(tape.p+1+n);
-    if (len > tape.n-n-5) return 0;
-    tape.n -= len+n+5;
-    tape.p += len+n+5;
-  }
+  View tag, body;
+  while (tape.n) if (!next_note(&tape, &tag, &body)) return 0;
   return 1;
 }
 

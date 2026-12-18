@@ -1,0 +1,4 @@
+-- Even equal pin bytes do not change the verifier family.
+def relabelProof : (pin : ProofHash) -> (claim : Statement) ->
+  MatchedSubject (pair (inl pin) claim) -> MatchedSubject (pair (inr pin) claim) :=
+  fun pin claim accepted => accepted

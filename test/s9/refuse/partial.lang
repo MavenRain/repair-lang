@@ -1,0 +1,4 @@
+law def earlyStop : (h : Header) -> Path (Option Statement)
+  (second (reviewAs h 6 refuted (budgetExhausted Decision) flagYes
+    (lastEvent refuted) (lastEvent refuted)))
+  (some (pair h (inr (inr unit)))) := fun h => refl

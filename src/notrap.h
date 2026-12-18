@@ -27,4 +27,12 @@ typedef struct {
    instruction bound. Only unsigned division with a nonzero divisor passes. */
 int wasm_certify(const unsigned char *bytes, size_t size, WasmBounds *bounds);
 
+/* Match a private call against the exports of a fully checked module. */
+typedef struct {
+  const unsigned char *name;
+  size_t length;
+  uint32_t arity;
+} WasmCall;
+int wasm_certify_call(const unsigned char *bytes, size_t size, WasmCall call);
+
 #endif

@@ -1,0 +1,3 @@
+def swapStatement : (pin : ProofHash) -> (a b : Statement) ->
+  MatchedSubject (pair (inr pin) a) -> MatchedSubject (pair (inr pin) b) :=
+  fun pin a b accepted => accepted

@@ -261,8 +261,8 @@ entry representation and import.
   definition. Verify that the snapshot opens on its own.
 - The identity of a definition is the hash of its resolved, checked
   term. Callers refer to the hash. [Store format 1](STORE.md) fixes
-  SHA-256 and tags each digest by algorithm. S8 measured SHA-512
-  and BLAKE2b-512 before choosing SHA-512. Measure S9 independently.
+  SHA-256 and tags each digest by algorithm. S8 and S9 each measured
+  SHA-512 and BLAKE2b-512 before choosing SHA-512 for proofs.
 - A name is a metadata row. A rename changes that row only.
 - Text is input. The store keeps terms. `query view` prints a
   canonical declaration view. S15 supplies `langc fmt`.
@@ -289,11 +289,12 @@ hash-based STARK with FRI. Then Ligero over the same trace. The only
 assumption is a hash function. No lattice problem, no pairing, no
 discrete logarithm. Only hashes, law digests and verdicts are public.
 
-S8 uses the [RXT1 relation](EXECUTION.md) and a separate verifier.
-Keep the same private rows, values and input tape for S9. Review the
-[hash model, masking limits and degree bounds](STARK.md) before
-relying on a proof. The trusted index fixes the repair execution,
-including tool values. Correctness of the tools remains external.
+S8 and S9 share the [RXT1 relation](EXECUTION.md), including all
+private rows, values and the input tape. Each has its own trusted
+pin and verifier. Review the hash model, masking limits and degree
+bounds for [STARK](STARK.md) and [Ligero](LIGERO.md) before relying
+on a proof. The trusted index fixes the repair execution, including
+tool values. Correctness of the tools remains external.
 
 ## 9. Agent adoption, discovery and funding (R9)
 

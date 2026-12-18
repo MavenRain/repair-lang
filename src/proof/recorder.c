@@ -1,4 +1,7 @@
 #include "proof/record.h"
+#ifdef S9_LIGERO
+#include "ligero/private.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +20,9 @@ int main(int argc, char **argv) {
   if (ok)
     ok = replay ? replay_record(t, SHA2_512, argv[2]) :
          mkdir(argv[2], 0700) == 0 && issue(t, SHA2_512, argv[2]);
+#ifdef S9_LIGERO
+  if (ok) ok = ligero_record(t, argv[2], replay);
+#endif
   discard_trace(t);
   if (!ok) {
     fprintf(stderr, "Recording refused. " BOUNDARY "\n");

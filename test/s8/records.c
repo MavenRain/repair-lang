@@ -1,6 +1,7 @@
 /* Mutate only the importer's private, just-read buffer. None of the
    saved bundle, checker or proof files is opened for writing. */
 #include "proof/bundle.h"
+#include "checked.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -47,7 +48,7 @@ typedef struct { Buffer pin, claim, proof, private; } Trial;
 
 static int verified(const Trial *t) {
   Verdict v = VERDICTS;
-  return verify_execution((View){t->pin.p, t->pin.n}, (View){t->claim.p, t->claim.n},
+  return checked_execution((View){t->pin.p, t->pin.n}, (View){t->claim.p, t->claim.n},
                           (View){t->proof.p, t->proof.n}, &v) && v == REPLAYED;
 }
 
@@ -106,7 +107,7 @@ static int exercise(char **argv, Trial *t, Trace *saved) {
   unsigned char statement[CLAIM_SIZE];
   unsigned i;
   if (!verified(t) || !decode_trace((View){t->private.p, t->private.n}, saved) ||
-      !replay_record(saved, SHA2_512, argv[1])) return 0;
+      !checked_replay(saved, argv[1])) return 0;
   pack_claim(&saved->claim, statement);
   if (t->claim.n != CLAIM_SIZE || memcmp(statement, t->claim.p, CLAIM_SIZE) ||
       !record_case(args, saved, NULL)) return 0;
@@ -116,7 +117,7 @@ static int exercise(char **argv, Trial *t, Trace *saved) {
       return 0;
     }
   }
-  return verified(t) && printf("%u private refusals after valid proofs. " BOUNDARY "\n", i) > 0 &&
+  return verified(t) && printf(TEST_NAME " %u private refusals after valid proofs. " BOUNDARY "\n", i) > 0 &&
          fflush(stdout) == 0;
 }
 
@@ -124,9 +125,9 @@ int main(int argc, char **argv) {
   Trial t = {0};
   Trace *saved = calloc(1, sizeof *saved);
   int ok = argc == 5 && saved &&
-           bound_in(argv[1], "pin", PIN_SIZE, &t.pin) &&
+           bound_in(argv[1], TEST_PIN, PIN_SIZE, &t.pin) &&
            bound_in(argv[1], "claim", CLAIM_SIZE, &t.claim) &&
-           bound_in(argv[1], "proof", PROOF_CAP, &t.proof) &&
+           bound_in(argv[1], TEST_PROOF, PROOF_CAP, &t.proof) &&
            bound_in(argv[1], "execution.rxt", TRACE_LIMIT, &t.private) &&
            exercise(argv, &t, saved);
   discard_trace(saved);

@@ -1,5 +1,10 @@
 # Private execution proofs
 
+This guide describes the S8 commands and the shared trace. For two
+proofs, start with the [S9 paired recorder](LIGERO.md#running-a-pair).
+Retain both pins before proving and use the same RXT1 file for both
+backends. Never issue a second proof from either index.
+
 S8 checks one indexed repair-lang execution. The public verifier reads
 an expected pin, a claim and a STARK proof. A match establishes the
 arithmetic relation for that index and verdict, subject to the
@@ -17,7 +22,7 @@ a different circuit and a self-consistent pin. A pin supplied only by the
 proof sender does not authenticate a repair claim.
 
 Only exit 0 from the matching `s8-verify` with that independent pin
-gives the indexed execution proof status. Check its verdict too. A valid
+gives the indexed execution STARK status. Check its verdict too. A valid
 proof can report a failed extraction. Successful recording, a byte-for-byte
 private replay and proof generation each leave verification pending. No
 command promotes an external observation into `Step` or `Satisfies`. No
@@ -172,7 +177,7 @@ vote. A fresh patch recheck is required in each pass.
 
 ## Private format RXT1
 
-Use this same file for S9. It holds the arithmetic trace and the
+S8 and S9 share this file. It holds the arithmetic trace and the
 private replay data. It contains no Merkle paths, FRI folds or raw
 random seeds. Integers use little endian. The size cap is 12 MiB.
 There is no struct dump, padding between fields or trailing extension.
@@ -206,8 +211,10 @@ private byte. Keep the matching inputs and executables for rechecking.
 
 The claim comprises eight consecutive 64-byte digests and one byte.
 No counts, paths, witness values, raw tool output or private seeds are
-public fields. Only the last byte is a verdict. The expected pin is a
-separate digest of the canonical claim.
+public fields. Only the last byte is a verdict. The S8 pin is a
+separate digest of the canonical claim. The [S9 pin](LIGERO.md#one-trace-two-independent-indices)
+binds that same claim, the Ligero parameters, a separate seal of the
+complete trace and the Ligero fixed commitment.
 
 | Field in order | Commitment |
 |---|---|

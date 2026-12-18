@@ -11,6 +11,11 @@ six comparison operators. In the [S1 check](docs/VALIDATION.md), only
 `<` passed the unchanged law on its three input pairs. The other five
 failed at that law. An obligation with no evidence stays open.
 
+**S9 paired proofs.** Run `make check-s9` with [OpenSSL 3](PIN).
+The [Ligero guide](docs/LIGERO.md) shows how to record once, retain
+two independent pins and check both proofs of the same execution.
+Check each verdict separately. Each index is single-use.
+
 **S8 private execution.** Run `make check-s8` with [OpenSSL 3](PIN).
 The [recorder, prover and verifier](docs/EXECUTION.md) cover bounded
 scalar calls, individual roles and a complete replay of the S7 search.
@@ -61,6 +66,7 @@ proofs must be post-quantum and zero-knowledge with no lattice assumption.
 | Check a law or try bounded arithmetic | This checkout | Compare `priceOr` in the evaluator and Wasm. |
 | Check a change against stored callers and laws | [The definition store](docs/STORE.md) | Use `--db` to update a definition or query its dependents. |
 | Check a patch on the planted Rust fixture | [Run the compiled search](docs/TARGETS.md#build-and-run). | Change `n <= limit` to `n < limit` in `bounded`, then replay the search. |
+| Check a private execution against trusted pins | [Paired proofs](docs/LIGERO.md#running-a-pair) | Verify the indexed overflow call with each reader. |
 | Automate files, processes or HTTP today | errand-lang | Run a check and collect diagnostics. |
 | Edit source with no stated law to check | An ordinary editor | Rename a local variable. |
 

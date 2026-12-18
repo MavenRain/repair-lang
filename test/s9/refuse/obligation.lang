@@ -1,0 +1,3 @@
+def replaceDebt : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> (a b : Obligation rust s) ->
+  ReplayView p e q s a -> ReplayView p e q s b := fun p e q s a b view => view

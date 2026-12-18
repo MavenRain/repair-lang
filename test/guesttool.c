@@ -124,7 +124,7 @@ static int read_guest(const char *path, char *text, size_t cap) {
   return fclose(f) == 0 && ok && text[0] != 0;
 }
 
-/* Each S8 overlay breaks one execution law. The checker and the build
+/* Each S8 or S9 overlay breaks one execution law. The checker and the build
    must both refuse it with the expected fault. */
 static int execution_overlays(void) {
   static const struct { const char *path; char *fault; } cases[] = {
@@ -133,7 +133,14 @@ static int execution_overlays(void) {
     {"test/s8/refuse/exhausted.lang", "PATH_END: partialWinner"},
     {"test/s8/refuse/owed.lang", "PATH_END: lostDebt"},
     {"test/s8/refuse/unlinked.lang", "TYPE_MISMATCH: rebindRun"},
-    {"test/s8/refuse/composition.lang", "TYPE_MISMATCH: invalidHistory"}
+    {"test/s8/refuse/composition.lang", "TYPE_MISMATCH: invalidHistory"},
+    {"test/s9/refuse/backend.lang", "TYPE_MISMATCH: relabelProof"},
+    {"test/s9/refuse/claim.lang", "TYPE_MISMATCH: swapStatement"},
+    {"test/s9/refuse/independent.lang", "PATH_END: inferLigero"},
+    {"test/s9/refuse/obligation.lang", "TYPE_MISMATCH: replaceDebt"},
+    {"test/s9/refuse/extraction.lang", "PATH_END: incomplete"},
+    {"test/s9/refuse/unknown.lang", "PATH_END: unknownSearch"},
+    {"test/s9/refuse/partial.lang", "PATH_END: earlyStop"}
   };
   static char good[TEXT_MAX], combined[TEXT_MAX], overlay[4096];
   char path[] = "build/execution-control.lang";
@@ -149,7 +156,7 @@ static int execution_overlays(void) {
         !check(path, cases[i].fault) || !reject_build(path, cases[i].fault))
       return 0;
   }
-  return puts("S8 refused six invalid execution paths and preserved the output") >= 0 &&
+  return puts("S8 and S9 refused thirteen invalid execution paths and preserved the output") >= 0 &&
          fflush(stdout) == 0;
 }
 

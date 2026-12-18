@@ -1,0 +1,3 @@
+law def unknownSearch : (h : Header) -> Path (Option Statement)
+  (indexStatement h (inl unknownKind))
+  (some (pair h (inr (inr unit)))) := fun h => refl

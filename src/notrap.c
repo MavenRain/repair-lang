@@ -235,9 +235,11 @@ static int signatures(Bytes *module, uint32_t *params, uint32_t *count) {
   return v.left == 0;
 }
 
-static int exports(Bytes *module, uint32_t count) {
+static int exports(Bytes *module, uint32_t count, const uint32_t *params,
+                   const WasmCall *call) {
   Bytes v, names[WASM_FUNCTIONS_MAX];
   uint32_t i, j;
+  int matched = call == NULL;
   if (!section(module, 7, &v, count))
     return 0;
   for (i = 0; i < count; i++) {
@@ -251,11 +253,15 @@ static int exports(Bytes *module, uint32_t count) {
         return 0;
     if (!take(&v, 0) || !u32(&v, &j) || j != i)
       return 0;
+    if (call && call->arity == params[i] && call->length == names[i].left &&
+        !memcmp(call->name, names[i].at, names[i].left))
+      matched = 1;
   }
-  return v.left == 0;
+  return matched && v.left == 0;
 }
 
-int wasm_certify(const unsigned char *bytes, size_t size, WasmBounds *bounds) {
+static int certify(const unsigned char *bytes, size_t size, WasmBounds *bounds,
+                   const WasmCall *call) {
   static const unsigned char header[] = {0,97,115,109,1,0,0,0};
   Bytes src, code;
   WasmBounds result = {0};
@@ -265,7 +271,8 @@ int wasm_certify(const unsigned char *bytes, size_t size, WasmBounds *bounds) {
     return 0;
   src.at = bytes + sizeof header;
   src.left = size - sizeof header;
-  if (!signatures(&src, params, &result.functions) || !exports(&src, result.functions) ||
+  if (!signatures(&src, params, &result.functions) ||
+      !exports(&src, result.functions, params, call) ||
       !section(&src, 10, &code, result.functions) || src.left != 0)
     return 0;
   for (i = 0; i < result.functions; i++) {
@@ -286,4 +293,14 @@ int wasm_certify(const unsigned char *bytes, size_t size, WasmBounds *bounds) {
     return 0;
   *bounds = result;
   return 1;
+}
+
+int wasm_certify(const unsigned char *bytes, size_t size, WasmBounds *bounds) {
+  return certify(bytes, size, bounds, NULL);
+}
+
+int wasm_certify_call(const unsigned char *bytes, size_t size, WasmCall call) {
+  WasmBounds bounds;
+  return call.name && call.length && call.length <= WASM_NAME_MAX &&
+         call.arity <= WASM_PARAMS_MAX && certify(bytes, size, &bounds, &call);
 }
