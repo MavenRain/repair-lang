@@ -1,0 +1,1 @@
+Receipt numbers wrap on overflow. Stop before recording another.

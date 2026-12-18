@@ -321,7 +321,7 @@ to 0.20 per use is provisional. Measure use before larger work.
 | S7 | Three Wasm modules (adding `SECTION_IMPORT` host imports and zero reachable traps) and an Errand verification program for all candidates, compared on shared fixtures | R2, R5 |
 | S8 | STARK with FRI | R6 |
 | S9 | Ligero over the same trace | R6 |
-| S10 | M2: locate edits from the issue | R4 |
+| S10 | [M2](M2.md). Locate edits from the issue and measure recall | R4 |
 | S11 | M3: mine the grammar from history | R4 |
 | S12 | M4: compile issue requirements into laws | R4 |
 | S13 | M5: evaluate on held-out Telcoin changes | R4 |

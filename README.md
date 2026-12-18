@@ -11,6 +11,13 @@ six comparison operators. In the [S1 check](docs/VALIDATION.md), only
 `<` passed the unchanged law on its three input pairs. The other five
 failed at that law. An obligation with no evidence stays open.
 
+**S10 issue localization.** [M2](docs/M2.md) ranks files, functions
+and comparison nodes from issue prose alone. It rechecks the source
+and typed graph before sending one supported site to the M1 adapter.
+A tie or stale input leaves the edit unresolved. The [recall
+measurements](docs/VALIDATION.md#s10-issue-localization) use local
+fixtures only.
+
 **S9 paired proofs.** Run `make check-s9` with [OpenSSL 3](PIN).
 The [Ligero guide](docs/LIGERO.md) shows how to record once, retain
 two independent pins and check both proofs of the same execution.

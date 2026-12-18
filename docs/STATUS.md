@@ -10,6 +10,7 @@ S6 [finds the Rust site, checks six candidates and replays the repair](M1.md).
 S7 [compiles the checked search to Wasm and Errand](TARGETS.md).
 S8 [records and proves bounded executions](EXECUTION.md).
 S9 adds [Ligero over the same private trace](LIGERO.md).
+S10 [locates Rust comparisons from issue text](M2.md).
 [Validation](VALIDATION.md) gives the checkers and the limits of each
 result.
 
@@ -74,6 +75,14 @@ three pairs in the supported LLBC fragment.
   uses 14,869,952. Each index permits one issuance. The same trust
   boundary applies. The [soundness bound](LIGERO.md#conditional-soundness)
   assumes ideal challenges and binding commitments.
+- [M2](M2.md) starts with the issue and a directory of small Rust
+  library roots. It records ranked files, functions and comparisons.
+  It marks paths the issue cites. A fresh scan and a second graph
+  reading must agree before M1 can apply an edit. The adapter accepts
+  only its existing comparison profile in `counter.rs`. It runs on
+  private copies. A unique ranking leaves the obligation open. The
+  [recall checks](VALIDATION.md#s10-issue-localization) cover one plant
+  and ten synthetic issues. Held-out Telcoin recall remains unknown.
 - Two twisted finite monoids pass, including a noncommutative example.
   Under an explicit observation `(F, act)`, `Reversible` checks both
   inverse equations on a non-identity step and `Independent` checks a
@@ -89,6 +98,6 @@ three pairs in the supported LLBC fragment.
 
 ## Next slices
 
-S10 starts issue-based localization. Support for programs outside
+S11 mines grammar rules from history. Support for programs outside
 the current proof profiles remains open. See the [remaining
 slices](PLAN.md#10-slices) for larger repairs, Lean and adoption.

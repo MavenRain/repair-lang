@@ -1,0 +1,128 @@
+-- The parser supplies the same ordered inputs consumed by proposeAll.
+-- The last two digests identify the file and the comparison subtree.
+def SourceAnchor : Program rust -> Type 0 := fun p =>
+  Sigma (g : Context rust p) (Prod (Inputs p g) (Prod Digest32 Digest32))
+
+-- A digest carries no authority. Each index has to agree on the revision.
+def AtRevision : Program rust -> Type 0 := fun p =>
+  Sigma (r : Revision rust) (Prod (Path (Revision rust) r (revision p)) Digest32)
+
+def Rebound : (p : Program rust) -> SourceAnchor p -> Type 0 :=
+  fun p a => Sigma (actual : SourceAnchor p) (Path (SourceAnchor p) actual a)
+
+-- The first pair commits the cleaned issue and ranking profile.
+def Located : Program rust -> Type 0 := fun p =>
+  Prod (Prod Digest32 Digest32)
+    (Prod (Prod (AtRevision p) (AtRevision p)) (SourceAnchor p))
+
+def Admission : (p : Program rust) -> Specification rust -> Type 0 :=
+  fun p s => Prod (Obligation rust s) (Outcome (Option (Located p)))
+
+-- Remaining members of the best score class are never broken by display order.
+def admitAnchor : (p : Program rust) -> (s : Specification rust) ->
+  Obligation rust s -> Prod Digest32 Digest32 ->
+  Option (AtRevision p) -> Option (AtRevision p) ->
+  (a : SourceAnchor p) -> List (SourceAnchor p) -> Option (Rebound p a) ->
+  Admission p s := fun p s debt query chunks graph a peers fresh =>
+    pair debt
+      (option (staleRevision (Option (Located p))) (fun c =>
+        option (extractionFailed (Option (Located p))) (fun d =>
+          option (staleRevision (Option (Located p))) (fun _ =>
+            fold (fun _ _ => succeeded (Option (Located p)) none)
+              (succeeded (Option (Located p)) (some (pair query (pair (pair c d) a))))
+              peers) fresh) graph) chunks)
+
+law def oneFromIssue : (p : Program rust) -> (s : Specification rust) ->
+  (debt : Obligation rust s) -> (query : Prod Digest32 Digest32) ->
+  (chunks graph : AtRevision p) -> (a : SourceAnchor p) ->
+  (fresh : Rebound p a) ->
+  Path (Prod (Admission p s) (Prod (Admission p s)
+          (Prod (Admission p s) (Admission p s))))
+    (pair (admitAnchor p s debt query (some chunks) (some graph) a nil (some fresh))
+      (pair (admitAnchor p s debt query (some chunks) (some graph) a nil none)
+        (pair (admitAnchor p s debt query (some chunks) none a nil (some fresh))
+          (admitAnchor p s debt query none (some graph) a nil (some fresh)))))
+    (pair (pair debt (succeeded (Option (Located p))
+                      (some (pair query (pair (pair chunks graph) a)))))
+      (pair (pair debt (staleRevision (Option (Located p))))
+        (pair (pair debt (extractionFailed (Option (Located p))))
+          (pair debt (staleRevision (Option (Located p))))))) :=
+  fun p s debt query chunks graph a fresh => refl
+
+law def declinePeers : (p : Program rust) -> (s : Specification rust) ->
+  (debt : Obligation rust s) -> (query : Prod Digest32 Digest32) ->
+  (chunks graph : AtRevision p) -> (a b : SourceAnchor p) ->
+  (rest : List (SourceAnchor p)) -> (fresh : Rebound p a) ->
+  Path (Admission p s)
+    (admitAnchor p s debt query (some chunks) (some graph) a (cons b rest) (some fresh))
+    (pair debt (succeeded (Option (Located p)) none)) :=
+  fun p s debt query chunks graph a b rest fresh => refl
+
+def routeAnchor : (p : Program rust) -> (a : SourceAnchor p) ->
+  Builder p (witness a) (first (payload a)) ->
+  Outcome (List (Edit rust p)) := fun p a build =>
+    fold (fun rows => succeeded (List (Edit rust p))
+            (map (fun row => witness (payload row)) rows))
+      (staleRevision (List (Edit rust p))) (toolRefusal (List (Edit rust p)))
+      (extractionFailed (List (Edit rust p))) (unsupportedSemantics (List (Edit rust p)))
+      (budgetExhausted (List (Edit rust p)))
+      (proposeAll p (witness a) (first (payload a)) build searchBudget)
+
+law def routeSix : (p : Program rust) -> (g : Context rust p) ->
+  (a : Inputs p g) -> (digests : Prod Digest32 Digest32) ->
+  (b : Builder p g a) ->
+  Path (Outcome (List (Edit rust p)))
+    (routeAnchor p (pack g (pair a digests)) b)
+    (succeeded (List (Edit rust p))
+      (map (fun op => replace rust p g rustPredicate (first a) (witness (b op)))
+        searchGrammar)) := fun p g a digests b => refl
+
+-- Only an admitted site can reach the builder. Supply it at the precise
+-- context and operands of that site, or decline unsupported syntax.
+def BuildAt : Program rust -> Type 0 := fun p =>
+  (a : SourceAnchor p) -> Option (Builder p (witness a) (first (payload a)))
+
+def IssuePlans : (p : Program rust) -> Specification rust -> Type 0 :=
+  fun p s => Prod (Obligation rust s) (Outcome (List (Edit rust p)))
+
+def fromIssue : (p : Program rust) -> (s : Specification rust) ->
+  Admission p s -> BuildAt p -> IssuePlans p s := fun p s admitted build =>
+    pair (first admitted)
+      (fold (fun maybe =>
+          option (succeeded (List (Edit rust p)) nil)
+            (fun found => option (unsupportedSemantics (List (Edit rust p)))
+              (routeAnchor p (second (second found))) (build (second (second found))))
+            maybe)
+        (staleRevision (List (Edit rust p))) (toolRefusal (List (Edit rust p)))
+        (extractionFailed (List (Edit rust p))) (unsupportedSemantics (List (Edit rust p)))
+        (budgetExhausted (List (Edit rust p))) (second admitted))
+
+law def issuePlans : (p : Program rust) -> (s : Specification rust) ->
+  (debt : Obligation rust s) -> (query : Prod Digest32 Digest32) ->
+  (chunks graph : AtRevision p) -> (a : SourceAnchor p) ->
+  (fresh : Rebound p a) -> (b : SourceAnchor p) ->
+  (rest : List (SourceAnchor p)) -> (build : BuildAt p) ->
+  Path (Prod (IssuePlans p s) (Prod (IssuePlans p s)
+          (Prod (IssuePlans p s) (IssuePlans p s))))
+    (pair (fromIssue p s
+            (admitAnchor p s debt query (some chunks) (some graph) a nil (some fresh)) build)
+      (pair (fromIssue p s
+              (admitAnchor p s debt query (some chunks) (some graph) a nil none) build)
+        (pair (fromIssue p s
+                (admitAnchor p s debt query (some chunks) none a nil (some fresh)) build)
+          (fromIssue p s
+            (admitAnchor p s debt query (some chunks) (some graph) a (cons b rest)
+              (some fresh)) build))))
+    (pair (pair debt (option (unsupportedSemantics (List (Edit rust p)))
+                        (routeAnchor p a) (build a)))
+      (pair (pair debt (staleRevision (List (Edit rust p))))
+        (pair (pair debt (extractionFailed (List (Edit rust p))))
+          (pair debt (succeeded (List (Edit rust p)) nil))))) :=
+  fun p s debt query chunks graph a fresh b rest build => refl
+
+law def noCandidates : (p : Program rust) -> (s : Specification rust) ->
+  (debt : Obligation rust s) -> (build : BuildAt p) ->
+  Path (IssuePlans p s)
+    (fromIssue p s (pair debt (succeeded (Option (Located p)) none)) build)
+    (pair debt (succeeded (List (Edit rust p)) nil)) :=
+  fun p s debt build => refl

@@ -1,0 +1,21 @@
+-- This entry consumes the finished route and two independently accepted runs.
+-- Only the profile name changes. Compare the complete edit and candidate bytes.
+def M2Profiles : Type 0 := Prod Text Text
+
+def m2Prior : M2Profiles -> Text -> Text := fun (p : M2Profiles) (row : Text) => textReplace "\"profile\":\"{first p}\"" "\"profile\":\"{second p}\"" row
+
+def m2SameEdit : M2Profiles -> Text -> Text -> Bool := fun (p : M2Profiles) (row other : Text) => boolAnd (textStartsWith "\{\"profile\":\"{first p}\"," row) (textEq (m2Prior p row) other)
+
+def m2Trial : Text := "\{\"profile\":\"before\",\"edit\":\"before\"}"
+
+def m2IndependentRows : Path (Prod Bool (Prod Bool (Prod Bool Bool))) (pair (m2SameEdit (pair "before" "after") m2Trial "\{\"profile\":\"after\",\"edit\":\"before\"}") (pair (m2SameEdit (pair "before" "after") m2Trial "\{\"profile\":\"after\",\"edit\":\"after\"}") (pair (m2SameEdit (pair "wrong" "after") m2Trial m2Trial) (m2SameEdit (pair "before" "after") m2Trial m2Trial)))) (pair true (pair false (pair false false))) := refl
+
+def m2CompareRow : Bytes -> Bytes -> M2Profiles -> Schedule -> Nat -> Action -> Action := fun (located pass : Bytes) (profiles : M2Profiles) (plan : Schedule) (i : Nat) (next : Action) => option (fail exhausted "missing operation") (fun (op : Text) => (fun (row : Bytes) => read (child row "operation.json") 4096 (fun (other : Bytes) => checkThen (m2SameEdit profiles op (decode other)) stale "operation {decimal i}" (read (child located "apply-{decimal i}.stdout") 8192 (fun (applied : Bytes) => unchanged (sourceAt row) applied 8192 next)))) (child pass "row-{decimal i}")) (listGet plan i)
+
+def m2CompareRun : Bytes -> Bytes -> Schedule -> Bytes -> Action -> Action := fun (located before : Bytes) (plan : Schedule) (runDir : Bytes) (next : Action) => read (child runDir "profile.sha256") 80 (fun (profileBytes : Bytes) => (fun (p : M2Profiles) => fold (m2CompareRow located (child runDir "first") p plan) (fold (m2CompareRow located (child runDir "replay") p plan) next positions) positions) (pair (decode before) (textTrim (decode profileBytes))))
+
+def m2Confirm : Bytes -> Bytes -> Bytes -> Action := fun (dir s7 s6 : Bytes) => (fun (located : Bytes) => read (child dir "rank.input") 1048576 (fun (data : Bytes) => unchanged (child located "rank.input") data 1048576 (read (child located "plan.stdout") 24576 (fun (ops : Bytes) => (fun (plan : Schedule) => checkThen (exactOrder plan) stale "M2 plan" (fold (m2CompareRun located (m2Hash (sha256 data)) plan) (say "6 edits and candidate bytes matched across four passes") (cons s7 (cons s6 nil)))) (textLines (decode ops)))))) (child dir "replay")
+
+def m2ConfirmArgs : List Bytes -> Action := fun (xs : List Bytes) => checkThen (sizeIs Bytes 3 xs) tool "ROUTE COMPILED REFERENCE" (atArg xs 0 (fun (dir : FsPath) => atArg xs 1 (fun (s7 : FsPath) => atArg xs 2 (fun (s6 : FsPath) => m2Confirm (fsPathBytes dir) (fsPathBytes s7) (fsPathBytes s6)))))
+
+def confirm : Entry := entryOf 134217728 0 (scriptBind (List Bytes) ExitCode argv m2ConfirmArgs) interrupted

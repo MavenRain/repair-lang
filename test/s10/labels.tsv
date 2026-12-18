@@ -1,0 +1,10 @@
+01	counter.rs	deliver	events <= window
+02	counter.rs	extend	credit == ceiling
+03	counter.rs	deliver	events <= window
+04	quota.rs	allow	pending <= burst
+05	quota.rs	allow	used < cap
+06	src/queue.rs	admit	active < limit
+07	src/queue.rs	admit	active < limit
+08	quota.rs	renew	elapsed > expiry
+09	quota.rs	renew	elapsed > expiry
+10	src/queue.rs	admit	waiting < limit

@@ -1,5 +1,109 @@
 # Validation
 
+## S10 issue localization
+
+[Run M2](M2.md) with the same read-only inputs as M1. The private
+survey freezes three synthetic source files, ten issue texts, the plant,
+its issue and both label files before ranking. It runs the two
+encoders separately. CodeRankEmbed uses the pinned Q8_0 model and
+frozen signed rows. The offline run uses `subword-v1`. Neither sees
+an answer path, a function field, a supplied edit or a prior winner.
+
+The [scorer](../test/s10/recall.c) checks all eleven command results,
+the current inputs, the saved ranking packets and both reports before
+it reads the [synthetic labels](../test/s10/labels.tsv) or the
+[separate plant](../test/s10/plant.tsv). It derives the byte ranges
+by looking up each unique literal inside its declared function. It
+uses no ranking or parser code. A file hit requires the path and file
+digest. A definition hit requires that path, function, range and
+declaration digest. Exact node hits require the right function,
+declaration, expression range, kind, file and expression hashes.
+
+### Recall
+
+Both encoders produced these ranks. Intervals include ties. Count a
+hit at cutoff k only if the score is positive and the entire interval
+ends at or before k. Count refusals in the denominator. An asterisk
+marks zero evidence, which always misses. Origin refers to the target
+file. Ready means the anchor can reach M1. It says nothing about
+whether an edit satisfies a requirement.
+
+| Issue | Origin | File | Definition | Exact node | Decision | M1 |
+|---|---|---:|---:|---:|---|---|
+| 01 | discovered | 1 | 1 | 1 | unique | ready |
+| 02 | discovered | 1 | 1 | 1 | unique | ready |
+| 03 | discovered | 1 | 2 | 1 | unique | ready |
+| 04 | cited | 1 | 1 | 1 | unique | unsupported |
+| 05 | discovered | 1 | 1 | 1 | unique | unsupported |
+| 06 | cited | 1 | 1 | 1 | unique | unsupported |
+| 07 | cited | 1 | 1 | 1-2 | ambiguous | ambiguous |
+| 08 | discovered | 1-3\* | 1-10\* | 1-11\* | no evidence | no evidence |
+| 09 | discovered | 1 | 1 | 1 | unique | unsupported |
+| 10 | discovered | 1 | 1 | 1 | unique | unsupported |
+
+| Level | Top 1 | Misses | Top 3 | Misses | Top 5 | Misses |
+|---|---:|---:|---:|---:|---:|---:|
+| File | 9/10 | 1 | 9/10 | 1 | 9/10 | 1 |
+| Definition | 8/10 | 2 | 9/10 | 1 | 9/10 | 1 |
+| Exact node | 8/10 | 2 | 9/10 | 1 | 9/10 | 1 |
+
+Across the seven uncited targets the first ranks gave 6/7, 5/7 and
+6/7 respectively. For the three cited targets the figures were 3/3,
+3/3 and 2/3. In 03, `write_receipt` ranked above `deliver`. The
+typed call led to the top comparison in `deliver`. In 07 both
+comparisons shared first place. In 08 no node had evidence.
+Ranking declined 2/10 and repair declined 7/10 including five sites
+outside the M1 profile. These small constructed examples measure
+fixture recall. They cannot establish an advantage for either model.
+
+The plant was a separate 1/1 at every level and cutoff, with zero
+misses and zero refusals. The issue gave no path or function. Its
+first comparison was [169,179) in `bounded`, with operator [171,173).
+None of these examples count toward a Telcoin benchmark.
+
+### Checks and limits
+
+The kernel refused the incomplete admission, ambiguity, budgeted
+routing and obligation laws at `PATH_END`. The completed
+[guest](../targets/locate.lang) checks with this checkout's
+`build/langc`. The Errand tests include changed observations, model
+selection, tool identity, typed graph projection, command results
+and comparison of independently obtained edits. The TinyCC and
+Clang UBSan [controls](../test/s10/controls.c) cover stale and
+overlapping nodes, malformed inputs, altered revisions and graphs,
+quote filtering, model and vector mismatches, oversized inputs,
+opaque edges, depth and seed ties. They also cover key words inside
+other words, a graph tag that changes under a correct packet digest,
+an edit to a second root after bind, a frame length that wraps past
+2^64, a digest match against NULL and inputs exactly at each size
+limit next to their +1 twins.
+
+`check-m2-cases` ran both routes, a fresh replay and six refusals.
+A newline outside the node made the recorded source stale. A changed
+graph disagreed with its original capture and regeneration. The other
+refusals covered ambiguity, zero evidence, unsupported syntax and an
+explicit empty vector table. All 219 command records had the expected
+status and matching stream digests. The two surveys each had 282
+zero exits. TinyCC and UBSan agreed on all recall rows. An incomplete
+survey was refused before scoring.
+
+In the final private runs the live cases took 229.10 s. The learned
+survey with frozen vectors took 291.07 s and the offline survey took
+586.05 s. Their peak resident sizes were 197804032, 197853184 and
+197509120 bytes respectively. These elapsed times include building
+and replay. Other checks shared the host. Encoding is separate and
+these figures cannot compare encoder speeds.
+
+The M2 plan commits its own input digest. After substituting only
+the run profile field, all six operations and candidate bytes from
+each plant route matched the two passes of the compiled search and
+the two reference passes. Wasmtime matched the 21 frames and three
+controls. The selected diff and the patched bytes matched on all
+four passes. Only `<` passed the three unchanged observations.
+The obligation stays open for other inputs. Neither the checker nor
+the two [proof backends](#s9-paired-execution-proofs) certify ranking
+quality, tool correctness or the sufficiency of the law.
+
 ## S9 paired execution proofs
 
 The [Ligero argument](LIGERO.md) and the [STARK](STARK.md) share

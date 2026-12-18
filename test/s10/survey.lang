@@ -1,0 +1,56 @@
+-- Invoke an isolated rank process for each issue. No answer path appears
+-- in its arguments. Run the separate scorer only after every replay.
+def m2Cases : List Text := textSplit " " "plant 01 02 03 04 05 06 07 08 09 10"
+
+def M2Survey : Type 0 := Sum Unit (Option FsPath)
+
+def m2Verb : M2Survey -> Text -> Bytes := fun (mode : M2Survey) (id : Text) => either (fun (_ : Unit) => b"prepare") (fun (_ : Option FsPath) => boolIf (textEq id "plant") b"route" b"locate") mode
+
+def m2TestPaths : Bytes -> Text -> Prod Bytes Bytes := fun (repo : Bytes) (id : Text) => boolIf (textEq id "plant") (pair (child repo "test/fixtures/m1") (child repo "test/s10/issue.txt")) (pair (child repo "test/s10/corpus") (child repo "test/s10/issues/{id}.txt"))
+
+def m2SurveyStages : Path (Prod Bytes (Prod Bytes Bytes)) (pair (m2Verb (inl unit) "01") (pair (m2Verb (inr none) "plant") (m2Verb (inr none) "01"))) (pair b"prepare" (pair b"route" b"locate")) := refl
+
+def m2PublicInputs : (repo : Bytes) -> Path (Prod (Prod Bytes Bytes) (Prod Bytes Bytes)) (pair (m2TestPaths repo "plant") (m2TestPaths repo "03")) (pair (pair (child repo "test/fixtures/m1") (child repo "test/s10/issue.txt")) (pair (child repo "test/s10/corpus") (child repo "test/s10/issues/03.txt"))) := fun (repo : Bytes) => refl
+
+def m2Tables : M2Survey -> Text -> List Bytes := fun (mode : M2Survey) (id : Text) => either (fun (_ : Unit) => nil) (fun (p : Option FsPath) => option nil (fun (dir : FsPath) => cons (child (fsPathBytes dir) "{id}/vectors") nil) p) mode
+
+def m2TestCommand : Setup -> Bytes -> Bytes -> Prod Bytes Bytes -> List Bytes -> List Bytes := fun (s : Setup) (verb dest : Bytes) (paths : Prod Bytes Bytes) (extra : List Bytes) => cons (errand s) (cons b"run" (cons (child (repoDir s) "build/m2-driver.lang") (cons verb (cons (repoDir s) (cons (graphDir s) (cons (homeDir s) (cons (vendorDir s) (cons dest (cons (first paths) (cons (second paths) extra))))))))))
+
+def m2SurveyCommand : M2Survey -> Setup -> Bytes -> Text -> List Bytes := fun (mode : M2Survey) (s : Setup) (out : Bytes) (id : Text) => m2TestCommand s (m2Verb mode id) (child out id) (m2TestPaths (repoDir s) id) (m2Tables mode id)
+
+def m2SurveyOne : M2Survey -> Setup -> Bytes -> Text -> Action -> Action := fun (mode : M2Survey) (s : Setup) (dir : Bytes) (id : Text) (next : Action) => capture dir "case-{id}" dir (m2SurveyCommand mode s dir id) b"" tool (fun (_ : Bytes) (_ : Text) => next)
+
+def m2SurveyAll : M2Survey -> Setup -> Bytes -> Action := fun (mode : M2Survey) (s : Setup) (dir : Bytes) => fold (m2SurveyOne mode s dir) (say "finished the separate plant and ten synthetic cases") m2Cases
+
+def m2SurveyArgs : List Bytes -> Action := fun (xs : List Bytes) => boolIf (sizeIs Bytes 5 xs) (configured (m2SurveyAll (inr none)) xs) (checkThen (sizeIs Bytes 6 xs) tool "REPO GRAPH HOME VENDOR FRESH [TABLES]" (atArg xs 0 (fun (repo : FsPath) => atArg xs 1 (fun (graph : FsPath) => atArg xs 2 (fun (home : FsPath) => atArg xs 3 (fun (vendor : FsPath) => arg xs 4 (fun (out : Bytes) => atArg xs 5 (fun (tables : FsPath) => fresh out (m2SurveyAll (inr (some tables)) (pair repo (pair graph (pair home vendor))) out)))))))))
+
+-- Expected driver refusals require both the code and the exact message.
+def M2Refusal : Type 0 := Prod Reason Text
+
+def m2Declined : M2Refusal -> Bytes -> Bytes -> Bool := fun (why : M2Refusal) (out err : Bytes) => boolAnd (bytesEq out b"") (bytesEq err (textToBytes "unresolved\t{reasonLabel (first why)}\t{second why}\n"))
+
+def m2BadGraph : M2Refusal := pair stale "graph differs from extraction"
+
+def m2RefusalGuard : Path (Prod Bool (Prod Bool (Prod Bool Bool))) (pair (m2Declined m2BadGraph b"" b"unresolved\tstale-input\tgraph differs from extraction\n") (pair (m2Declined m2BadGraph b"edit" b"unresolved\tstale-input\tgraph differs from extraction\n") (pair (m2Declined m2BadGraph b"" b"unresolved\ttool-refusal\tgraph differs from extraction\n") (m2Declined m2BadGraph b"" b"")))) (pair true (pair false (pair false false))) := refl
+
+def m2Expect : Bytes -> Text -> List Bytes -> M2Refusal -> Action -> Action := fun (dir : Bytes) (name : Text) (cmd : List Bytes) (expected : M2Refusal) (next : Action) => invoke dir name dir cmd b"" (fun (log : Log) => requireExit 2 tool name (fun (out : Bytes) (_ : Text) => checkThen (m2Declined expected out (standardError log)) tool "unexpected refusal {name}" next) log)
+
+def m2ExpectBind : Setup -> Bytes -> Text -> Text -> Reason -> Action -> Action := fun (s : Setup) (dir : Bytes) (id message : Text) (why : Reason) => m2Expect dir id (m2TestCommand s b"route" (child dir id) (m2TestPaths (repoDir s) id) nil) (pair why "bind: m2: {message}, obligation open\n")
+
+def m2CopyCapture : Bytes -> Bytes -> Text -> Action -> Action := fun (old dir : Bytes) (name : Text) (next : Action) => read (child old name) 1048576 (fun (data : Bytes) => save (child dir name) data next)
+
+def m2Alter : Bytes -> Bytes -> Bytes -> Action -> Action := fun (old edited other : Bytes) (next : Action) => fresh edited (read (child old "unit-0/counter.rs") 8192 (fun (src : Bytes) => save (sourceAt edited) (bytesConcat src b"\n") (fresh other (fresh (child other "unit-0") (fold (m2CopyCapture old other) (save (child other "unit-0/graph.json") b"{}" next) (textSplit " " "documents.stdout unit-0/counter.rs unit-0/input.llbc unit-0/graph.stdout"))))))
+
+def m2SameReport : Bytes -> Bytes -> Action -> Action := fun (old report : Bytes) (next : Action) => read (child old "rank.stdout") 262144 (fun (original : Bytes) => checkThen (bytesEq report (bytesConcat original b"\n")) stale "standalone replay" next)
+
+def m2Later : Setup -> Bytes -> Bytes -> Prod Bytes Bytes -> Bytes -> Bytes -> Action -> Action := fun (s : Setup) (dir old : Bytes) (paths : Prod Bytes Bytes) (edited other : Bytes) (next : Action) => capture dir "same" dir (m2TestCommand s b"recheck" (child dir "same") paths (cons old nil)) b"" tool (fun (report : Bytes) (_ : Text) => m2SameReport old report (m2Alter old edited other (m2Expect dir "changed" (m2TestCommand s b"recheck" (child dir "changed") (pair edited (second paths)) (cons old nil)) (pair stale "changed {decode old}/unit-0/counter.rs") (m2Expect dir "graph" (m2TestCommand s b"recheck" (child dir "graph") paths (cons other nil)) m2BadGraph next))))
+
+def m2EmptyTable : Setup -> Bytes -> Action -> Action := fun (s : Setup) (dir : Bytes) (next : Action) => (fun (table : Bytes) => save table b"" (m2Expect dir "empty" (m2TestCommand s b"recheck" (child dir "empty") (m2TestPaths (repoDir s) "plant") (cons (child dir "plant") (cons table nil))) (pair stale "empty vector table") next)) (child dir "empty.table")
+
+def m2Exercise : Setup -> Bytes -> Action := fun (s : Setup) (dir : Bytes) => m2SurveyOne (inr none) s dir "plant" (m2Later s dir (child dir "plant") (m2TestPaths (repoDir s) "plant") (child dir "edited") (child dir "other") (capture dir "caller" dir (m2TestCommand s b"route" (child dir "caller") (m2TestPaths (repoDir s) "03") nil) b"" tool (fun (_ : Bytes) (_ : Text) => m2ExpectBind s dir "07" "ambiguous" tool (m2ExpectBind s dir "08" "no-evidence" tool (m2ExpectBind s dir "04" "unsupported" unsupported (m2EmptyTable s dir (say "M2 routes, replay and six refusals passed")))))))
+
+def exercise : Entry := entryOf 134217728 0 (scriptBind (List Bytes) ExitCode argv (configured m2Exercise)) interrupted
+
+def survey : Entry := entryOf 134217728 0 (scriptBind (List Bytes) ExitCode argv m2SurveyArgs) interrupted
+
+def prepareSurvey : Entry := entryOf 134217728 0 (scriptBind (List Bytes) ExitCode argv (configured (m2SurveyAll (inl unit)))) interrupted

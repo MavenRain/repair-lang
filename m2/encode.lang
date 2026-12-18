@@ -1,0 +1,87 @@
+-- This opt-in entry runs after documents, before scoring. It uses the
+-- read-only rust-tool worker to pack normalized signed little-endian rows.
+def m2Model : Text := "hf.co/brandtcormorant/CodeRankEmbed-Q8_0-GGUF:Q8_0"
+
+def m2ModelHash : Text := "54c020b986839edfebc904b59119bfc78b5e9d34b400e6e5135f42586c2c0201"
+
+def M2Batch : Type 0 := List Text
+
+def m2Groups : Type 0 := Prod M2Batch (List M2Batch)
+
+def m2BatchStep : Text -> m2Groups -> m2Groups := fun (x : Text) (acc : m2Groups) => boolIf (sizeIs Text 16 (first acc)) (pair (cons x nil) (cons (first acc) (second acc))) (pair (cons x (first acc)) (second acc))
+
+def m2Batches : M2Batch -> List M2Batch := fun (xs : M2Batch) => (fun (acc : m2Groups) => boolIf (sizeIs Text 0 (first acc)) (second acc) (cons (first acc) (second acc))) (fold m2BatchStep (pair nil nil) xs)
+
+def m2Batch16 : M2Batch := textSplit " " "a b c d e f g h i j k l m n o p"
+
+def m2BatchOrder : Path (Prod (List M2Batch) (Prod (List M2Batch) (List M2Batch))) (pair (m2Batches nil) (pair (m2Batches m2Batch16) (m2Batches (cons "query" m2Batch16)))) (pair nil (pair (cons m2Batch16 nil) (cons (cons "query" nil) (cons m2Batch16 nil)))) := refl
+
+def m2Bundle : Bytes -> Bytes -> Bytes := fun (docs table : Bytes) => m2Pack (cons (textToBytes "sha256:{m2ModelHash}") (cons (m2Hash (sha256 docs)) (cons table (cons (m2Hash (sha256 table)) nil))))
+
+def m2VectorPin : (docs table : Bytes) -> Path Bytes (m2Bundle docs table) (m2Pack (cons (textToBytes "sha256:{m2ModelHash}") (cons (m2Hash (sha256 docs)) (cons table (cons (m2Hash (sha256 table)) nil))))) := fun (docs table : Bytes) => refl
+
+def m2Json : Bytes -> Json := fun (raw : Bytes) => resultCase JsonErr Json Json (fun (_ : JsonErr) => jsonNull) (fun (j : Json) => j) (jsonParse (decode raw))
+
+def m2Tags : Json -> Bool := fun (tags : Json) => option false (fun (xs : List Json) => (fun (chosen : List Json) => boolAnd (sizeIs Json 1 chosen) (gAll Json (fun (j : Json) => textEq (gText j "digest") m2ModelHash) chosen)) (filter (fun (j : Json) => textEq (gText j "name") m2Model) xs)) (gArray tags "models")
+
+def m2Words : Text -> List Text := fun (s : Text) => filter gNonempty (textSplit " " (textReplace "\t" " " s))
+
+def m2Starts : Text -> Text -> Text -> Bool := fun (a b s : Text) => (fun (xs : List Text) => boolAnd (option false (textEq a) (listGet xs 0)) (option false (textEq b) (listGet xs 1))) (m2Words s)
+
+def m2LocalState : Text -> Bool := fun (output : Text) => (fun (xs : List Text) (lower : Text) => gAnd3 (option false (m2Starts "NAME" "ID") (listGet xs 0)) (textEq (textReplace "stopping" "" lower) lower) (boolOr (sizeIs Text 1 xs) (boolAnd (sizeIs Text 2 xs) (option false (m2Starts m2Model "54c020b98683") (listGet xs 1))))) (filter gNonempty (map textTrim (textLines output))) (textLower output)
+
+def m2TagsExample : Text -> Json := fun (key : Text) => m2Json (textToBytes "\{\"models\":[\{\"name\":\"{m2Model}\",\"digest\":\"{key}\"}]}")
+
+def m2ModelIdentity : Path (Prod Bool (Prod Bool Bool)) (pair (m2Tags (m2TagsExample m2ModelHash)) (pair (m2Tags (m2TagsExample "other")) (m2Tags jsonNull))) (pair true (pair false false)) := refl
+
+def m2Idle : Path (Prod Bool (Prod Bool (Prod Bool (Prod Bool Bool)))) (pair (m2LocalState "NAME ID SIZE\n") (pair (m2LocalState "NAME ID SIZE\n{m2Model} 54c020b98683 160MB\n") (pair (m2LocalState "NAME ID SIZE\nbusy 88 1GB\n") (pair (m2LocalState "NAME ID SIZE\n{m2Model} 54c020b98683 Stopping...\n") (m2LocalState ""))))) (pair true (pair true (pair false (pair false false)))) := refl
+
+def m2BatchRequest : M2Batch -> Bytes := fun (xs : M2Batch) => textToBytes (jsonPrint (jsonObject (mapInsert (mapInsert mapEmpty "model" (jsonText m2Model)) "rows" (jsonArray (map jsonText xs)))))
+
+def m2TakeVectors : M2Batch -> Bytes -> Option Bytes := fun (xs : M2Batch) (raw : Bytes) => option none (fun (b : Bytes) => boolIf (gAnd3 (intLt 0 (gLength Text xs)) (intLe (gLength Text xs) 16) (intEq (natToInt (bytesLen b)) (intMul (gLength Text xs) 1536))) (some b) none) (hexDecode (textTrim (decode raw)))
+
+def m2BatchSource : M2Batch := cons "test" (cons "second" nil)
+
+def m2Rows : Json -> Option M2Batch := fun (j : Json) => option none (gTraverse Text gNonemptyText) (jsonAsArray j)
+
+def m2WorkerProtocol : Path (Prod (Prod Text (Option M2Batch)) (Prod (Option Bytes) (Option Bytes))) (pair ((fun (j : Json) => pair (gText j "model") (m2Rows (gField j "rows"))) (m2Json (m2BatchRequest m2BatchSource))) (pair (m2TakeVectors m2BatchSource b"0001") (m2TakeVectors m2BatchSource b"xy"))) (pair (pair m2Model (some m2BatchSource)) (pair none none)) := refl
+
+def M2Worker : Type 0 := Prod FsPath FsPath
+
+def m2Ps : Bytes -> Bytes -> List Bytes := fun (cli dir : Bytes) => cons b"/usr/bin/env" (cons (bytesConcat b"HOME=" dir) (cons b"OLLAMA_HOST=127.0.0.1:11434" (cons cli (cons b"ps" nil))))
+
+def m2SharedHost : (cli dir : Bytes) -> Path (List Bytes) (m2Ps cli dir) (cons b"/usr/bin/env" (cons (bytesConcat b"HOME=" dir) (cons b"OLLAMA_HOST=127.0.0.1:11434" (cons cli (cons b"ps" nil))))) := fun (cli dir : Bytes) => refl
+
+def m2TagsCommand : List Bytes := wordsOf "/usr/bin/curl -q --fail --silent --show-error --noproxy * --max-time 10 http://127.0.0.1:11434/api/tags"
+
+def m2CurrentModel : Bytes -> Bytes -> Action -> Action := fun (dir suffix : Bytes) (next : Action) => capture dir "tags-{decode suffix}" dir m2TagsCommand b"" tool (fun (out : Bytes) (_ : Text) => checkThen (m2Tags (m2Json out)) stale "model digest" next)
+
+def m2Layer : Text := "666db8df27c88570cdc07adca28646260038b8ca65354911d57b936ebf56efaa"
+
+def m2PsRows : Text -> List Text := fun (ps : Text) => filter gNonempty (map textTrim (textLines ps))
+
+def m2PinnedWorker : List Text -> Bool := fun (xs : List Text) => gAnd4 (option false (fun (name : Text) => textEndsWith "/ollama/llama-server" name) (listGet xs 1)) (option false (textEq "--model") (listGet xs 2)) (option false (fun (model : Text) => textEndsWith "/blobs/sha256-{m2Layer}" model) (listGet xs 3)) (boolAnd (gContains xs "--embedding") (gContains xs "127.0.0.1"))
+
+def m2KnownWorker : Text -> Text -> Bool := fun (ps jobs : Text) => (fun (xs : List Text) => gAnd4 (m2LocalState ps) (sizeIs Text 2 (m2PsRows ps)) (sizeIs Text 1 xs) (gAll Text (fun (line : Text) => m2PinnedWorker (m2Words line)) xs)) (m2PsRows jobs)
+
+def m2SampleWorker : Text := "17 /lib/ollama/llama-server --model /models/blobs/sha256-{m2Layer} --host 127.0.0.1 --embedding"
+
+def m2Loaded : Text := "NAME ID SIZE\n{m2Model} 54c020b98683 229MB\n"
+
+def m2WorkerCount : Path (Prod Bool (Prod Bool (Prod Bool (Prod Bool Bool)))) (pair (m2KnownWorker m2Loaded m2SampleWorker) (pair (m2KnownWorker m2Loaded "{m2SampleWorker}\n{m2SampleWorker}") (pair (m2KnownWorker "NAME ID SIZE" m2SampleWorker) (pair (m2KnownWorker m2Loaded (textReplace m2Layer "wrong" m2SampleWorker)) (m2KnownWorker "{m2Loaded}Stopping" m2SampleWorker))))) (pair true (pair false (pair false (pair false false)))) := refl
+
+def m2Workers : Bytes -> Text -> Action -> Action := fun (dir : Bytes) (ps : Text) (next : Action) => (fun (loaded : Bool) => invoke dir "workers" dir (wordsOf "/usr/bin/pgrep -fl [l]lama-server") b"" (fun (log : Log) => requireExit (boolIf loaded 0 1) tool "defer during another workload" (fun (jobs : Bytes) (_ : Text) => checkThen (boolAnd (boolIf loaded (m2KnownWorker ps (decode jobs)) (bytesEq jobs b"")) (bytesEq (standardError log) b"")) tool "worker state unclear" (m2CurrentModel dir b"before" next)) log)) (sizeIs Text 2 (m2PsRows ps))
+
+def m2Guard : M2Worker -> Bytes -> Action -> Action := fun (worker : M2Worker) (dir : Bytes) (next : Action) => invoke dir "models" dir (m2Ps (fsPathBytes (second worker)) dir) b"" (fun (status : Log) => requireExit 0 tool "models" (fun (out : Bytes) (_ : Text) => checkThen (boolAnd (m2LocalState (decode out)) (bytesEq (standardError status) b"")) tool "shared service busy or unclear" (m2Workers dir (decode out) next)) status)
+
+def M2Queue : Type 0 := Int -> (Bytes -> Action) -> Action
+
+def m2Process : M2Worker -> Bytes -> M2Batch -> M2Queue -> M2Queue := fun (worker : M2Worker) (dir : Bytes) (xs : M2Batch) (next : M2Queue) (i : Int) (k : Bytes -> Action) => (fun (batch request : Bytes) => fresh batch (save (child batch "request.json") request (m2Guard worker batch (capture batch "worker" batch (cons (fsPathBytes (first worker)) (cons b"_embed" nil)) request tool (fun (out : Bytes) (_ : Text) => option (fail tool "malformed embedding reply") (fun (vectors : Bytes) => m2CurrentModel batch b"after" (next (intAdd i 1) (fun (tail : Bytes) => k (bytesConcat vectors tail)))) (m2TakeVectors xs out)))))) (child dir "batch-{intToText i}") (m2BatchRequest xs)
+
+def m2WorkerPins : M2Worker -> List Bytes := fun (w : M2Worker) => listAppend shaCmd (cons (fsPathBytes (first w)) (cons (fsPathBytes (second w)) (wordsOf "/usr/bin/env /usr/bin/pgrep /usr/bin/curl")))
+
+def m2Encode : M2Worker -> Bytes -> Bytes -> Action := fun (worker : M2Worker) (docFile dir : Bytes) => fresh dir (read docFile 262144 (fun (docs : Bytes) => option (fail tool "missing documents") (fun (xs : M2Batch) => checkThen (boolAnd (intLe 2 (gLength Text xs)) (intLe (gLength Text xs) 129)) exhausted "expected query and 1 to 128 chunks" (capture dir "pins" dir (m2WorkerPins worker) b"" tool (fun (pins : Bytes) (_ : Text) => fold (m2Process worker dir) (fun (_ : Int) (k : Bytes -> Action) => k b"") (m2Batches xs) 0 (fun (table : Bytes) => unchanged docFile docs 262144 (m2CheckTools dir pins (save (child dir "vectors") (m2Bundle docs table) (say "signed CodeRankEmbed rows {stamp table}"))))))) (m2Rows (m2Json docs))))
+
+def m2EncodeArgs : List Bytes -> Action := fun (xs : List Bytes) => checkThen (sizeIs Bytes 4 xs) tool "WORKER OLLAMA DOCUMENTS FRESH" (atArg xs 0 (fun (worker : FsPath) => atArg xs 1 (fun (ollama : FsPath) => atArg xs 2 (fun (docs : FsPath) => arg xs 3 (m2Encode (pair worker ollama) (fsPathBytes docs))))))
+
+def encode : Entry := entryOf 268435456 0 (scriptBind (List Bytes) ExitCode argv m2EncodeArgs) interrupted

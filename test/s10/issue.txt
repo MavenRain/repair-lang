@@ -1,0 +1,2 @@
+At the upper limit the next increment overflows.
+The largest u32 value must stay at the limit.

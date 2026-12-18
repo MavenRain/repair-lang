@@ -400,6 +400,37 @@ inputs and outputs. They do not establish that Tree-sitter, Charon, a
 compiler or another outside tool is correct. Evidence about a target
 program must state that trust boundary and its supported semantics.
 
+### Issue-based localization (S10)
+
+[M2](docs/M2.md) takes issue prose and a directory of independent
+Rust library roots. Its public query has no function, site or expected
+answer field. The cleaned query and syntax chunks feed BM25, path and
+symbol matching, source embeddings and two hops of typed dependencies.
+A cited path is a separate observation from a discovered path.
+A display order cannot break a score tie. No evidence or several
+best anchors yield no edit.
+
+The revision is the SHA-256 of the ordered path and source frames.
+For each unit keep the file, chunks, LLBC, graph and its checked
+projection on that revision. A reference identifies the declaration,
+node kind, half-open byte ranges, token, file and subtree digests.
+Regenerate the graph from the retained LLBC and replay the ranking
+on a fresh source scan before binding. Require the exact same ranking
+input and report. Before each application require the source set and
+bindings again. The M1 adapter must rediscover that one comparison
+and read back the result. Refuse stale data and unsupported sites.
+Extract each proposal afresh, even the unchanged one.
+
+The [guest](targets/locate.lang) indexes sites by program, context
+and comparison operands. Admission needs evidence for both revision
+equalities and the rebound site. The external parser, extraction,
+scores and digest checks are trusted readings. Routing preserves the
+open obligation and the existing grammar. It grants no proof status.
+Only the separate frozen M1 checks can judge the plant's three pairs.
+Read labels after ranking and replay. Count file, definition and exact
+node recall separately, including misses and refusals. Keep planted
+and synthetic results separate from any held-out evaluation.
+
 ## 7. Store, targets and execution evidence
 
 ### Checked updates and snapshots

@@ -1,0 +1,1 @@
+An events window must reject a count at its boundary before incrementing.

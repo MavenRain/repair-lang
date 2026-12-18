@@ -1,0 +1,242 @@
+-- Assemble after the pinned graph library and the M1 Errand helpers.
+def RustRoot : Type 0 := Prod Text Bytes
+
+def Snapshot : Type 0 := List RustRoot
+
+def Extraction : Type 0 := Prod Sha256Digest (Prod Sha256Digest Sha256Digest)
+
+def m2Frame : Bytes -> Bytes := fun (b : Bytes) => bytesConcat (textToBytes "{decimal (bytesLen b)}:") b
+
+def m2Join : List Bytes -> Bytes := fun (xs : List Bytes) => fold bytesConcat b"" xs
+
+def m2Pack : List Bytes -> Bytes := fun (xs : List Bytes) => m2Join (map m2Frame xs)
+
+def m2Root : RustRoot -> Bytes := fun (r : RustRoot) => m2Pack (cons (textToBytes (first r)) (cons (second r) nil))
+
+def m2Sources : Snapshot -> Bytes := fun (rs : Snapshot) => m2Join (map m2Root rs)
+
+def m2Proof : Bytes -> Bytes -> Bytes -> Extraction := fun (source llbc graph : Bytes) => pair (sha256 source) (pair (sha256 llbc) (sha256 graph))
+
+def m2Query : Bytes -> Snapshot -> Bytes := fun (issueText : Bytes) (files : Snapshot) => m2Pack (cons issueText (cons (m2Sources files) nil))
+
+def m2Local : GNodes -> GCall -> Text := fun (ns : GNodes) (c : GCall) => (fun (unknownCall : Text) => option unknownCall (fun (toName : Text) => boolIf (boolAnd (gDirect (gDispatch c)) (gDefined ns toName)) "C\t{gCaller c}\t{toName}\n" unknownCall) (gCallee c)) "U\t{gCaller c}\n"
+
+def m2Example : GNodes := mapInsert (mapInsert gEmptyNodes "counter::a" (pair "counter" (pair "fun" true))) "counter::b" (pair "counter" (pair "fun" true))
+
+def m2ExampleRoot : RustRoot := pair "a.rs" b"x"
+
+def m2Letters : Path (Prod Bytes (List Text)) (pair (m2Query b"?" (cons m2ExampleRoot nil)) (map (m2Local m2Example) (cons (pair "counter::a" (pair (some "counter::b") "static")) (cons (pair "counter::a" (pair none "dyn")) (cons (pair "counter::b" (pair (some "elsewhere") "static")) nil))))) (pair b"1:?9:4:a.rs1:x" (cons "C\tcounter::a\tcounter::b\n" (cons "U\tcounter::a\n" (cons "U\tcounter::b\n" nil)))) := refl
+
+-- The runtime byte comparison is an external reading. Prove admission
+-- over the exact pair of inputs and reports, with both endpoints visible.
+def ReplayPair : Type 0 := Prod Bytes Bytes
+
+def m2Accepted : (x y : ReplayPair) -> Path ReplayPair x y -> Option Sha256Digest := fun (x y : ReplayPair) (_ : Path ReplayPair x y) => some (sha256 (first y))
+
+def m2Agreement : (q : Bytes) -> (s : Snapshot) -> Path (Option Sha256Digest) (m2Accepted (pair (m2Query q s) (m2Sources s)) (pair (m2Query q s) (m2Sources s)) refl) (some (sha256 (m2Query q s))) := fun (q : Bytes) (s : Snapshot) => refl
+
+def m2SameReading : (x y : ReplayPair) -> (same : Path ReplayPair x y) -> Path (Option Sha256Digest) (m2Accepted x y same) (some (sha256 (first y))) := fun (x y : ReplayPair) (same : Path ReplayPair x y) => refl
+
+def m2SamePair : ReplayPair -> Option Sha256Digest := fun (x : ReplayPair) => some (sha256 (first x))
+
+def m2NativeAgreement : (x : ReplayPair) -> Path (Option Sha256Digest) (m2SamePair x) (m2Accepted x x refl) := fun (x : ReplayPair) => refl
+
+def m2Checked : Bytes -> Bytes -> Bytes -> Bytes -> Option Sha256Digest := fun (a b c d : Bytes) => boolIf (boolAnd (bytesEq a b) (bytesEq c d)) (m2SamePair (pair a c)) none
+
+def m2RuntimeAgreement : Path (Option Sha256Digest) (m2Checked (m2Query b"?" (cons m2ExampleRoot nil)) (m2Query b"?" (cons m2ExampleRoot nil)) b"report" b"report") (some (sha256 b"1:?9:4:a.rs1:x")) := refl
+
+def m2RefuseChange : Path (Prod (Option Sha256Digest) (Option Sha256Digest)) (pair (m2Checked b"input" b"changed" b"report" b"report") (m2Checked b"input" b"input" b"report" b"changed")) (pair none none) := refl
+
+def m2CheckedReading : (a b c d : Bytes) -> Path (Option Sha256Digest) (m2Checked a b c d) (boolIf (boolAnd (bytesEq a b) (bytesEq c d)) (some (sha256 a)) none) := fun (a b c d : Bytes) => refl
+
+def m2Hash : Sha256Digest -> Bytes := fun (d : Sha256Digest) => textToBytes "sha256:{hexEncode (sha256ToBytes d)}"
+
+def m2Seal : Sha256Digest -> Extraction -> Bytes -> Bytes := fun (tree : Sha256Digest) (ex : Extraction) (rows : Bytes) => (fun (body : Bytes) => bytesConcat (m2Frame body) (m2Frame (m2Hash (sha256 body)))) (m2Pack (cons (m2Hash tree) (cons (m2Hash (first ex)) (cons (m2Hash (first (second ex))) (cons (m2Hash (second (second ex))) (cons rows nil))))))
+
+def m2Edge : GNodes -> GDependency -> Text := fun (ns : GNodes) (e : GDependency) => boolIf (gAnd3 (gDefined ns (gFrom e)) (gDefined ns (gTo e)) (gContains (gRelations e) "value_ref")) "R\t{gFrom e}\t{gTo e}\n" ""
+
+def m2Envelope : Bytes -> Snapshot -> Bytes -> Bytes -> Bytes := fun (issueText : Bytes) (rs : Snapshot) (edges vectors : Bytes) => bytesConcat (m2Query issueText rs) (m2Pack (cons edges (cons vectors nil)))
+
+def m2Framing : (tree source llbc graph : Sha256Digest) -> (projection : Bytes) -> Path Bytes (m2Seal tree (pair source (pair llbc graph)) projection) ((fun (b : Bytes) => bytesConcat (m2Frame b) (m2Frame (m2Hash (sha256 b)))) (m2Pack (cons (m2Hash tree) (cons (m2Hash source) (cons (m2Hash llbc) (cons (m2Hash graph) (cons projection nil))))))) := fun (tree source llbc graph : Sha256Digest) (projection : Bytes) => refl
+
+def m2Visibility : Path (Prod Bytes (Prod Text Text)) (pair (m2Envelope b"?" (cons m2ExampleRoot nil) b"edges" b"") (pair (m2Edge m2Example (pair (pair "counter::a" "counter::b") (cons "value_ref" nil))) (m2Edge m2Example (pair (pair "counter::a" "counter::b") (cons "type_ref" nil))))) (pair b"1:?9:4:a.rs1:x5:edges0:" (pair "R\tcounter::a\tcounter::b\n" "")) := refl
+
+def m2Decl : GNodes -> Text -> Text := fun (ns : GNodes) (name : Text) => boolIf (gDefined ns name) "D\t{name}\n" ""
+
+def m2Project : GGraph -> Bytes := fun (g : GGraph) => (fun (ns : GNodes) => textToBytes (textJoin "" (listAppend (map (m2Decl ns) (gKeys GNode ns)) (listAppend (map (m2Local ns) (gCalls g)) (map (m2Edge ns) (gDependencies g)))))) (gNodes g)
+
+def m2Scoped : RustRoot -> Bytes -> Bytes := fun (r : RustRoot) (rows : Bytes) => m2Pack (cons (textToBytes (first r)) (cons rows nil))
+
+def m2RootProjection : (r : RustRoot) -> (rows : Bytes) -> Path Bytes (m2Scoped r rows) (m2Pack (cons (textToBytes (first r)) (cons rows nil))) := fun (r : RustRoot) (rows : Bytes) => refl
+
+def m2Packet : Sha256Digest -> RustRoot -> Bytes -> Bytes -> (Bytes -> Action) -> Action := fun (tree : Sha256Digest) (r : RustRoot) (llbc graph : Bytes) (k : Bytes -> Action) => resultCase Text GGraph Action (fun (msg : Text) => fail extract "graph projection {msg}") (fun (g : GGraph) => k (m2Seal tree (m2Proof (second r) llbc graph) (m2Scoped r (m2Project g)))) (gLoad (decode graph))
+
+def m2FoldSource : Type 0 := (Snapshot -> Action) -> Action
+
+def m2ReadSource : Bytes -> Text -> m2FoldSource -> m2FoldSource := fun (root : Bytes) (name : Text) (next : m2FoldSource) (k : Snapshot -> Action) => read (child root name) 8192 (fun (src : Bytes) => next (fun (rs : Snapshot) => k (cons (pair name src) rs)))
+
+def m2List : Bytes -> List Bytes := fun (home : Bytes) => cons (child home ".cargo/bin/fd") (wordsOf "--hidden --no-ignore --type f --extension rs --max-results 9 --strip-cwd-prefix --print0")
+
+def m2CleanName : Text -> Bool := fun (name : Text) => gAnd4 (textEndsWith ".rs" name) (textEq name (textTrim name)) (textEq name (textReplace "\n" "" name)) (textEq name (textReplace "\r" "" name))
+
+def m2Collect : Bytes -> List Text -> m2FoldSource := fun (root : Bytes) (paths : List Text) => fold (m2ReadSource root) (fun (k : Snapshot -> Action) => k nil) paths
+
+def m2Sorted : Bytes -> Bytes -> List Text -> m2FoldSource := fun (root dir : Bytes) (names : List Text) (k : Snapshot -> Action) => checkThen (gAnd3 (intLt 0 (gLength Text names)) (intLe (gLength Text names) 8) (gAll Text m2CleanName names)) exhausted "expected one to eight Rust roots" (capture dir "sorted" dir (cons b"/usr/bin/sort" nil) (textToBytes (textJoin "\n" names)) tool (fun (out : Bytes) (_ : Text) => m2Collect root (textLines (decode out)) k))
+
+def m2Scan : Setup -> Bytes -> Bytes -> m2FoldSource := fun (s : Setup) (root dir : Bytes) (k : Snapshot -> Action) => capture dir "tree" root (m2List (homeDir s)) b"" tool (fun (out : Bytes) (_ : Text) => m2Sorted root dir (filter gNonempty (textSplit (decode b"\x00") (decode out))) k)
+
+def m2Cli : Setup -> Bytes := fun (s : Setup) => child (repoDir s) "build/m2"
+
+def m2Notice : Text -> Text := fun (name : Text) => "m2: {name}, obligation open\n"
+
+def m2Problem : Text -> Reason := fun (msg : Text) => (fun (is : Text -> Bool) => boolIf (boolOr (is "stale-anchor") (boolOr (is "graph-mismatch") (is "embedding-mismatch"))) stale (boolIf (is "invalid-source") extract (boolIf (is "budget-exhausted") exhausted (boolIf (is "unsupported") unsupported tool)))) (fun (name : Text) => textEq msg (m2Notice name))
+
+def m2ReasonCases : List Text := textSplit " " "stale-anchor graph-mismatch embedding-mismatch invalid-source budget-exhausted unsupported ambiguous no-evidence tool-refusal malformed-input"
+
+def m2Reasons : Path (List Reason) (map m2Problem (map m2Notice m2ReasonCases)) (cons stale (cons stale (cons stale (cons extract (cons exhausted (cons unsupported (cons tool (cons tool (cons tool (cons tool nil)))))))))) := refl
+
+def m2Call : Setup -> Bytes -> Text -> Bytes -> (Bytes -> Action) -> Action := fun (s : Setup) (dir : Bytes) (verb : Text) (data : Bytes) (k : Bytes -> Action) => invoke dir verb dir (cons (m2Cli s) (cons (textToBytes verb) nil)) data (fun (log : Log) => exitOr (fail (stageFailure (m2Problem (decode (standardError log))) (first log)) "{verb}: {decode (standardError log)}") 0 tool verb (fun (out : Bytes) (_ : Text) => k out) log)
+
+def m2GraphArgs : Setup -> Bytes -> List Bytes := fun (s : Setup) (dir : Bytes) => cons (errand s) (cons b"run" (cons (child (graphDir s) "src/rust_llbc_graph.lang") (cons b"main" (cons b"--compact" (cons b"--" (cons (llbcAt dir) nil))))))
+
+def m2Extract : Setup -> Bytes -> Bytes -> RustRoot -> (Bytes -> Bytes -> Action) -> Action := fun (s : Setup) (sys dir : Bytes) (r : RustRoot) (k : Bytes -> Bytes -> Action) => save (sourceAt dir) (second r) (invokeFor (some (homeDir s)) dir "charon" dir (charonArgs (charon s) sys dir (sourceAt dir)) b"" (requireExit 0 extract "charon" (fun (_ : Bytes) (_ : Text) => unchanged (sourceAt dir) (second r) 8192 (read (llbcAt dir) 1048576 (fun (llbc : Bytes) => capture dir "graph" dir (m2GraphArgs s dir) b"" extract (fun (graph : Bytes) (_ : Text) => unchanged (llbcAt dir) llbc 1048576 (save (graphAt dir) graph (k llbc graph))))))))
+
+def m2VerifiedGraph : Bytes -> Bytes -> Bytes -> Option Sha256Digest := fun (graph original replayed : Bytes) => m2Checked graph original graph replayed
+
+def m2GraphCopies : Path (Prod (Option Sha256Digest) (Prod (Option Sha256Digest) (Option Sha256Digest))) (pair (m2VerifiedGraph b"graph" b"graph" b"graph") (pair (m2VerifiedGraph b"other" b"graph" b"graph") (m2VerifiedGraph b"graph" b"graph" b"other"))) (pair (some (sha256 b"graph")) (pair none none)) := refl
+
+def m2ReadArtifacts : Setup -> Bytes -> Bytes -> RustRoot -> (Bytes -> Bytes -> Action) -> Action := fun (s : Setup) (dir again : Bytes) (r : RustRoot) (k : Bytes -> Bytes -> Action) => unchanged (sourceAt dir) (second r) 8192 (read (llbcAt dir) 1048576 (fun (llbc : Bytes) => read (graphAt dir) 1048576 (fun (graph : Bytes) => read (child dir "graph.stdout") 1048576 (fun (original : Bytes) => fresh again (capture again "graph" again (m2GraphArgs s dir) b"" extract (fun (copy : Bytes) (_ : Text) => option (fail stale "graph differs from extraction") (fun (_ : Sha256Digest) => unchanged (llbcAt dir) llbc 1048576 (k llbc copy)) (m2VerifiedGraph graph original copy)))))))
+
+def M2GraphInput : Type 0 := Sum FsPath FsPath
+
+def m2Graphs : Type 0 := Int -> (Bytes -> Action) -> Action
+
+def m2Unit : Setup -> Bytes -> M2GraphInput -> Sha256Digest -> RustRoot -> m2Graphs -> m2Graphs := fun (s : Setup) (base : Bytes) (sys : M2GraphInput) (tree : Sha256Digest) (r : RustRoot) (next : m2Graphs) (i : Int) (k : Bytes -> Action) => (fun (dir : Bytes) (ready : Bytes -> Bytes -> Action) => either (fun (sysrootPath : FsPath) => fresh dir (m2Extract s (fsPathBytes sysrootPath) dir r ready)) (fun (again : FsPath) => m2ReadArtifacts s dir (child (fsPathBytes again) "unit-{intToText i}") r ready) sys) (child base "unit-{intToText i}") (fun (llbc graph : Bytes) => m2Packet tree r llbc graph (fun (packet : Bytes) => next (intAdd i 1) (fun (tail : Bytes) => k (bytesConcat packet tail))))
+
+def m2Index : Setup -> Bytes -> M2GraphInput -> Snapshot -> (Bytes -> Action) -> Action := fun (s : Setup) (base : Bytes) (sys : M2GraphInput) (rs : Snapshot) => fold (m2Unit s base sys (sha256 (m2Sources rs))) (fun (_ : Int) (k : Bytes -> Action) => k b"") rs 0
+
+-- The adapter reads a binding only after the ranking has been replayed.
+def M2Binding : Type 0 := Prod Text (Prod Text Text)
+
+def m2Binding : Bytes -> M2Binding := fun (b : Bytes) => pair (atLine (decode b) 0) (pair (atLine (decode b) 1) (atLine (decode b) 2))
+
+def m2Matches : M2Binding -> Text -> Bool := fun (key : M2Binding) (op : Text) => (fun (j : Json) => gAnd4 (textEq (string j "function") (first key)) (textEq (string j "source") (first (second key))) (textEq (string j "subtree") (second (second key))) (textEq (string j "file") "counter.rs")) (editOf op)
+
+def m2BoundRow : Text := "\{\"edit\":\{\"file\":\"counter.rs\",\"function\":\"read\",\"source\":\"p\",\"subtree\":\"s\"}}"
+
+def m2Bound : Path (Prod Bool (Prod Bool (Prod Bool Bool))) (pair (m2Matches (pair "read" (pair "p" "s")) m2BoundRow) (pair (m2Matches (pair "other" (pair "p" "s")) m2BoundRow) (pair (m2Matches (pair "read" (pair "q" "s")) m2BoundRow) (m2Matches (pair "read" (pair "p" "t")) m2BoundRow)))) (pair true (pair false (pair false false))) := refl
+
+-- The unchanged adapter independently resolves the discovered function.
+-- Use the fresh bytes that passed the pin, even for the unchanged row.
+def m2CurrentTree : Snapshot -> Snapshot -> Text -> Bytes -> Bool := fun (ranked current : Snapshot) (pin : Text) (candidate : Bytes) => gAnd3 (bytesEq (m2Sources ranked) (m2Sources current)) (exactInput pin candidate) (gAny RustRoot (fun (file : RustRoot) => boolAnd (textEq (first file) "counter.rs") (bytesEq (second file) candidate)) current)
+
+def m2OneRoot : Snapshot := cons (pair "counter.rs" b"unit") nil
+
+def m2TreeControl : Path (Prod Bool (Prod Bool (Prod Bool Bool))) (pair (m2CurrentTree m2OneRoot m2OneRoot (stamp b"unit") b"unit") (pair (m2CurrentTree m2OneRoot m2OneRoot (stamp b"unit") b"changed") (pair (m2CurrentTree m2OneRoot (cons m2ExampleRoot m2OneRoot) (stamp b"unit") b"unit") (m2CurrentTree m2OneRoot nil (stamp b"unit") b"unit")))) (pair true (pair false (pair false false))) := refl
+
+def m2WithCandidate : Bytes -> Snapshot -> Snapshot := fun (dst : Bytes) (rs : Snapshot) => map (fun (r : RustRoot) => boolIf (textEq (first r) "counter.rs") (pair "counter.rs" dst) r) rs
+
+def m2CandidateRevision : (src dst other : Bytes) -> Path Snapshot (m2WithCandidate dst (cons (pair "counter.rs" src) (cons (pair "lib.rs" other) nil))) (cons (pair "counter.rs" dst) (cons (pair "lib.rs" other) nil)) := fun (src dst other : Bytes) => refl
+
+-- Tool configuration and the read-only manifests of this invocation.
+def M2Environment : Type 0 := Prod Setup (Prod FsPath Bytes)
+
+def M2Route : Type 0 := Prod M2Environment (Prod FsPath (Prod Snapshot (Prod M2Binding Sha256Digest)))
+
+def m2Ticket : M2Route -> M2Binding := fun (route : M2Route) => first (second (second (second route)))
+
+def m2PlanArgs : M2Route -> Bytes -> Bytes -> List Bytes := fun (route : M2Route) (verb argument : Bytes) => cons (adapter (first (first route))) (cons verb (cons (textToBytes (first (m2Ticket route))) (cons (m2Hash (second (second (second (second route))))) (cons argument nil))))
+
+def m2ReadCurrent : M2Route -> Bytes -> (Bytes -> Action) -> Action := fun (route : M2Route) (scanDir : Bytes) (k : Bytes -> Action) => (fun (root : Bytes) => fresh scanDir (m2Scan (first (first route)) root scanDir (fun (current : Snapshot) => read (child root "counter.rs") 8192 (fun (src : Bytes) => checkThen (m2CurrentTree (first (second (second route))) current (first (second (m2Ticket route))) src) stale "tree changed before edit" (k src))))) (fsPathBytes (first (second route)))
+
+def m2CheckTools : Bytes -> Bytes -> Action -> Action := fun (dir tools : Bytes) (next : Action) => capture dir "verify" dir (listAppend shaCmd (wordsOf "-c --strict --quiet -")) tools stale (fun (out : Bytes) (_ : Text) => checkThen (bytesEq out b"") stale "tool manifest reply" next)
+
+def m2ExtractRow : M2Route -> Bytes -> Bytes -> Action -> Action := fun (route : M2Route) (dir dst : Bytes) (next : Action) => (fun (r : RustRoot) (tree : Sha256Digest) => fresh dir (m2Extract (first (first route)) (fsPathBytes (first (second (first route)))) dir r (fun (llbc graph : Bytes) => m2Packet tree r llbc graph (fun (key : Bytes) => save (child dir "extraction") key next)))) (pair "counter.rs" dst) (sha256 (m2Sources (m2WithCandidate dst (first (second (second route))))))
+
+def m2ApplyRow : M2Route -> Bytes -> Schedule -> Nat -> Action -> Action := fun (route : M2Route) (dir : Bytes) (ops : Schedule) (i : Nat) (next : Action) => option (fail exhausted "missing row") (fun (op : Text) => m2ReadCurrent route (child dir "pre-apply-{decimal i}") (fun (src : Bytes) => capture dir "apply-{decimal i}" dir (m2PlanArgs route b"apply" (textToBytes op)) src stale (fun (dst : Bytes) (_ : Text) => checkThen (boolEq (bytesEq src dst) (textEq (symbol op) (string (editOf op) "from"))) stale "baseline identity" (m2ExtractRow route (child dir "candidate-{decimal i}") dst next)))) (listGet ops i)
+
+def m2Apply : M2Route -> Bytes -> Action := fun (route : M2Route) (dir : Bytes) => m2ReadCurrent route (child dir "pre-plan") (fun (src : Bytes) => capture dir "plan" dir (m2PlanArgs route b"plan" b"6") src stale (fun (data : Bytes) (_ : Text) => (fun (ops : Schedule) => checkThen (boolAnd (exactOrder ops) (gAll Text (m2Matches (m2Ticket route)) ops)) stale "different anchor" (fold (m2ApplyRow route dir ops) (fresh (child dir "close") (m2CheckTools (child dir "close") (second (second (first route))) (say "M2 replay matched and six proposals extracted, obligation open"))) positions)) (textLines (decode data))))
+
+def M2Continuation : Type 0 := M2Environment -> FsPath -> Snapshot -> Bytes -> Bytes -> Bytes -> Action
+
+def m2ListOnly : M2Continuation := fun (_ : M2Environment) (_ : FsPath) (_ : Snapshot) (_ _ report : Bytes) => say (decode report)
+
+def m2Route : M2Continuation := fun (env : M2Environment) (root : FsPath) (rs : Snapshot) (dir input report : Bytes) => m2Call (first env) dir "bind" (bytesConcat input (m2Frame report)) (fun (ticket : Bytes) => m2Apply (pair env (pair root (pair rs (pair (m2Binding ticket) (sha256 input))))) dir)
+
+def M2Paths : Type 0 := Prod FsPath (Prod FsPath (Option FsPath))
+
+-- Only omission selects the local encoder. A supplied empty file is a
+-- malformed observation, never permission to switch retrieval models.
+def M2Encoding : Type 0 := Sum Unit Bytes
+
+def m2Encoding : Option Bytes -> Option M2Encoding := fun (x : Option Bytes) => option (some (inl unit)) (fun (b : Bytes) => boolIf (bytesEq b b"") none (some (inr b))) x
+
+def m2Explicit : Path (Prod (Option M2Encoding) (Prod (Option M2Encoding) (Option M2Encoding))) (pair (m2Encoding none) (pair (m2Encoding (some b"")) (m2Encoding (some b"table")))) (pair (some (inl unit)) (pair none (some (inr b"table")))) := refl
+
+def m2Resolve : (Bytes -> Action) -> Option Bytes -> Action := fun (k : Bytes -> Action) (x : Option Bytes) => option (fail stale "empty vector table") (fun (choice : M2Encoding) => either (fun (_ : Unit) => k b"") k choice) (m2Encoding x)
+
+def m2VectorFile : M2Paths -> (Bytes -> Action) -> Action := fun (paths : M2Paths) (k : Bytes -> Action) => option (m2Resolve k none) (fun (p : FsPath) => read (fsPathBytes p) 262144 (fun (raw : Bytes) => m2Resolve k (some raw))) (second (second paths))
+
+def m2ReadIssue : M2Paths -> (Bytes -> Action) -> Action := fun (paths : M2Paths) => read (fsPathBytes (first (second paths))) 4800
+
+def m2Inspect : Setup -> M2Paths -> Bytes -> (Snapshot -> Bytes -> Bytes -> Action) -> Action := fun (s : Setup) (paths : M2Paths) (dir : Bytes) (k : Snapshot -> Bytes -> Bytes -> Action) => m2Scan s (fsPathBytes (first paths)) dir (fun (rs : Snapshot) => m2ReadIssue paths (fun (q : Bytes) => save (child dir "documents.input") (m2Query q rs) (m2Call s dir "documents" (m2Query q rs) (k rs q))))
+
+def m2RunRank : Setup -> M2Paths -> Bytes -> Snapshot -> Bytes -> Bytes -> (Bytes -> Bytes -> Action) -> Action := fun (s : Setup) (paths : M2Paths) (dir : Bytes) (rs : Snapshot) (q edges : Bytes) (k : Bytes -> Bytes -> Action) => m2VectorFile paths (fun (vectors : Bytes) => (fun (data : Bytes) => save (child dir "rank.input") data (m2Call s dir "rank" data (k data))) (m2Envelope q rs edges vectors))
+
+-- Replay also checks the first input and tool manifests on disk.
+
+-- A saved comparison is an expectation only. The current tool manifest
+-- and source readings must identify the same recorded run.
+def M2Reading : Type 0 := Prod ReplayPair Sha256Digest
+
+def m2Reproduced : M2Reading -> M2Reading -> Option Sha256Digest := fun (a b : M2Reading) => boolIf (digestEqual (second a) (second b)) (m2Checked (first (first a)) (first (first b)) (second (first a)) (second (first b))) none
+
+def m2Observation : Bytes -> Bytes -> Bytes -> M2Reading := fun (input report tools : Bytes) => pair (pair input report) (sha256 tools)
+
+def m2Saved : M2Reading := m2Observation b"source" b"rank" b"tools"
+
+def m2RecheckCases : Path (Prod (Option Sha256Digest) (Prod (Option Sha256Digest) (Prod (Option Sha256Digest) (Option Sha256Digest)))) (pair (m2Reproduced m2Saved m2Saved) (pair (m2Reproduced m2Saved (m2Observation b"other" b"rank" b"tools")) (pair (m2Reproduced m2Saved (m2Observation b"source" b"changed" b"tools")) (m2Reproduced m2Saved (m2Observation b"source" b"rank" b"changed"))))) (pair (some (sha256 b"source")) (pair none (pair none none))) := refl
+
+-- Load the old ranking only after recomputing this one. A live run
+-- also compares the original files against its own in-memory readings.
+def m2Original : Bytes -> Option M2Reading -> (M2Reading -> Action) -> Action := fun (dir : Bytes) (initial : Option M2Reading) (k : M2Reading -> Action) => option (read (child dir "rank.input") 1048576 (fun (data : Bytes) => read (child dir "rank.stdout") 262144 (fun (report : Bytes) => read (child dir "tools.sha256") 1048576 (fun (tools : Bytes) => k (m2Observation data report tools))))) k initial
+
+def m2Finish : Bytes -> Bytes -> Option M2Reading -> ReplayPair -> Bytes -> Action -> Action := fun (dir again : Bytes) (initial : Option M2Reading) (after : ReplayPair) (tools : Bytes) (next : Action) => m2Original dir initial (fun (before : M2Reading) => option (fail stale "ranking replay") (fun (_ : Sha256Digest) => unchanged (child dir "rank.input") (first after) 1048576 (unchanged (child dir "rank.stdout") (second after) 262144 (unchanged (child dir "tools.sha256") tools 1048576 (m2CheckTools again tools next)))) (m2Reproduced before (pair after (sha256 tools))))
+
+def m2Replay : Setup -> FsPath -> M2Paths -> Bytes -> Bytes -> Bytes -> Option M2Reading -> M2Continuation -> Action := fun (s : Setup) (sys : FsPath) (paths : M2Paths) (dir dest tools : Bytes) (initial : Option M2Reading) (k : M2Continuation) => pathOf (child dest "replay") (fun (p : FsPath) => (fun (again : Bytes) => fresh again (m2Inspect s paths again (fun (rs : Snapshot) (q docs : Bytes) => unchanged (child dir "documents.stdout") docs 262144 (m2Index s dir (inr p) rs (fun (edges : Bytes) => m2RunRank s paths again rs q edges (fun (data copy : Bytes) => m2Finish dir again initial (pair data copy) tools (k (pair s (pair sys tools)) (first paths) rs again data copy))))))) (fsPathBytes p))
+
+-- Build a complete, private input record before ranking. No law, test,
+-- site, selected edit or result file is an argument to the rank process.
+def m2ToolPaths : Setup -> List Bytes := fun (s : Setup) => listAppend (wordsOf "/usr/bin/sort /usr/bin/shasum") (listAppend (below (homeDir s) ".cargo/bin/charon .cargo/bin/charon-driver .local/bin/langc .cargo/bin/fd") (listAppend (below (repoDir s) "build/m2 build/m1 build/m2-driver.lang build/located.lang") (below (graphDir s) "src/rust_llbc_graph.lang theory/graph.lang")))
+
+def m2Pins : List Pin := cons (pair "src/rust_llbc_graph.lang" "sha256:05e92a79ae8fc9b340cf1410f3027e63c4c02c0b04aad0263ba6c024f46df8d1") (cons (pair "theory/graph.lang" "sha256:1051cd492853f645b74dfc89a11d4693faea8db462c674d587f2e8251cb12aec") nil)
+
+def m2ToolSeals : Bytes -> Bytes -> Bytes -> Option Bytes := fun (bins sys build : Bytes) => boolIf (gAnd3 (boolNot (bytesEq bins b"")) (boolNot (bytesEq sys b"")) (boolNot (bytesEq build b""))) (some (bytesConcat bins (bytesConcat sys build))) none
+
+def m2Manifests : Path (Prod (Option Bytes) (Prod (Option Bytes) (Option Bytes))) (pair (m2ToolSeals b"a" b"b" b"c") (pair (m2ToolSeals b"a" b"" b"c") (m2ToolSeals b"a" b"b" b""))) (pair (some b"abc") (pair none none)) := refl
+
+def m2Gather : Setup -> Bytes -> Bytes -> FsPath -> (Bytes -> FsPath -> Action) -> Action := fun (s : Setup) (dir bins : Bytes) (sys : FsPath) (k : Bytes -> FsPath -> Action) => capture dir "sysroot" dir (rustManifest s (fsPathBytes sys)) b"" tool (fun (rust : Bytes) (_ : Text) => capture dir "build" dir (buildManifest s) b"" tool (fun (build : Bytes) (_ : Text) => option (fail tool "empty toolchain") (fun (tools : Bytes) => save (child dir "tools.sha256") tools (k tools sys)) (m2ToolSeals bins rust build)))
+
+def m2Toolchain : Setup -> Bytes -> (Bytes -> FsPath -> Action) -> Action := fun (s : Setup) (dir : Bytes) (k : Bytes -> FsPath -> Action) => verifyPins (graphDir s) m2Pins (capture dir "pins" dir (listAppend shaCmd (m2ToolPaths s)) b"" tool (fun (pins : Bytes) (_ : Text) => invokeFor (some (homeDir s)) dir "toolchain" dir (cons (charon s) (cons b"toolchain-path" nil)) b"" (requireExit 0 tool "toolchain" (fun (out : Bytes) (_ : Text) => pathOf (textToBytes (textTrim (decode out))) (fun (sys : FsPath) => m2Gather s dir pins sys k)))))
+
+def M2Task : Type 0 := M2Paths -> Setup -> Bytes -> Action
+
+def m2Prepare : M2Task := fun (paths : M2Paths) (s : Setup) (dir : Bytes) => option (m2Inspect s paths dir (fun (_ : Snapshot) (_ docs : Bytes) => say "embedding documents {stamp docs}")) (fun (_ : FsPath) => fail tool "prepare takes no vectors") (second (second paths))
+
+def m2Start : M2Continuation -> M2Task := fun (k : M2Continuation) (paths : M2Paths) (s : Setup) (dir : Bytes) => m2Toolchain s dir (fun (tools : Bytes) (sys : FsPath) => m2Inspect s paths dir (fun (rs : Snapshot) (q _ : Bytes) => m2Index s dir (inl sys) rs (fun (edges : Bytes) => m2RunRank s paths dir rs q edges (fun (data report : Bytes) => m2Replay s sys paths dir dir tools (some (m2Observation data report tools)) k))))
+
+def m2SetUp : List Bytes -> M2Task -> M2Paths -> Action := fun (xs : List Bytes) (k : M2Task) (paths : M2Paths) => atArg xs 0 (fun (repo : FsPath) => atArg xs 1 (fun (graph : FsPath) => atArg xs 2 (fun (home : FsPath) => atArg xs 3 (fun (vendor : FsPath) => arg xs 4 (fun (dir : Bytes) => fresh dir (k paths (pair repo (pair graph (pair home vendor))) dir))))))
+
+def m2Args : M2Task -> List Bytes -> Action := fun (k : M2Task) (xs : List Bytes) => checkThen (boolOr (sizeIs Bytes 7 xs) (sizeIs Bytes 8 xs)) tool "REPO GRAPH HOME VENDOR FRESH SOURCES ISSUE [VECTORS]" (atArg xs 5 (fun (root : FsPath) => atArg xs 6 (fun (issuePath : FsPath) => (fun (go : Option FsPath -> Action) => boolIf (sizeIs Bytes 7 xs) (go none) (atArg xs 7 (fun (vectors : FsPath) => go (some vectors)))) (fun (p : Option FsPath) => m2SetUp xs k (pair root (pair issuePath p))))))
+
+def m2Recheck : FsPath -> M2Task := fun (saved : FsPath) (paths : M2Paths) (s : Setup) (dir : Bytes) => m2Toolchain s dir (fun (tools : Bytes) (sys : FsPath) => m2Replay s sys paths (fsPathBytes saved) dir tools none m2ListOnly)
+
+def m2RecheckArgs : List Bytes -> Action := fun (xs : List Bytes) => checkThen (boolOr (sizeIs Bytes 8 xs) (sizeIs Bytes 9 xs)) tool "REPO GRAPH HOME VENDOR FRESH SOURCES ISSUE RECORDED [VECTORS]" (atArg xs 5 (fun (root : FsPath) => atArg xs 6 (fun (issuePath : FsPath) => atArg xs 7 (fun (saved : FsPath) => (fun (go : Option FsPath -> Action) => boolIf (sizeIs Bytes 8 xs) (go none) (atArg xs 8 (fun (vectors : FsPath) => go (some vectors)))) (fun (p : Option FsPath) => m2SetUp xs (m2Recheck saved) (pair root (pair issuePath p)))))))
+
+def recheck : Entry := entryOf 268435456 0 (scriptBind (List Bytes) ExitCode argv m2RecheckArgs) interrupted
+
+def prepare : Entry := entryOf 268435456 0 (scriptBind (List Bytes) ExitCode argv (m2Args m2Prepare)) interrupted
+
+def locate : Entry := entryOf 268435456 0 (scriptBind (List Bytes) ExitCode argv (m2Args (m2Start m2ListOnly))) interrupted
+
+def route : Entry := entryOf 268435456 0 (scriptBind (List Bytes) ExitCode argv (m2Args (m2Start m2Route))) interrupted
