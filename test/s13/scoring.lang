@@ -1,0 +1,35 @@
+law def distinguishRanks : Path (List Baselines)
+  (cons (reportRanks flagNo flagYes (some 0) (some 1) none)
+    (cons (reportRanks flagYes flagNo none (some 3) (some 2))
+      (cons (reportRanks flagYes flagYes (some 4) none (some 1)) nil)))
+  (cons (pair none (pair none none))
+    (cons (pair (some none) (pair none none))
+      (cons (pair (some (some 4)) (pair (some none) (some (some 1)))) nil))) := refl
+
+law def screenBoth : (quote example : Flag) -> Path (List Exposure)
+  (cons (screenIssue (pair flagYes (pair flagNo (pair quote example))))
+    (cons (screenIssue (pair flagNo (pair flagYes (pair quote example))))
+      (cons (screenIssue (pair flagNo (pair flagNo (pair quote example))))
+        (cons (screenIssue (pair flagYes (pair flagYes (pair quote example)))) nil))))
+  (cons (pair flagYes (pair quote example))
+    (cons (pair flagYes (pair quote example))
+      (cons (pair flagNo (pair quote example))
+        (cons (pair flagYes (pair quote example)) nil)))) := fun quote example => refl
+
+law def quoteBoundary : Path (List Flag)
+  (cons (endsQuote (inl 1) (inl 0) 0 onlySpace)
+    (cons (endsQuote (inl 1) (inr 1) 0 onlySpace)
+      (cons (endsQuote (inr 0) (inr 0) 0 trailingText)
+        (cons (endsQuote (inr 0) (inr 1) 4 onlySpace)
+          (cons (endsQuote (inl 1) (inl 1) 3 onlySpace)
+            (cons (endsQuote (inr 1) (inr 2) 0 onlySpace) nil))))))
+  (cons flagNo (cons flagNo (cons flagNo
+    (cons flagNo (cons flagYes (cons flagYes nil)))))) := refl
+
+law def longLinesOnly : (side : ChangedSide) -> Path (List (Option ChangedSide))
+  (cons (lineEvidence side 15 flagYes)
+    (cons (lineEvidence side 16 flagYes)
+      (cons (lineEvidence side 16 flagNo)
+        (cons (lineEvidence side 8388608 flagYes) nil))))
+  (cons none (cons (some side) (cons none (cons (some side) nil)))) :=
+  fun side => refl

@@ -1,0 +1,45 @@
+-- No answer, graded miss and a zero-based hit are different states.
+def HitAtFive : Type 0 := Option (Fin 5)
+def Grade : Type 0 := Option HitAtFive
+def gradeRank : Flag -> HitAtFive -> Grade := fun available hit =>
+  flagIf available (some hit) none
+def Baselines : Type 0 := Prod Grade (Prod Grade Grade)
+def reportRanks : Flag -> Flag -> HitAtFive -> HitAtFive -> HitAtFive ->
+  Baselines := fun linked shaped file shape joint =>
+  pair (gradeRank linked file)
+    (pair (gradeRank (allOf linked shaped) shape)
+      (gradeRank (allOf linked shaped) joint))
+
+-- A proposal marker is only a reason to flag the input. Keep quoted
+-- material and example markers independent even when both occur.
+def IssueMarks : Type 0 := Prod Flag (Prod Flag (Prod Flag Flag))
+def Exposure : Type 0 := Prod Flag (Prod Flag Flag)
+def screenIssue : IssueMarks -> Exposure := fun marks =>
+  pair (flagIf (first marks) flagYes (first (second marks))) (second (second marks))
+
+-- Backticks or tildes, with the number of marks beyond three.
+-- Citation intake accepts bodies of at most 65536 bytes.
+def FenceWidth : Type 0 := Fin 65534
+def Fence : Type 0 := Sum FenceWidth FenceWidth
+def FenceTail : Type 0 := Sum Unit Unit
+def onlySpace : FenceTail := inl unit
+def trailingText : FenceTail := inr unit
+def spansOpening : FenceWidth -> FenceWidth -> Flag := fun a b =>
+  natLe (finValue 65534 a) (finValue 65534 b)
+def endsQuote : Fence -> Fence -> Fin 65537 -> FenceTail -> Flag :=
+  fun opened closing indent tail =>
+    allOf (natLe (finValue 65537 indent) 3)
+      (either (fun _ => either
+        (fun n => either (spansOpening n) (fun _ => flagNo) closing)
+        (fun n => either (fun _ => flagNo) (spansOpening n) closing) opened)
+        (fun _ => flagNo) tail)
+
+-- Only the label reader counts overlap with changed lines. A
+-- matching deletion is evidence of quoted old code.
+def ChangedSide : Type 0 := Sum Unit Unit
+def removedLine : ChangedSide := inl unit
+def addedLine : ChangedSide := inr unit
+def LineWidth : Type 0 := Fin 8388609
+def lineEvidence : ChangedSide -> LineWidth -> Flag -> Option ChangedSide :=
+  fun side width same =>
+    flagIf (allOf same (natLe 16 (finValue 8388609 width))) (some side) none

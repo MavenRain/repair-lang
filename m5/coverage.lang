@@ -1,0 +1,21 @@
+-- Blinded coverage of base files. Do not pass the results to search.
+def tableCell : Text -> Nat -> Text := fun (line : Text) (col : Nat) => option "" (fun (s : Text) => s) (listGet (textSplit "\t" line) col)
+def Citation : Type 0 := Prod (Prod Text Text) (Prod Text (Prod Text Text))
+def citation : Text -> Option Citation := fun (s : Text) => boolIf (textStartsWith "path\t" s) (some (pair (pair (tableCell s 1) (tableCell s 2)) (pair (tableCell s 4) (pair (tableCell s 5) (tableCell s 6))))) none
+def citationRows : List Text := cons "checked\tbase\t123" (cons "path\tid\tbase\tbyte\trank\tblob\tfile" (cons "missing\tid\tbase" nil))
+def lawCitation : Path (List (Option Citation)) (map citation citationRows) (cons none (cons (some (pair (pair "id" "base") (pair "rank" (pair "blob" "file")))) (cons none nil))) := refl
+
+def citationTag : Citation -> Text := fun (c : Citation) => "{first (first c)}-{first (second c)}"
+def citationArgs : Bytes -> Citation -> List Bytes := fun (root : Bytes) (c : Citation) => cons (child root "build/m5-coverage") (cons (textToBytes (first (first c))) (cons (textToBytes (second (first c))) (cons (textToBytes (first (second c))) (cons (textToBytes (first (second (second c)))) (cons (textToBytes (second (second (second c)))) nil)))))
+def inspectCitation : Bytes -> Bytes -> Bytes -> Citation -> SnapshotStep -> SnapshotStep := fun (root git out : Bytes) (c : Citation) (next : SnapshotStep) (acc : Bytes) => earlierBlob out git "cited-{citationTag c}" (second (first c)) (first (second (second c))) (fun (src : Bytes) => capture out "coverage-{citationTag c}" out (citationArgs root c) src extract (fun (result : Bytes) (_ : Text) => next (bytesConcat acc result)))
+def inspectRow : Bytes -> Bytes -> Bytes -> Text -> SnapshotStep -> SnapshotStep := fun (root git out : Bytes) (row : Text) (next : SnapshotStep) => option next (fun (c : Citation) => inspectCitation root git out c next) (citation row)
+def inspectSites : Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (root git snaps out : Bytes) => fresh out (verified (child snaps "locations.tsv") "5421bf1a19c7a194221c0c6a8a085091f24450c15f0f0c03c9656aa5aa9c02c1" 262144 (fun (rows : Bytes) => fold (inspectRow root git out) (fun (data : Bytes) => checkThen (sizeIs Text 575 (textLines (decode data))) stale "file count" (save (child out "coverage.tsv") data (say "base files checked"))) (textLines (decode rows)) b""))
+def coverage : Entry := entryOf 536870912 0 (scriptBind (List Bytes) ExitCode argv (fourPaths inspectSites)) interrupted
+
+-- A shape forecast knows only the admitted history, never target labels.
+def ForecastInput : Type 0 := Prod Envelope Bytes
+def forecastWire : ForecastInput -> Bytes := fun (f : ForecastInput) => frame (pair (frame (first f)) (second f))
+def lawForecast : (ledger pool rules : Bytes) -> Path Bytes (forecastWire (pair (pair ledger pool) rules)) (frame (pair (frame (pair ledger pool)) rules)) := fun (ledger pool rules : Bytes) => refl
+
+def predictShapes : Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (root study mined out : Bytes) => fresh out (read (child study "ledger.stdout") 262144 (fun (ledger : Bytes) => read (child study "pool.stdout") 16384 (fun (pool : Bytes) => read (child mined "rules.tsv") 524288 (fun (rules : Bytes) => capture out "shapes" out (cons (child root "build/m5-forecast") nil) (forecastWire (pair (pair ledger pool) rules)) stale (fun (rows : Bytes) (_ : Text) => checkThen (sizeIs Text 156 (textLines (decode rows))) stale "forecast count" (say "forecasts frozen"))))))
+def forecast : Entry := entryOf 67108864 0 (scriptBind (List Bytes) ExitCode argv (fourPaths predictShapes)) interrupted

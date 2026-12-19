@@ -1,0 +1,78 @@
+-- Count only complete records. Preserve every exception with its path.
+def Receipt : Type 0 := Prod Text Text
+def attention : Receipt -> Bool := fun (r : Receipt) => boolNot (textEq "exit 0" (second r))
+def receiptSamples : List Receipt := cons (pair "normal" "exit 0") (cons (pair "bad" "exit 01") (cons (pair "missing" "") (cons (pair "timeout" "timeout") (cons (pair "refusal" "exit 1") nil))))
+def lawAttention : Path (List Bool) (map attention receiptSamples) (cons false (cons true (cons true (cons true (cons true nil))))) := refl
+
+def receiptStep : Text -> SnapshotStep -> SnapshotStep := fun (name : Text) (next : SnapshotStep) (acc : Bytes) => read (textToBytes name) 65536 (fun (file : Bytes) => (fun (row : Text) => next (boolIf (attention (pair name row)) (bytesConcat acc (textToBytes "{row}\t{name}\n")) acc)) (atLine (decode file) 0))
+def listReceipts : Bytes -> List Bytes -> List Bytes := fun (fd : Bytes) (roots : List Bytes) => cons fd (listAppend (wordsOf "--type f --absolute-path --no-ignore --hidden --threads 1 -e run .") roots)
+def receiptSummary : Bytes -> Bytes -> Action := fun (out listing : Bytes) => (fun (paths : List Text) => checkThen (boolNot (sizeIs Text 0 paths)) stale "no receipts" (fold receiptStep (fun (bad : Bytes) => save (child out "exceptions.tsv") bad (say "checked {decimal (listLen paths)} receipts, {decimal (listLen (textLines (decode bad)))} exceptions")) paths b"")) (textLines (decode listing))
+def auditReceipts : Bytes -> Bytes -> Bytes -> Action := fun (fd root out : Bytes) => fresh out (capture out "paths" out (listReceipts fd (cons root nil)) b"" tool (fun (listing : Bytes) (_ : Text) => receiptSummary out listing))
+def receipts : Entry := entryOf 268435456 0 (scriptBind (List Bytes) ExitCode argv (withPaths auditReceipts)) interrupted
+
+-- Read back whole command records. Each replay has its own cwd and
+-- absolute guest path. Every other field must agree with the bytes.
+def ExpectedCall : Type 0 := Prod Bytes (Prod (List Bytes) Bytes)
+def replayLine : ExpectedCall -> Trace -> Bytes := fun (c : ExpectedCall) (captured : Trace) => textToBytes (commandInfo (first c) (first (second c)) (second (second c)) captured)
+def lawReplayLine : (dir : Bytes) -> (args : List Bytes) -> (input : Bytes) -> (captured : Trace) -> Path Bytes (replayLine (pair dir (pair args input)) captured) (textToBytes (commandInfo dir args input captured)) := fun (dir : Bytes) (args : List Bytes) (input : Bytes) (captured : Trace) => refl
+
+-- Join on the digest, never on the candidate's rank within its arm.
+def NativeHit : Type 0 := Option Text
+def matchFailure : Text -> Text -> List Text -> List Text := fun (tag row : Text) (tail : List Text) => option tail (fun (key : Text) => boolIf (boolAnd (boolNot (textEq key "")) (textEq row "{key}\t{tag}\tN")) (cons key tail) tail) (listGet (textSplit "\t" row) 0)
+def matchedRun : List Text -> Text -> NativeHit := fun (rows : List Text) (tag : Text) => (fun (hits : List Text) => boolIf (sizeIs Text 1 hits) (listGet hits 0) none) (fold (matchFailure tag) nil rows)
+def lawMatchedRun : Path (List NativeHit) (map (matchedRun (textLines "A\th1\tN\nB\th2\tN\nC\th2\tN\nD\th3\tY\n")) (textLines "h1\nh2\nh3\nh4\n")) (cons (some "A") (cons none (cons none (cons none nil)))) := refl
+
+def ReplayExit : Type 0 := Sum Unit Unit
+def completeCall : ReplayExit := inl unit
+def claimRefused : ReplayExit := inr unit
+def expectedRun : ReplayExit -> ExpectedCall -> Bytes -> Bytes -> Bytes -> Bool := fun (kind : ReplayExit) (c : ExpectedCall) (line out err : Bytes) => either (fun (_ : Unit) => boolAnd (bytesEq err b"") (bytesEq line (replayLine c (traceOf (procExited 0 out err))))) (fun (_ : Unit) => boolAnd (boolAnd (bytesEq out b"") (endpointMismatch (decode err))) (bytesEq line (replayLine c (traceOf (procExited 1 out err))))) kind
+def probeCall : ExpectedCall := pair b"/test" (pair (cons b"/checker" nil) b"")
+def refusalBytes : Bytes := b"langc: PATH_END: positiveEndpoint: the path at i1 is different\n"
+def goodLine : Bytes := replayLine probeCall (traceOf (procExited 0 b"ok\n" b""))
+def badLine : Bytes := replayLine probeCall (traceOf (procExited 1 b"" refusalBytes))
+def lawReplayExit : Path (List Bool) (cons (expectedRun completeCall probeCall goodLine b"ok\n" b"") (cons (expectedRun claimRefused probeCall badLine b"" refusalBytes) (cons (expectedRun claimRefused probeCall goodLine b"" refusalBytes) (cons (expectedRun completeCall probeCall goodLine b"edit" b"") (cons (expectedRun completeCall (pair b"/other" (second probeCall)) goodLine b"ok\n" b"") (cons (expectedRun claimRefused probeCall badLine b"" b"crash") nil)))))) (cons true (cons true (cons false (cons false (cons false (cons false nil)))))) := refl
+
+-- The driver gives each call 1 MiB of stdout. Read back the same bound.
+def replayStdout : Nat := 1048576
+def lawReplayStdout : Path (Option CmdSpec) (cmdSpec (first (second probeCall)) (durationOf 180000000000) replayStdout 262144) (cmdSpec (first (second probeCall)) (durationOf 180000000000) 1048576 262144) := refl
+
+def readCall : ReplayExit -> Text -> ExpectedCall -> (Bytes -> Bytes -> Action) -> Action := fun (kind : ReplayExit) (label : Text) (c : ExpectedCall) (next : Bytes -> Bytes -> Action) => read (child (first c) "{label}.run") 65536 (fun (line : Bytes) => read (child (first c) "{label}.stdout") replayStdout (fun (out : Bytes) => read (child (first c) "{label}.stderr") 65536 (fun (err : Bytes) => checkThen (expectedRun kind c line out err) stale "receipt {label}" (next out err))))
+def readOperation : BoundStudy -> Text -> List Bytes -> Bytes -> SnapshotStep -> Action := fun (s : BoundStudy) (label : Text) (args : List Bytes) (input : Bytes) (next : SnapshotStep) => readCall completeCall label (pair (studyOut s) (pair (cons (child (studyRoot s) "build/m5-evaluate") args) input)) (fun (out _ : Bytes) => next out)
+def readGuest : BoundStudy -> ReplayExit -> Text -> Text -> Bytes -> SnapshotStep -> Action := fun (s : BoundStudy) (kind : ReplayExit) (label name : Text) (program : Bytes) (next : SnapshotStep) => (fun (path : Bytes) => read path 131072 (fun (data : Bytes) => checkThen (bytesEq data program) stale "program {name}" (readCall kind label (pair (studyOut s) (pair (kernelArgs (studyRoot s) path) b"")) (fun (out err : Bytes) => checkThen (either (fun (_ : Unit) => bytesEq out b"ok\n") (fun (_ : Unit) => bytesEq out b"") kind) stale "guest {name}" (next err))))) (child (studyOut s) name)
+def readPrograms : BoundStudy -> Text -> Bytes -> SnapshotStep -> Action := fun (s : BoundStudy) (key : Text) (terms : Bytes) (next : SnapshotStep) => (fun (whole : Bytes) => readGuest s completeCall "{key}-typing" "{key}-terms.lang" whole (fun (_ : Bytes) => readGuest s claimRefused "{key}-law" "{key}.lang" (bytesConcat whole (second (walkHarness s))) next)) (bytesConcat (first (walkHarness s)) terms)
+
+-- Post-search only. The native run applies each distinct diff once.
+-- The pinned table below binds the plan, diff, terms and diagnostic
+-- independently of each record's self-reported digests.
+def TrialFiles : Type 0 := Prod Envelope Envelope
+def materialRow : Text -> TrialFiles -> Bytes := fun (key : Text) (files : TrialFiles) => textToBytes "{key}\t{stamp (first (first files))}\t{stamp (second (first files))}\t{stamp (first (second files))}\t{stamp (second (second files))}\n"
+def lawMaterialRow : (key : Text) -> (plan delta terms refusal : Bytes) -> Path Bytes (materialRow key (pair (pair plan delta) (pair terms refusal))) (textToBytes "{key}\t{stamp plan}\t{stamp delta}\t{stamp terms}\t{stamp refusal}\n") := fun (key : Text) (plan delta terms refusal : Bytes) => refl
+
+def nativeDiff : Text -> Bytes -> Bytes -> Bool := fun (key : Text) (delta native : Bytes) => boolAnd (bytesEq delta native) (boolEq (walkControl key) (bytesEq delta b""))
+def lawNativeDiff : Path (List Bool) (cons (nativeDiff "combined-00" b"" b"") (cons (nativeDiff "seed-01" b"d" b"d") (cons (nativeDiff "mined-03" b"d" b"e") (cons (nativeDiff "seed-00" b"d" b"d") (cons (nativeDiff "combined-01" b"" b"") nil))))) (cons true (cons true (cons false (cons false (cons false nil))))) := refl
+
+def MatchTables : Type 0 := Prod (List Text) (List Text)
+def joinNative : MatchTables -> Text -> Bytes -> (Text -> Bytes -> Action) -> Action := fun (tables : MatchTables) (key : Text) (src : Bytes) (next : Text -> Bytes -> Action) => (fun (tag : Text) => checkThen (fold (fun (row : Text) (yes : Bool) => boolOr yes (textEq row "{key}\t{tag}\tN")) false (first tables)) stale "source {key}" (option (fail stale "native {key}") (fun (hit : Text) => next hit (textToBytes "{key}\t{hit}\t{tag}\n")) (matchedRun (second tables) tag))) (stamp src)
+def ReplayStep : Type 0 := Envelope -> Action
+def includeTrial : BoundStudy -> MatchTables -> Text -> Bytes -> TrialFiles -> ReplayStep -> ReplayStep := fun (s : BoundStudy) (tables : MatchTables) (key : Text) (src : Bytes) (files : TrialFiles) (next : ReplayStep) (acc : Envelope) => joinNative tables key src (fun (hit : Text) (row : Bytes) => read (child (studyOut s) "{hit}-patch.stdout") 8192 (fun (patch : Bytes) => checkThen (nativeDiff key (second (first files)) patch) stale "patch {key}" (next (pair (bytesConcat (first acc) row) (bytesConcat (second acc) (materialRow key files))))))
+def readTrial : BoundStudy -> MatchTables -> Text -> ReplayStep -> ReplayStep := fun (s : BoundStudy) (tables : MatchTables) (key : Text) (next : ReplayStep) (acc : Envelope) => (fun (input tag : Bytes) => readOperation s "{key}-plan" (cons b"plan" (cons tag nil)) input (fun (plan : Bytes) => readOperation s "{key}-patch" (cons b"diff" (cons tag nil)) input (fun (delta : Bytes) => readOperation s "{key}-source" (cons b"apply" (cons tag nil)) input (fun (src : Bytes) => readOperation s "{key}-read" (cons b"read" (cons tag nil)) (frame (pair input src)) (fun (terms : Bytes) => readPrograms s key terms (fun (diagnostic : Bytes) => includeTrial s tables key src (pair (pair plan delta) (pair terms diagnostic)) next acc)))))) (frame (siteInput s)) (textToBytes key)
+def ReplayPins : Type 0 := Prod Text Text
+def agreeOnFiles : ReplayPins -> ReplayPins -> Bool := fun (wanted actual : ReplayPins) => boolAnd (textEq (first wanted) (first actual)) (textEq (second wanted) (second actual))
+-- Open text equality stays neutral. Keep the whole obligation and
+-- isolate the primitive contract. The real pins are closed checks.
+def ReplayAgreement : Type 0 := (links materials : Text) -> Path (Prod Bool (List Bool)) (pair (agreeOnFiles (pair links materials) (pair links materials)) (map (agreeOnFiles (pair "L" "M")) (cons (pair "other" "M") (cons (pair "L" "edited") (cons (pair "M" "L") nil))))) (pair true (cons false (cons false (cons false nil))))
+def SameText : Type 0 := (s : Text) -> Path Bool (textEq s s) true
+def lawAgreeOnFiles : SameText -> ReplayAgreement := fun (same : SameText) (links materials : Text) (i : I) => pair (boolAnd (same links @ i) (same materials @ i)) (cons false (cons false (cons false nil)))
+def lawCompareFiles : (a b c d : Text) -> Path Bool (agreeOnFiles (pair a b) (pair c d)) (boolAnd (textEq a c) (textEq b d)) := fun (a b c d : Text) => refl
+def linkSeal : Text := "sha256:6c6323067d1e9da6587c40320cae86f9183d18df70f33ad99cf9a3dcf2eb6b89"
+def fileSeal : Text := "sha256:8ae8c42fc0e323796d7204691418f7f6da79aeef928c398ed6a451e020e0e1cf"
+def recordedFiles : ReplayPins := pair linkSeal fileSeal
+def lawPinnedFiles : Path (List Bool) (map (agreeOnFiles recordedFiles) (cons recordedFiles (cons (pair "other" fileSeal) (cons (pair linkSeal "edited") (cons (pair fileSeal linkSeal) nil))))) (cons true (cons false (cons false (cons false nil)))) := refl
+
+def recordReplay : Bytes -> ReplayStep := fun (out : Bytes) (tables : Envelope) => checkThen (agreeOnFiles recordedFiles (pair (stamp (first tables)) (stamp (second tables)))) stale "changed trial material" (save (child out "materials.tsv") (second tables) (save (child out "links.tsv") (first tables) (say "checked 188 calls and 31 native links")))
+def readComparison : BoundStudy -> MatchTables -> Bytes -> Action := fun (s : BoundStudy) (tables : MatchTables) (out : Bytes) => readOperation s "matrix" (cons b"matrix" nil) (frame (siteInput s)) (fun (matrix : Bytes) => checkThen (textEq (stamp matrix) "sha256:8027dc967f1454a7fb48ba03f1a72d1babd40a6f7d537ace41cb658edad9e6a6") stale "matrix" (readOperation s "queue" (cons b"queue" nil) (frame (siteInput s)) (fun (queue : Bytes) => checkThen (orderedTrials queue) stale "queue" (fold (readTrial s tables) (recordReplay out) (textLines trialNames) (pair b"" b"")))))
+def replayInputs : Bytes -> Bytes -> Bytes -> Bytes -> MatchTables -> Action := fun (root study trials out : Bytes) (tables : MatchTables) => read (child study "schedule.stdout") 131072 (fun (schedule : Bytes) => read (child study "source.stdout") 131072 (fun (src : Bytes) => read (child root "build/m5-laws.lang") 131072 (fun (laws : Bytes) => read (child root "m5/claim.lang") 8192 (fun (claim : Bytes) => readComparison (pair root (pair trials (pair (pair schedule src) (pair laws claim)))) tables out))))
+def replayTables : Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (root study trials native out : Bytes) => verified (child trials "observations.tsv") "ad81c17f1ffc50c52e6d39570b8094ae9c8d4d5d89fc0a43d5de0fab67f43c3b" 16384 (fun (rows : Bytes) => verified (child native "native.tsv") "81fa84ded5c85062d29f0828668ac240fe5ac2c6328d5b43d42a1a0594266e33" 16384 (fun (data : Bytes) => replayInputs root study trials out (pair (textLines (decode rows)) (textLines (decode data)))))
+def replayRecorded : Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (root interpreter study approval trials native out : Bytes) => fresh out (read (child trials "profile") 65536 (fun (saved : Bytes) => read approval 65536 (fun (signed : Bytes) => reviewedProfile root interpreter study (fun (profile : Bytes) => checkThen (stableReview signed saved profile) stale "recording profile" (replayTables root study trials native out)))))
+def recordPaths : List Bytes -> Action := fun (args : List Bytes) => checkThen (sizeIs Bytes 7 args) tool "expected seven paths" (arg args 0 (fun (a : Bytes) => arg args 1 (fun (b : Bytes) => arg args 2 (fun (c : Bytes) => arg args 3 (fun (d : Bytes) => arg args 4 (fun (e : Bytes) => arg args 5 (fun (f : Bytes) => arg args 6 (replayRecorded a b c d e f))))))))
+def readRecords : Entry := entryOf 268435456 0 (scriptBind (List Bytes) ExitCode argv recordPaths) interrupted

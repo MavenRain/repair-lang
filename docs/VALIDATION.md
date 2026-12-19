@@ -1,5 +1,82 @@
 # Validation
 
+## S13 held-out Telcoin changes
+
+The [local evaluation](M5.md) records the snapshot, protocol,
+denominators, timings and replay steps. The 100 distinct changes
+and 100 recent issues share 44 issues. Of the 156 in their union,
+104 have a reference change. All 156 have an exact base and issue
+text. The 52 ungraded issues belong to the recent set. Keep them
+in the recent report. Neither cohort yielded a repair.
+
+The [guest checks](../test/s13/laws.lang) cover time and ancestry,
+shared schedules, pending claims, cohort membership, vocabulary and
+stop decisions. The [scoring laws](../test/s13/scoring.lang) separate
+path, shape and issue evidence. Run `make check` and
+`make check-sanitize` with `M1_VENDOR` for the full gates. Without
+the parser, the combined guest, six Errand checks and formatting,
+and [grading controls](../test/s13/grade.c) still run. With it,
+include [adapter controls](../test/s13/controls.c) for stale source,
+scope, history, ordering, edits and replay.
+
+The literal frontend admitted no issue. The only reviewed diagnostic
+was #1909. On each of two passes, 31 guest programs passed vocabulary
+and typing checks. Adding the unchanged [claim](../m5/claim.lang)
+gave 31 `PATH_END` refusals at `positiveEndpoint`. This includes the
+three base controls. The following rows cover every distinct source.
+Only the indicated `<` changed. The guest compares all eight stop
+decisions together. The witness column gives one failing input as
+(number, end_number). A, B, C and D are separate [Rust tests](../test/s13/native.rs).
+
+| Seed row | Guard | Token | Witness | A | B | C | D |
+|---|---|---|---|---|---|---|---|
+| 00 | Unchanged | `<` | Continue (0,0) | Fail | Pass | Pass | Pass |
+| 01 | Entry | `!=` | Continue (0,0) | Fail | Fail | Pass | Fail |
+| 02 | Entry | `<=` | Continue (0,0) | Fail | Pass | Fail | Pass |
+| 03 | Entry | `==` | Continue (0,0) | Fail | Pass | Fail | Pass |
+| 04 | Entry | `>` | Continue (0,0) | Fail | Fail | Fail | Fail |
+| 05 | Entry | `>=` | Continue (0,0) | Fail | Fail | Fail | Fail |
+| 06 | Continue | `!=` | Continue (0,0) | Fail | Fail | Pass | Pass |
+| 07 | Continue | `<=` | Continue (2,2) | Pass | Fail | Pass | Fail |
+| 08 | Continue | `==` | Continue (2,2) | Pass | Fail | Fail | Fail |
+| 09 | Continue | `>` | Continue (0,0) | Fail | Fail | Fail | Fail |
+| 10 | Continue | `>=` | Continue (2,1) | Fail | Fail | Fail | Fail |
+
+- A requests heights 6 down to 1 for a lower bound of zero.
+- B requests 9 down to 6 inclusive. Both rows passing A omit 6.
+- C checks a singleton at the u64 maximum and an empty range.
+- D checks a retry yielding 8, 8, 7 and an abort yielding just 8.
+
+Every suite exited 101 with a named failure. Two runs in separate
+copies agreed on all 44 results. The controlled peer has a request
+limit and an immediate timer. Only one poll is allowed. The tests
+exercise the extracted async declaration with these substitutes.
+Separately, all 11 full sources passed a locked package build and
+workspace check. Neither gate exercises a live network.
+
+[Replay](../test/s13/replay.lang) checked all 188 recorded calls per
+pass, the saved and recomputed profiles against a separate approval,
+and the plans, patches, terms, diagnostics and native joins.
+The [result reader](../test/s13/results.lang) checked the native
+commands, outputs and statuses. Changing the approved profile, a
+material pin or the expected build command caused a refusal.
+So did using an edit as the base or swapping two named test outcomes
+while keeping the failure count unchanged.
+Independent guest checks reproduced all 124 M5 compiler outcomes.
+The [trust limits](M5.md#what-was-checked) apply throughout.
+
+The format 1 store accepted the M5 guest with 203 definitions and
+13 proofs, including the inherited laws. A second database stored
+seed row 07 through the vocabulary checks. Adding the issue law
+failed at `positiveEndpoint`. Before and after snapshots matched
+byte for byte, with revision 1 and 172 definitions. A fresh load
+of the earlier M4 checked guest reproduced its content digest.
+
+The S6 and S7 searches, engine comparison, M2 surveys, M3 transfer
+and M4 full and partial replays also ran. The fresh STARK and Ligero
+proofs agreed on the indexed S7 execution. Both indexes are spent.
+Neither proof covers Telcoin, native compilation or the issue law.
+
 ## S12 reviewed requirements
 
 [Run M4](M4.md#run-the-checks) on the [planted issue](../test/s12/issue.txt).

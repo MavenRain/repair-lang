@@ -1,0 +1,60 @@
+-- The wire separates NUL-free documents without interpreting JSON.
+def Envelope : Type 0 := Prod Bytes Bytes
+def frame : Envelope -> Bytes := fun (item : Envelope) => bytesConcat (first item) (bytesConcat b"\nM5\n" (second item))
+def lawFrame : (a b : Bytes) -> Path Bytes (frame (pair a b)) (bytesConcat a (bytesConcat b"\nM5\n" b)) := fun (a b : Bytes) => refl
+
+def InputFiles : Type 0 := Prod Bytes (Prod Bytes (Prod Bytes Bytes))
+def packetOf : InputFiles -> Bytes := fun (parts : InputFiles) => frame (pair (first parts) (frame (pair (first (second parts)) (frame (second (second parts))))))
+def lawIntake : (cases issues prior graph : Bytes) -> Path Bytes (packetOf (pair cases (pair issues (pair prior graph)))) (frame (pair cases (frame (pair issues (frame (pair prior graph)))))) := fun (cases issues prior graph : Bytes) => refl
+
+def historyArgs : List Bytes -> List Bytes := fun (args : List Bytes) => cons b"/usr/bin/git" (cons b"--no-optional-locks" (cons b"--no-lazy-fetch" (cons b"--no-replace-objects" (cons b"--literal-pathspecs" (cons b"-c" (cons b"core.commitGraph=false" args))))))
+def graphArgs : List Bytes := historyArgs (cons b"log" (cons b"--topo-order" (cons b"--format=%H%x09%ct%x09%P" (cons b"--all" nil))))
+def exportNames : List Text := cons "latest100" (cons "distinct100" (cons "linked100" (cons "plans" (cons "measurements" nil))))
+def tableCheck : Bytes -> Bytes -> Bytes -> Bytes -> Text -> Action -> Action := fun (root lab out cases : Bytes) (name : Text) (next : Action) => read (child lab "results/{name}.jsonl") 6291456 (fun (rows : Bytes) => capture out name out (cons (child root "build/m5-intake") (cons b"cross" (cons (textToBytes name) nil))) (frame (pair cases rows)) stale (fun (_ : Bytes) (_ : Text) => next))
+def auditTable : Bytes -> Bytes -> Bytes -> Text -> Action -> Action := fun (root out input : Bytes) (name : Text) (next : Action) => capture out name out (cons (child root "build/m5-intake") (cons (textToBytes name) nil)) input stale (fun (_ : Bytes) (_ : Text) => next)
+def intakeTables : Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (root lab out cases : Bytes) => read (child lab "data/queries.json") 2097152 (fun (issues : Bytes) => read (child lab "data/history.json") 3145728 (fun (prior : Bytes) => capture out "graph" (child lab "data/history.git") graphArgs b"" tool (fun (graph : Bytes) (_ : Text) => fold (auditTable root out (packetOf (pair cases (pair issues (pair prior graph))))) (say "intake checked") (textSplit " " "catalog ledger bases references pool"))))
+
+def revArgs : Text -> List Bytes := fun (id : Text) => historyArgs (cons b"rev-list" (cons b"--timestamp" (cons (textToBytes id) nil)))
+def lawParents : (id : Text) -> Path (List Bytes) (revArgs id) (historyArgs (cons b"rev-list" (cons b"--timestamp" (cons (textToBytes id) nil)))) := fun (id : Text) => refl
+def loadStudy : Bytes -> Bytes -> Bytes -> Action := fun (root lab out : Bytes) => fresh out (read (child lab "reports/cases.json") 262144 (fun (cases : Bytes) => fold (tableCheck root lab out cases) (intakeTables root lab out cases) exportNames))
+def withPaths : (Bytes -> Bytes -> Bytes -> Action) -> List Bytes -> Action := fun (f : Bytes -> Bytes -> Bytes -> Action) (args : List Bytes) => checkThen (sizeIs Bytes 3 args) tool "expected three paths" (arg args 0 (fun (a : Bytes) => arg args 1 (fun (b : Bytes) => arg args 2 (f a b))))
+def intake : Entry := entryOf 268435456 0 (scriptBind (List Bytes) ExitCode argv (withPaths loadStudy)) interrupted
+
+def treeArgs : Text -> List Bytes := fun (id : Text) => historyArgs (cons b"ls-tree" (cons b"-r" (cons b"--full-tree" (cons (textToBytes id) nil))))
+def lawTree : (id : Text) -> Path (List Bytes) (treeArgs id) (historyArgs (cons b"ls-tree" (cons b"-r" (cons b"--full-tree" (cons (textToBytes id) nil))))) := fun (id : Text) => refl
+
+def SnapshotStep : Type 0 := Bytes -> Action
+def snapshotCheck : Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Text -> SnapshotStep -> SnapshotStep := fun (root git out graph refs : Bytes) (id : Text) (next : SnapshotStep) (acc : Bytes) => capture out "walk-{id}" git (revArgs id) b"" tool (fun (walk : Bytes) (_ : Text) => capture out "files-{id}" git (treeArgs id) b"" tool (fun (tree : Bytes) (_ : Text) => capture out "base-{id}" out (cons (child root "build/m5-snapshot") (cons (textToBytes id) nil)) (packetOf (pair graph (pair refs (pair walk tree)))) stale (fun (rows : Bytes) (_ : Text) => next (bytesConcat acc rows))))
+def verified : Bytes -> Text -> Nat -> (Bytes -> Action) -> Action := fun (file : Bytes) (hash : Text) (cap : Nat) (next : Bytes -> Action) => read file cap (fun (data : Bytes) => checkThen (textEq (stamp data) "sha256:{hash}") stale "digest {decode file}" (next data))
+def snapshotsAt : Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (root git study out : Bytes) => fresh out (verified (child study "bases.stdout") "40dbf4ca81b6a83b9836b669b08febf3869c5f9ec1e941ddfc53134e08ce088e" 8192 (fun (bases : Bytes) => read (child study "graph.stdout") 1048576 (fun (graph : Bytes) => read (child study "references.stdout") 1048576 (fun (refs : Bytes) => fold (snapshotCheck root git out graph refs) (fun (rows : Bytes) => save (child out "locations.tsv") rows (say "snapshot histories and paths checked")) (textLines (decode bases)) b""))))
+def fourPaths : (Bytes -> Bytes -> Bytes -> Bytes -> Action) -> List Bytes -> Action := fun (f : Bytes -> Bytes -> Bytes -> Bytes -> Action) (args : List Bytes) => checkThen (sizeIs Bytes 4 args) tool "expected four paths" (arg args 0 (fun (a : Bytes) => arg args 1 (fun (b : Bytes) => arg args 2 (fun (c : Bytes) => arg args 3 (f a b c)))))
+def snapshots : Entry := entryOf 536870912 0 (scriptBind (List Bytes) ExitCode argv (fourPaths snapshotsAt)) interrupted
+
+def ChangePair : Type 0 := Prod Text Text
+def changePair : Text -> ChangePair := fun (row : Text) => pair (m3Words row 0) (m3Words row 1)
+def lawDistinctParents : Path ChangePair (changePair "parent child issue commit close cutoff") (pair "parent" "child") := refl
+
+def sourceDelta : ChangePair -> List Bytes := fun (edge : ChangePair) => m3GitArgs (second edge) "diff --raw --no-abbrev --no-ext-diff --no-textconv --no-renames --diff-filter=M {first edge} {second edge} --"
+def selectEdge : Bytes -> Bytes -> Bytes -> ChangePair -> SnapshotStep -> SnapshotStep := fun (root git out : Bytes) (edge : ChangePair) (next : SnapshotStep) (acc : Bytes) => capture out "delta-{second edge}" git (sourceDelta edge) b"" tool (fun (raw : Bytes) (_ : Text) => capture out "pick-{second edge}" out (cons (child root "build/m5-select") nil) raw extract (fun (rows : Bytes) (_ : Text) => next (bytesConcat acc (textToBytes (fold (fun (line rest : Text) => "{first edge} {second edge} {line}\n{rest}") "" (textLines (decode rows)))))))
+def selectHistory : Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (root git study out : Bytes) => fresh out (verified (child study "pool.stdout") "23de017b08ea976ab62d72cb2a2f3112204bb75932bc6aedb21934afe2d2688e" 16384 (fun (pool : Bytes) => fold (selectEdge root git out) (fun (rows : Bytes) => save (child out "training.tsv") rows (say "earlier sources selected")) (map changePair (textLines (decode pool))) b""))
+def selectPrior : Entry := entryOf 268435456 0 (scriptBind (List Bytes) ExitCode argv (fourPaths selectHistory)) interrupted
+
+def PairRead : Type 0 := Prod ChangePair (Prod Text (Prod Text Text))
+def deltaRead : Text -> PairRead := fun (row : Text) => pair (changePair row) (pair (m3Words row 3) (pair (m3Words row 4) (m3Words row 5)))
+def lawPairRead : Path PairRead (deltaRead "parent child 1 src/file.rs before after") (pair (pair "parent" "child") (pair "src/file.rs" (pair "before" "after"))) := refl
+
+def deriveArgs : Bytes -> PairRead -> List Bytes := fun (root : Bytes) (file : PairRead) => cons (child root "build/m5-derive") (cons (textToBytes (first (first file))) (cons (textToBytes (second (first file))) (cons (textToBytes (first (second file))) (cons (textToBytes (first (second (second file)))) (cons (textToBytes (second (second (second file)))) nil)))))
+def earlierBlob : Bytes -> Bytes -> Text -> Text -> Text -> (Bytes -> Action) -> Action := fun (out git : Bytes) (label revision blob : Text) (next : Bytes -> Action) => capture out label git (m3GitArgs revision "cat-file blob {blob}") b"" tool (fun (data : Bytes) (_ : Text) => next data)
+def historyFile : Bytes -> Bytes -> Bytes -> PairRead -> Text -> SnapshotStep -> SnapshotStep := fun (root git out : Bytes) (file : PairRead) (key : Text) (next : SnapshotStep) (acc : Bytes) => earlierBlob out git "before-{key}" (first (first file)) (first (second (second file))) (fun (a : Bytes) => earlierBlob out git "after-{key}" (second (first file)) (second (second (second file))) (fun (b : Bytes) => capture out "diff-{key}" git (m3GitArgs (second (first file)) (m3Diff (first (first file)) (second (first file)) (first (second file)))) b"" tool (fun (delta : Bytes) (_ : Text) => capture out "mine-{key}" out (deriveArgs root file) (frame (pair a (frame (pair b delta)))) extract (fun (rows : Bytes) (_ : Text) => next (bytesConcat acc rows)))))
+def mineLine : Bytes -> Bytes -> Bytes -> Text -> SnapshotStep -> SnapshotStep := fun (root git out : Bytes) (row : Text) => historyFile root git out (deltaRead row) "{m3Words row 1}-{m3Words row 2}"
+def projectPrior : Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (root git selection out : Bytes) => fresh out (verified (child selection "training.tsv") "b51839209391b05a675743540868086affc39ee447defdec79d9031c54bd0352" 131072 (fun (lines : Bytes) => fold (mineLine root git out) (fun (rows : Bytes) => save (child out "rules.tsv") rows (say "history checked")) (textLines (decode lines)) b""))
+def derive : Entry := entryOf 805306368 0 (scriptBind (List Bytes) ExitCode argv (fourPaths projectPrior)) interrupted
+
+def walkRevision : Text := "b70e685c1d88cdf3a9d2fdcd40431bbf0cab61a0"
+def walkFile : Text := "crates/state-sync/src/consensus.rs"
+def walkArgs : List Bytes := m3GitArgs walkRevision "cat-file blob {walkRevision}:{walkFile}"
+def lawWalkInput : Path (List Bytes) walkArgs (m3GitArgs walkRevision "cat-file blob {walkRevision}:{walkFile}") := refl
+
+def prepareStudy : Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (root git intakeDir paths mined out : Bytes) => fresh out (read (child intakeDir "catalog.stdout") 131072 (fun (cases : Bytes) => read (child paths "locations.tsv") 1048576 (fun (located : Bytes) => read (child mined "rules.tsv") 1048576 (fun (rules : Bytes) => capture out "source" git walkArgs b"" tool (fun (src : Bytes) (_ : Text) => capture out "schedule" out (cons (child root "build/m5-freeze") nil) (packetOf (pair cases (pair located (pair rules src)))) stale (fun (_ : Bytes) (_ : Text) => say "schedule ready for review"))))))
+def sixPaths : (Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Action) -> List Bytes -> Action := fun (f : Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Action) (args : List Bytes) => checkThen (sizeIs Bytes 6 args) tool "expected six paths" (arg args 0 (fun (a : Bytes) => arg args 1 (fun (b : Bytes) => arg args 2 (fun (c : Bytes) => arg args 3 (fun (d : Bytes) => arg args 4 (fun (e : Bytes) => arg args 5 (f a b c d e)))))))
+def prepare : Entry := entryOf 67108864 0 (scriptBind (List Bytes) ExitCode argv (sixPaths prepareStudy)) interrupted

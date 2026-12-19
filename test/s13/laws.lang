@@ -1,0 +1,56 @@
+def cutoffCases : (p : Program rust) -> (oid : GitObject) ->
+  AncestorAt p oid -> Digest32 -> List (Prior p) :=
+  fun p oid proof clear =>
+    cons (pack (pair oid (pair 8 9)) (pair (some proof) (some clear)))
+      (cons (pack (pair oid (pair 8 9)) (pair none (some clear)))
+        (cons (pack (pair oid (pair 8 9)) (pair (some proof) none))
+          (cons (pack (pair oid (pair 10 9)) (pair (some proof) (some clear)))
+            (cons (pack (pair oid (pair 8 10)) (pair (some proof) (some clear)))
+              (cons (pack (pair oid (pair 11 12)) (pair (some proof) (some clear))) nil)))))
+law def onlyPrior : (p : Program rust) -> (oid : GitObject) ->
+  (proof : AncestorAt p oid) -> (issue clear : Digest32) ->
+  Path (List PastChange) (training p (pair issue 10) (cutoffCases p oid proof clear))
+    (cons (pair oid (pair 8 9)) nil) := fun p oid proof issue clear => refl
+
+law def freezeBeforeSearch : (p : Program rust) -> (s : Specification rust) ->
+  (ready : Schedule p s) -> Path (Prod (Trials p s) (Trials p s))
+    (pair (compareArms p s none) (compareArms p s (some ready)))
+    (pair nil (cons (pair seedArm ready) (cons (pair minedArm ready)
+      (cons (pair combinedArm ready) nil)))) := fun p s ready => refl
+
+law def carryObservation : (p : Program rust) -> (e : Edit rust p) ->
+  (q r : Program rust) -> (move : Path (Program rust) q r) ->
+  (s t : Specification rust) -> (change : Path (Specification rust) s t) ->
+  (a : Obligation rust s) -> (b : Obligation rust t) ->
+  (debt : PathP (fun i => Obligation rust (change @ i)) a b) -> (result : Decision) ->
+  PathP (fun i => FollowUp p e (move @ i) (change @ i))
+    (recordTrial p e q s a result) (pair result (stillOwes rust p e r t b)) :=
+  fun p e q r move s t change a b debt result i =>
+    pair result (stillOwes rust p e (move @ i) (change @ i) (debt @ i))
+
+law def countOverlap : (a b : Opening) -> (x y : GitObject) -> (linked : Flag) ->
+  Path Cohorts
+    (account (pair flagYes (pair flagYes linked)) (some x) a
+      (account (pair flagNo (pair flagYes linked)) none b
+        (account (pair flagYes (pair flagNo linked)) (some y) b
+          (account (pair flagNo (pair flagNo flagYes)) (some x) a (pair nil nil)))))
+    (pair (cons x (cons y nil)) (cons a (cons b nil))) := fun a b x y linked => refl
+
+def armEdits : Type 0 := Prod Vocabulary (Prod Vocabulary Vocabulary)
+def alternativesAt : Vocabulary -> CmpOp -> armEdits := fun mined before =>
+  pair (editsAt seedArm mined before)
+    (pair (editsAt minedArm mined before) (editsAt combinedArm mined before))
+def fiveChanges : Vocabulary :=
+  cons cmpLe (cons cmpGt (cons cmpGe (cons cmpEq (cons cmpNe nil))))
+law def uniqueCandidates : Path armEdits
+  (alternativesAt (cons cmpNe (cons cmpLt (cons cmpLe (cons cmpLe nil)))) cmpLt)
+  (pair fiveChanges (pair (cons cmpLe (cons cmpNe nil)) fiveChanges)) := refl
+
+def relationsAt : Boundary -> Stops := fun point =>
+  map (fun op => observeGuard op point) fullVocabulary
+law def compareBoundaries : Path (Prod Stops (Prod Stops Stops))
+  (pair (relationsAt (pair 1 2))
+    (pair (relationsAt (pair 2 2)) (relationsAt (pair 3 2))))
+  (pair (cons flagYes (cons flagYes (cons flagNo (cons flagNo (cons flagNo (cons flagYes nil))))))
+    (pair (cons flagNo (cons flagYes (cons flagNo (cons flagYes (cons flagYes (cons flagNo nil))))))
+      (cons flagNo (cons flagNo (cons flagYes (cons flagYes (cons flagNo (cons flagYes nil)))))))) := refl

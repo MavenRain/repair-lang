@@ -1,4 +1,4 @@
-# Working on repair-lang at S12
+# Working on repair-lang at S13
 
 Start with [when to use repair-lang](README.md#when-to-use-repair-lang).
 Keep the two files in [design](design/) byte for byte. Use plain
@@ -33,6 +33,8 @@ versions and the [kernel guide](docs/KERNEL.md) for the syntax and limits.
 | `make check-s12` | With `M1_VENDOR`, check [M4](docs/M4.md) review, laws and refusals. |
 | `make check-m4-live` | Check the base, try six comparisons and repeat in a fresh directory. |
 | `make check-m4-link` | Read back both M4 passes and compare with the completed S6 and S7 runs. |
+| `make check-s13` | With `M1_VENDOR`, check the [M5](docs/M5.md) guest, adapters and grading controls. |
+| `make check-m5-errand` | Check and format-check the six assembled M5 drivers. |
 | `make check-m0` | The checked comparison rows match the supplied Rust bytes and pins. |
 | `make check-store` | The host checks SQLite updates, queries, refusals and standalone copies. |
 | `make check-roundtrip` | The canonical views reload with identical checked terms. |
@@ -62,10 +64,10 @@ Change only disposable copies of the planted input.
 ## Planned slices
 
 Follow the [S1 rulings](docs/PLAN.md#12-s1-rulings) and [contract](SPEC.md).
-M0 to M6 are the design milestones. S1 through S12 have
+M0 to M6 are the design milestones. S1 through S13 have
 [validation notes](docs/VALIDATION.md). Read the [formation rules](docs/FORMERS.md)
 before adding data. Read the [store format](docs/STORE.md) before
-changing a core tag or signature. The next slice is S13. Read the
+changing a core tag or signature. The next slice is S14. Read the
 [compiled targets](docs/TARGETS.md), [M1 trust boundary](docs/M1.md#trust-and-limits),
 [private trace](docs/EXECUTION.md), [STARK assumptions](docs/STARK.md)
 and [Ligero assumptions](docs/LIGERO.md).
@@ -77,6 +79,10 @@ Keep target files, proposed answers and later history out of
 Review [M4](docs/M4.md) citations, decisions, assumptions and input
 hashes before approving any change. Never update approvals as part
 of search. Keep the plant out of held-out scores.
+For [M5](docs/M5.md), keep the two cohorts separate, exclude
+withheld changes across issue IDs and check ancestry and both times.
+Keep answers, grading data and independent tests out of synthesis.
+Preserve approvals, private recordings and authentic pins.
 
 | Slice | Planned work |
 |---|---|
@@ -92,7 +98,7 @@ of search. Keep the plant out of held-out scores.
 | S10 | M2. Locate edits from the issue text. |
 | S11 | M3. Mine the grammar from history. |
 | S12 | M4. Compile issue requirements into frozen laws. |
-| S13 | M5. Evaluate on held-out Telcoin changes. |
+| S13 | [M5](docs/M5.md). Evaluate on held-out Telcoin changes. |
 | S14 | M6. Add Lean and compare the backends on shared fixtures. |
 | S15 | Add `langc fmt`, `langc check --json`, `SKILL.md`, `langc mcp` and a token comparison with Python and Rust. |
 | S16 | Prepare discovery, pricing and funding files. Offer one paid endpoint and measure usage. |

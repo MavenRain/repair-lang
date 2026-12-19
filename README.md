@@ -11,6 +11,12 @@ six comparison operators. In the [S1 check](docs/VALIDATION.md), only
 `<` passed the unchanged law on its three input pairs. The other five
 failed at that law. An obligation with no evidence stays open.
 
+**S13 evaluation.** [M5](docs/M5.md) resolved 0 of 100 distinct
+Telcoin changes and 0 of 100 recent issues. The cohorts share 44
+issues. Only one issue had a reviewed diagnostic. All ten distinct
+edits built. Every edit failed a reviewed check and an independent
+Rust test. The planted example below has no benchmark score.
+
 **S12 requirements.** [M4](docs/M4.md) turns an issue into six
 reviewed claims on five inputs. The issue suggests `!=`. That edit
 fixes the overflow but changes the return at (9, 8) from 8 to 10.

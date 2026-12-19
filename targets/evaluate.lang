@@ -1,0 +1,74 @@
+-- The recorder establishes Git identities and supplies the ancestry
+-- receipt for the specific base. A held-out change has no clearance.
+def EpochSecond : Type 0 := Fin 4294967296
+def Opening : Type 0 := Prod Digest32 EpochSecond
+def PastChange : Type 0 := Prod GitObject (Prod EpochSecond EpochSecond)
+def AncestorAt : Program rust -> GitObject -> Type 0 := fun p oid =>
+  Sigma (seen : Prod (Revision rust) GitObject)
+    (Prod (Path (Prod (Revision rust) GitObject) seen (pair (revision p) oid)) Digest32)
+def Prior : Program rust -> Type 0 := fun p =>
+  Sigma (change : PastChange)
+    (Prod (Option (AncestorAt p (first change))) (Option Digest32))
+def beforeIssue : Opening -> EpochSecond -> Flag := fun opened when =>
+  oppositeOf (natLe (finValue 4294967296 (second opened)) (finValue 4294967296 when))
+def eligible : (p : Program rust) -> Opening -> Prior p -> Flag :=
+  fun p opened row =>
+    option flagNo (fun _ => option flagNo (fun _ =>
+      allOf (beforeIssue opened (first (second (witness row))))
+        (beforeIssue opened (second (second (witness row)))))
+      (second (payload row))) (first (payload row))
+def training : (p : Program rust) -> Opening -> List (Prior p) -> List PastChange :=
+  fun p opened rows =>
+    fold (fun row rest => flagIf (eligible p opened row)
+      (cons (witness row) rest) rest) nil rows
+
+-- Bind each arm to one reviewed set of obligations. The recorder pins
+-- the complete configuration, including the ordering of locations.
+def Arm : Type 0 := Sum Unit (Sum Unit Unit)
+def seedArm : Arm := inl unit
+def minedArm : Arm := inr (inl unit)
+def combinedArm : Arm := inr (inr unit)
+def Schedule : Program rust -> Specification rust -> Type 0 := fun p s =>
+  Prod (List (Context rust p)) (Prod Digest32
+    (Prod (Obligation rust s) (List (Obligation rust s))))
+def Trials : Program rust -> Specification rust -> Type 0 := fun p s =>
+  List (Prod Arm (Schedule p s))
+def compareArms : (p : Program rust) -> (s : Specification rust) ->
+  Option (Schedule p s) -> Trials p s := fun p s frozen =>
+    option nil (fun ready => cons (pair seedArm ready)
+      (cons (pair minedArm ready) (cons (pair combinedArm ready) nil))) frozen
+
+-- A test can disprove the claim. It cannot issue evidence of a proof.
+def FollowUp : (p : Program rust) -> Edit rust p -> Program rust ->
+  Specification rust -> Type 0 := fun p e q s =>
+  Prod Decision (Pending rust p e q s)
+def recordTrial : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> Obligation rust s -> Decision -> FollowUp p e q s :=
+  fun p e q s debt seen => pair seen (stillOwes rust p e q s debt)
+
+-- A change and an issue have different denominators. Ignore the linked
+-- bit for both. A shared observation goes into each report once.
+def Membership : Type 0 := Prod Flag (Prod Flag Flag)
+def Cohorts : Type 0 := Prod (List GitObject) (List Opening)
+def account : Membership -> Option GitObject -> Opening -> Cohorts -> Cohorts :=
+  fun member fix issue rest =>
+    pair (flagIf (first member)
+      (option (first rest) (fun oid => cons oid (first rest)) fix) (first rest))
+      (flagIf (first (second member)) (cons issue (second rest)) (second rest))
+
+-- Project comparison productions only. Keep the unchanged program as
+-- a separate control. Canonical membership ignores repeated support.
+def Vocabulary : Type 0 := List CmpOp
+def fullVocabulary : Vocabulary :=
+  cons cmpLt (cons cmpLe (cons cmpGt (cons cmpGe (cons cmpEq (cons cmpNe nil)))))
+def includesOrder : Vocabulary -> CmpOp -> Flag := fun ops op =>
+  fold (fun each rest => flagIf (sameOrder each op) flagYes rest) flagNo ops
+def armAllows : Arm -> Vocabulary -> CmpOp -> Flag := fun arm mined op =>
+  either (fun _ => includesOrder fullVocabulary op)
+    (fun other => either (fun _ => includesOrder mined op)
+      (fun _ => flagIf (includesOrder mined op) flagYes
+        (includesOrder fullVocabulary op)) other) arm
+def editsAt : Arm -> Vocabulary -> CmpOp -> Vocabulary :=
+  fun arm mined before => fold (fun op rest =>
+    flagIf (allOf (oppositeOf (sameOrder before op)) (armAllows arm mined op))
+      (cons op rest) rest) nil fullVocabulary

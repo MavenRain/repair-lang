@@ -1,0 +1,55 @@
+-- Reject a checker error that is not the reviewed endpoint mismatch.
+def endpointMismatch : Text -> Bool := fun (s : Text) => boolAnd (textStartsWith "langc: PATH_END: positiveEndpoint: the path at i1 is " s) (sizeIs Text 1 (textLines s))
+def classifyExit : Nat -> Bytes -> Bytes -> Assessment := fun (n : Nat) (out err : Bytes) => boolIf (boolAnd (intEq (natToInt n) 0) (boolAnd (bytesEq out b"ok\n") (bytesEq err b""))) (checked observed) (boolIf (boolAnd (intEq (natToInt n) 1) (boolAnd (bytesEq out b"") (endpointMismatch (decode err)))) (checked counterexample) (failed tool))
+def classifyWalk : ProcResult -> Assessment := fun (p : ProcResult) => fold classifyExit (fun (_ : Nat) (_ _ : Bytes) => failed tool) (fun (_ : FsErr) => failed tool) (fun (_ _ : Bytes) => failed exhausted) (failed exhausted) p
+def wrongEndpoint : ProcResult := procExited 1 b"" b"langc: PATH_END: another: the path at i1 is different\n"
+def failedEndpoint : ProcResult := procExited 1 b"" b"langc: PATH_END: positiveEndpoint: the path at i1 is different\n"
+def walkResults : List ProcResult := cons (procExited 0 b"ok\n" b"") (cons failedEndpoint (cons wrongEndpoint (cons (procExited 0 b"bad" b"") (cons (procTimedOut b"" b"") nil))))
+def lawClassifyWalk : Path (List Assessment) (map classifyWalk walkResults) (cons (checked observed) (cons (checked counterexample) (cons (failed tool) (cons (failed tool) (cons (failed exhausted) nil))))) := refl
+
+def approvalMatches : Bytes -> Bytes -> Bool := fun (ready signed : Bytes) => boolAnd (boolNot (bytesEq ready b"")) (bytesEq ready signed)
+def lawApproval : Path (Prod Bool (Prod Bool Bool)) (pair (approvalMatches b"review\n" b"review\n") (pair (approvalMatches b"" b"") (approvalMatches b"review\n" b"edit\n"))) (pair true (pair false false)) := refl
+
+-- The profile names the exact executables. The reviewer retains the
+-- approved bytes separately. No search entry can produce an approval.
+def studyProfilePaths : Bytes -> Bytes -> Bytes -> List Bytes := fun (root interpreter study : Bytes) => cons interpreter (cons (child study "schedule.stdout") (cons (child study "source.stdout") (map (child root) (textSplit " " "build/langc build/m5-evaluate build/m5-driver.lang build/m5-laws.lang m5/claim.lang m5/review.txt PIN"))))
+def profileRow : Bytes -> SnapshotStep -> SnapshotStep := fun (file : Bytes) (next : SnapshotStep) (acc : Bytes) => read file 33554432 (fun (data : Bytes) => next (bytesConcat acc (textToBytes "{stamp data} {jsonPrint (jsonText (decode file))}\n")))
+def reviewedProfile : Bytes -> Bytes -> Bytes -> SnapshotStep -> Action := fun (root interpreter study : Bytes) (next : SnapshotStep) => fold profileRow next (studyProfilePaths root interpreter study) b"m5 review 1\nno model\nsingle edit\nlimit 10 per arm\n180 seconds and 1 MiB stdout per call\n"
+def reviewAt : Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (root interpreter study out : Bytes) => fresh out (reviewedProfile root interpreter study (fun (manifest : Bytes) => save (child out "ready") manifest (say "review the schedule, bindings, scope, assumptions and hashes")))
+def reviewStudy : Entry := entryOf 134217728 0 (scriptBind (List Bytes) ExitCode argv (fourPaths reviewAt)) interrupted
+
+def WalkTrial : Type 0 := Prod Text Verdict
+def walkControl : Text -> Bool := fun (s : Text) => boolOr (textEq s "seed-00") (boolOr (textEq s "mined-00") (textEq s "combined-00"))
+def controlFails : WalkTrial -> Bool := fun (row : WalkTrial) => boolNot (boolAnd (walkControl (first row)) (passed (second row)))
+def baselineChecks : List WalkTrial := cons (pair "seed-00" observed) (cons (pair "mined-00" observed) (cons (pair "combined-00" observed) (cons (pair "seed-00" counterexample) (cons (pair "seed-01" observed) nil))))
+def lawControls : Path (List Bool) (map controlFails baselineChecks) (cons false (cons false (cons false (cons true (cons true nil))))) := refl
+
+-- Use only these names for paths. Check order, control and completeness
+-- before running a single trial.
+def restOfQueue : Text := "seed-02\nseed-03\nseed-04\nseed-05\nseed-06\nseed-07\nseed-08\nseed-09\nseed-10\nmined-00\nmined-01\nmined-02\nmined-03\nmined-04\nmined-05\nmined-06\nmined-07\nmined-08\ncombined-00\ncombined-01\ncombined-02\ncombined-03\ncombined-04\ncombined-05\ncombined-06\ncombined-07\ncombined-08\ncombined-09\ncombined-10\n"
+def trialNames : Text := "seed-00\nseed-01\n{restOfQueue}"
+def orderedTrials : Bytes -> Bool := fun (wire : Bytes) => bytesEq wire (textToBytes trialNames)
+def lawTrialOrder : Path (List Bool) (map orderedTrials (cons (textToBytes trialNames) (cons (textToBytes "seed-00\nseed-00\n{restOfQueue}") (cons (textToBytes restOfQueue) (cons (textToBytes "../file\nseed-01\n{restOfQueue}") nil))))) (cons true (cons false (cons false (cons false nil)))) := refl
+
+def stableReview : Bytes -> Bytes -> Bytes -> Bool := fun (signed before after : Bytes) => boolAnd (approvalMatches before signed) (approvalMatches after signed)
+def lawStableReview : Path (Prod Bool (Prod Bool Bool)) (pair (stableReview b"a" b"a" b"a") (pair (stableReview b"a" b"b" b"a") (stableReview b"a" b"a" b"b"))) (pair true (pair false false)) := refl
+
+-- The kernel must accept the readback and the vocabulary before an
+-- additional issue law is allowed to report a counterexample.
+def BoundStudy : Type 0 := Prod Bytes (Prod Bytes (Prod Envelope Envelope))
+def studyRoot : BoundStudy -> Bytes := fun (s : BoundStudy) => first s
+def studyOut : BoundStudy -> Bytes := fun (s : BoundStudy) => first (second s)
+def siteInput : BoundStudy -> Envelope := fun (s : BoundStudy) => first (second (second s))
+def walkHarness : BoundStudy -> Envelope := fun (s : BoundStudy) => second (second (second s))
+def studyTool : BoundStudy -> Text -> List Bytes -> Bytes -> SnapshotStep -> Action := fun (s : BoundStudy) (label : Text) (args : List Bytes) (input : Bytes) (next : SnapshotStep) => capture (studyOut s) label (studyOut s) (cons (child (studyRoot s) "build/m5-evaluate") args) input extract (fun (b : Bytes) (_ : Text) => next b)
+def writeVerdict : Text -> Bytes -> SnapshotStep -> Bytes -> Verdict -> Action := fun (key : Text) (src : Bytes) (next : SnapshotStep) (acc : Bytes) (v : Verdict) => checkThen (controlFails (pair key v)) stale "missing failing control {key}" (next (bytesConcat acc (textToBytes "{key}\t{stamp src}\t{proofTag v}\n")))
+def kernelArgs : Bytes -> Bytes -> List Bytes := fun (root path : Bytes) => cons (child root "build/langc") (cons b"check" (cons path nil))
+def checkClaim : BoundStudy -> Text -> Bytes -> Bytes -> SnapshotStep -> SnapshotStep := fun (s : BoundStudy) (key : Text) (src program : Bytes) (next : SnapshotStep) (acc : Bytes) => (fun (out : Bytes) => save (child out "{key}.lang") (bytesConcat program (second (walkHarness s))) (invoke out "{key}-law" out (kernelArgs (studyRoot s) (child out "{key}.lang")) b"" (fun (record : Log) => resultCase Reason Verdict Action (fun (why : Reason) => fail why "check {key}") (writeVerdict key src next acc) (classifyWalk (first record))))) (studyOut s)
+def checkTerms : BoundStudy -> Text -> Bytes -> Bytes -> SnapshotStep -> SnapshotStep := fun (s : BoundStudy) (key : Text) (src terms : Bytes) (next : SnapshotStep) (acc : Bytes) => (fun (out program : Bytes) => save (child out "{key}-terms.lang") program (capture out "{key}-typing" out (kernelArgs (studyRoot s) (child out "{key}-terms.lang")) b"" tool (fun (answer : Bytes) (_ : Text) => checkThen (bytesEq answer b"ok\n") tool "typing {key}" (checkClaim s key src program next acc)))) (studyOut s) (bytesConcat (first (walkHarness s)) terms)
+def runWalk : BoundStudy -> Text -> SnapshotStep -> SnapshotStep := fun (s : BoundStudy) (key : Text) (next : SnapshotStep) (acc : Bytes) => (fun (input tag : Bytes) => studyTool s "{key}-plan" (cons b"plan" (cons tag nil)) input (fun (_ : Bytes) => studyTool s "{key}-patch" (cons b"diff" (cons tag nil)) input (fun (_ : Bytes) => studyTool s "{key}-source" (cons b"apply" (cons tag nil)) input (fun (src : Bytes) => studyTool s "{key}-read" (cons b"read" (cons tag nil)) (frame (pair input src)) (fun (terms : Bytes) => checkTerms s key src terms next acc))))) (frame (siteInput s)) (textToBytes key)
+def compareStudy : BoundStudy -> SnapshotStep -> Action := fun (s : BoundStudy) (next : SnapshotStep) => studyTool s "matrix" (cons b"matrix" nil) (frame (siteInput s)) (fun (_ : Bytes) => studyTool s "queue" (cons b"queue" nil) (frame (siteInput s)) (fun (queue : Bytes) => checkThen (orderedTrials queue) stale "trial order" (fold (runWalk s) next (textLines trialNames) b"")))
+def loadWalk : Bytes -> Bytes -> Bytes -> SnapshotStep -> Action := fun (root study out : Bytes) (next : SnapshotStep) => read (child study "schedule.stdout") 131072 (fun (schedule : Bytes) => read (child study "source.stdout") 131072 (fun (src : Bytes) => verified (child root "build/m5-laws.lang") "3842ae1046b8625685d3470005de538114f4e6991998183254f696ef7ce917d5" 131072 (fun (laws : Bytes) => verified (child root "m5/claim.lang") "3bccd7609dc152c3190c721afc689a2304095e3a3d5e95ea477915b351341a41" 8192 (fun (claim : Bytes) => compareStudy (pair root (pair out (pair (pair schedule src) (pair laws claim)))) next))))
+def finishStudy : Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> SnapshotStep := fun (root interpreter study out signed ready results : Bytes) => reviewedProfile root interpreter study (fun (after : Bytes) => checkThen (stableReview signed ready after) stale "profile changed" (save (child out "observations.tsv") results (say "comparison complete")))
+def runApproved : Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (root interpreter study approval out : Bytes) => fresh out (reviewedProfile root interpreter study (fun (ready : Bytes) => read approval 65536 (fun (signed : Bytes) => checkThen (approvalMatches ready signed) stale "approval" (save (child out "profile") signed (loadWalk root study out (finishStudy root interpreter study out signed ready))))))
+def approvedPaths : List Bytes -> Action := fun (args : List Bytes) => checkThen (sizeIs Bytes 5 args) tool "expected five paths" (arg args 0 (fun (a : Bytes) => arg args 1 (fun (b : Bytes) => arg args 2 (fun (c : Bytes) => arg args 3 (fun (d : Bytes) => arg args 4 (runApproved a b c d))))))
+def evaluateStudy : Entry := entryOf 536870912 0 (scriptBind (List Bytes) ExitCode argv approvedPaths) interrupted

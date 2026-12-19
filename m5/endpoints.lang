@@ -1,0 +1,15 @@
+-- Review of the zero request, with positive inclusive ranges preserved.
+-- Probe order is part of the evidence. The first mismatch is the zero
+-- request at the continuation after fetching output one.
+def endpoints : List Probe :=
+  cons (pair onContinue (pair 0 0))
+    (cons (pair onEntry (pair 1 0))
+      (cons (pair onEntry (pair 1 1))
+        (cons (pair onEntry (pair 1 2))
+          (cons (pair onContinue (pair 2 1))
+            (cons (pair onContinue (pair 2 2))
+              (cons (pair onContinue (pair 1 2))
+                (cons (pair onContinue (pair 0 1)) nil)))))))
+def expectedStops : Stops :=
+  cons flagYes (cons flagNo (cons flagNo (cons flagYes
+    (cons flagNo (cons flagNo (cons flagYes (cons flagYes nil)))))))

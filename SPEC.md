@@ -189,8 +189,9 @@ supplies the eight base forms plus the supporting types `Ty`, `Revision`
 and `Outcome A`. The guest writes the language and program indices
 explicitly. `Transformation` has type `Type 1` at fixed indices. The
 other seven base forms have type `Type 0`. The second table includes
-M0 support, S11 grammar data, S12 requirements and future budget and
-run-outcome types. Fix a target language `L`. The design writes `T`
+M0 support, S11 grammar data, S12 requirements, S13 trials and
+future budget and run-outcome types. Fix a target language `L`.
+The design writes `T`
 for a target type. Write `Ty L` for
 the domain of that index. The first table lists the eight base contract
 types from the [language contract][contract]. The second table names
@@ -247,6 +248,9 @@ a reverse transformation and both composite equations on `F`, and
 | `Grammar L`, `Rule L` | Typed generative rules with the guards and provenance in section 4. S11 specializes both to Rust. | [Contract][contract], [M3][m3], [Rust grammar](docs/M3.md) |
 | `Duty s`, `Reviewed s` | A cited obligation and a nonempty list of such obligations in issue order. | [M4](docs/M4.md) |
 | `Observation q s` | A record digest and a table of returns or panics indexed by the Rust program and specification. | [M4](docs/M4.md) |
+| `Prior p` | A historical change with times and optional ancestry and exclusion records for the base. | [M5](docs/M5.md) |
+| `Schedule p s` | Ordered contexts, a profile digest and at least one obligation under the same specification. | [M5](docs/M5.md) |
+| `FollowUp p e q s` | A decision with the pending claim for this edit and destination. | [M5](docs/M5.md) |
 
 The [full synthesis goal][contract] for `P` and `S` is
 `Sigma (Q : Program L). Prod (Transformation P Q) (Satisfies Q S)`.
@@ -495,6 +499,37 @@ for an ambiguous result when the sampled calls distinguish the rows.
 An accepted result is a checked observation on the stated inputs.
 It supplies no `Step` or `Satisfies` witness.
 
+### Held-out trials (S13)
+
+Use the [M5 protocol](docs/M5.md). Join a query to its exact base,
+title, body and creation time by issue ID. Check the snapshot and
+all membership bits. Count an overlapping issue once per report.
+Retain ungraded issues, missing inputs, unsupported cases, exhausted
+budgets and abstentions in the full counts. Never count the plant.
+
+Before deriving a rule, check that the change is reachable from the
+base. Require its commit and closure times to precede issue creation.
+Exclude withheld changes even under another issue ID. Keep answers,
+reference edits, grading labels and evaluation tests out of search.
+Separate issue observations from proposed fixes. Require an explicit
+review bound to the law, its assumptions and all search inputs.
+
+The [guest](targets/evaluate.lang) shares one schedule across seed,
+mined and combined grammars. Vary the specification frontend in a
+separate dimension. A missing review admits no trials. Keep location
+order, edit costs, bounds and checker fixed. Record unsupported inputs
+separately from a completed enumeration with no acceptable edit.
+Neither synthesis nor validation may request generative inference.
+
+For each supported trial bind the source, guard, operands and rule.
+Reparse the result. Check vocabulary membership before interpreting
+the two guards on the [reviewed probes](m5/endpoints.lang). Only a
+mismatch at `positiveEndpoint` is a counterexample to this claim.
+Replay the plans, edits, programs and decisions. Apply each distinct
+diff at the base, check the resulting bytes, build and run independent
+tests. Keep the full Rust obligation open. A path or shape hit, a
+finite guard check and a native test each have different scope.
+
 ## 7. Store, targets and execution evidence
 
 ### Checked updates and snapshots
@@ -686,7 +721,7 @@ tooling and adoption follow M6 at S15 and S16.
 | [M2](design/DESIGN.md#m2-locate-edits-from-the-issue) | S10 | Rank sites from an issue, measure recall and decline stale or ambiguous edits. |
 | [M3][m3] | S11 | Mine deterministic typed rules and apply one to a new file. |
 | [M4][m4] | S12 | Freeze reviewed claims that distinguish valid repairs and expose conflicting requirements. |
-| [M5](design/DESIGN.md#m5-evaluate-on-held-out-telcoin-changes) | S13 | Evaluate held-out changes with time cutoffs, independent tests and separate issue reporting. |
+| [M5](docs/M5.md) | S13 | Compare grammars on held-out changes with history cutoffs, independent tests and separate issue reporting. |
 | [M6](design/DESIGN.md#m6-extend-the-languages-and-targets) | S14 | Re-elaborate Lean repairs, check them natively and compare supported backends. |
 | [Adoption (R9)](design/ADOPTION.md) | S15 | Ship `langc fmt`, `langc check --json`, `SKILL.md`, TinyCC-built `langc mcp` and a measured token comparison with Python and Rust. |
 | [Discovery and funding (R9)](design/ADOPTION.md) | S16 | Finalize discovery entries, funding files, pricing, one paid endpoint and usage measurement. |

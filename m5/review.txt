@@ -1,0 +1,50 @@
+M5 review of the range diagnostic
+
+Decision
+
+Review one observable for issue 1909. Leave every other requirement
+open. Use no model. The observed command and the suggested remedies
+are separate. A reviewer selected this example for its two simple
+guards. This diagnostic sample was selected deliberately.
+
+Evidence
+
+The body SHA-256 is
+f0cd793d305bb9087f198aa42ca430e8a8d466d0792f80e359fdf2e46825f6a0.
+The opening paragraph says that no node stores an output zero.
+The first walk in the evidence starts at one and ends at zero.
+The code section cites crates/state-sync/src/consensus.rs at byte
+2641 and states that the first stored height is one. Exclude the
+suggestions and verification section. Do not train on this source.
+Issue examples are evidence. No log or suggestion is executable.
+
+Scope and quantification
+
+At revision b70e685c1d88cdf3a9d2fdcd40431bbf0cab61a0 the first if in
+get_consensus_header_range returns before fetching. The second breaks
+after assigning the next number. Check these stop decisions on exactly
+the eight triples in endpoints.lang. A flag of yes means stop.
+Correct continuation at (0,0). Preserve fetching at (1,0), (1,1),
+(2,1) and (2,2), and stopping at (1,2) and (0,1) at the listed sites.
+The base walks down to and includes a positive lower endpoint. A caller
+records the next missing number as the prior high number plus one.
+Skipping that endpoint could leave a gap.
+
+Assumptions and exclusions
+
+Both operands are the indicated u64 values under ordinary Rust order.
+Trust the recorder, exact blob, declarations, shadow and assignment.
+The guest observes the reparsed operators. It does not execute Rust,
+the loop or the network. It cannot establish termination or liveness.
+The check says nothing about scheduling, storage, latency or retries.
+Use native tests separately. Keep a full crate build as a distinct gate.
+
+Comparison
+
+Keep the issue, source, site order and eight probes fixed. Try one
+operator edit at a time. Keep the unchanged baseline once per arm.
+Cap each arm at ten edits. Rank by cost, decreasing distinct donor
+support in that arm and then station and operator bytes. Record every
+counterexample. A surviving edit still needs independent evaluation.
+Abstain without review, on stale inputs or on ambiguous survivors.
+This review is invalid if a bound input changes.

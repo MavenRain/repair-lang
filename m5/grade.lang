@@ -1,0 +1,54 @@
+-- Post-search only. Keep the two label readers out of the driver.
+def ReferenceKind : Type 0 := Sum Unit Unit
+def fileLabels : ReferenceKind := inl unit
+def eventLabels : ReferenceKind := inr unit
+def labelPath : ReferenceKind -> Text := fun (kind : ReferenceKind) => either (fun (_ : Unit) => "results/measurements.jsonl") (fun (_ : Unit) => "runs/dense/shape-measurements.json") kind
+def lawReadReferences : Path (Prod Text Text) (pair (labelPath fileLabels) (labelPath eventLabels)) (pair "results/measurements.jsonl" "runs/dense/shape-measurements.json") := refl
+def scoreKind : ReferenceKind -> Text := fun (kind : ReferenceKind) => either (fun (_ : Unit) => "files") (fun (_ : Unit) => "shapes") kind
+def lawScoreKind : Path (Prod Text Text) (pair (scoreKind fileLabels) (scoreKind eventLabels)) (pair "files" "shapes") := refl
+
+def gradePart : Bytes -> Bytes -> Bytes -> Bytes -> ReferenceKind -> Bytes -> SnapshotStep -> Action := fun (root lab out cases : Bytes) (kind : ReferenceKind) (predictions : Bytes) (next : SnapshotStep) => read (child lab (labelPath kind)) 6291456 (fun (answers : Bytes) => capture out (scoreKind kind) out (cons (child root "build/m5-grade") (cons (textToBytes (scoreKind kind)) nil)) (frame (pair cases (frame (pair predictions answers)))) stale (fun (rows : Bytes) (_ : Text) => checkThen (sizeIs Text 156 (textLines (decode rows))) stale "scores" (next rows)))
+def summarizeStudy : Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (root out cases files shapes : Bytes) => capture out "cohorts" out (cons (child root "build/m5-grade") (cons b"cohorts" nil)) (frame (pair cases (frame (pair files shapes)))) stale (fun (report : Bytes) (_ : Text) => save (child out "summary.tsv") report (say "cohort scores recorded"))
+def gradeInputs : Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (root lab sites forecasts out : Bytes) => read (child lab "reports/cases.json") 262144 (fun (cases : Bytes) => read (child sites "coverage.tsv") 262144 (fun (locations : Bytes) => read (child forecasts "shapes.stdout") 131072 (fun (prior : Bytes) => gradePart root lab out cases fileLabels locations (fun (files : Bytes) => gradePart root lab out cases eventLabels prior (summarizeStudy root out cases files)))))
+def gradeRun : Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (root lab sites forecasts replay out : Bytes) => fresh out (verified (child replay "observations.tsv") "ad81c17f1ffc50c52e6d39570b8094ae9c8d4d5d89fc0a43d5de0fab67f43c3b" 16384 (fun (_ : Bytes) => verified (child replay "matrix.stdout") "8027dc967f1454a7fb48ba03f1a72d1babd40a6f7d537ace41cb658edad9e6a6" 262144 (fun (_ : Bytes) => gradeInputs root lab sites forecasts out)))
+def grade : Entry := entryOf 268435456 0 (scriptBind (List Bytes) ExitCode argv (sixPaths gradeRun)) interrupted
+
+-- Post-search annotations. An absent review says nothing about
+-- whether the issue gives away the answer.
+def ExposureRole : Type 0 := Sum (Sum Unit Unit) (Sum Unit (Sum Unit Unit))
+def suppliedComment : ExposureRole := inl (inl unit)
+def suppliedDiff : ExposureRole := inl (inr unit)
+def suppliedFormula : ExposureRole := inr (inl unit)
+def development : ExposureRole := inr (inr (inl unit))
+def assisted : ExposureRole := inr (inr (inr unit))
+def reviewedRole : Nat -> Option ExposureRole := fun (issue : Nat) => (fun (n : Int) => boolIf (intEq n 1373) (some suppliedComment) (boolIf (intEq n 1884) (some suppliedDiff) (boolIf (intEq n 646) (some suppliedFormula) (boolIf (intEq n 1893) (some development) (boolIf (intEq n 1909) (some assisted) none))))) (natToInt issue)
+def lawReviewedRole : Path (List (Option ExposureRole)) (map reviewedRole (cons 1373 (cons 1884 (cons 646 (cons 1893 (cons 1909 (cons 1858 nil))))))) (cons (some suppliedComment) (cons (some suppliedDiff) (cons (some suppliedFormula) (cons (some development) (cons (some assisted) (cons none nil)))))) := refl
+
+def roleName : ExposureRole -> Text := fun (r : ExposureRole) => either (either (fun (_ : Unit) => "author-comment") (fun (_ : Unit) => "suggested-diff")) (either (fun (_ : Unit) => "supplied-formula") (either (fun (_ : Unit) => "development-key") (fun (_ : Unit) => "assisted-diagnostic"))) r
+def reviewedNumbers : List Nat := cons 1373 (cons 1884 (cons 646 (cons 1893 (cons 1909 nil))))
+def noteFor : Text -> Text := fun (row : Text) => fold (fun (issue : Nat) (rest : Text) => boolIf (textStartsWith "{decimal issue}\t" row) (option rest roleName (reviewedRole issue)) rest) "not-assessed" reviewedNumbers
+def lawNotes : Path (List Text) (map noteFor (textLines "1373\ta\n1884\tb\n646\tc\n1893\td\n1909\te\n19090\tf\n1858\t1909\n")) (textLines "author-comment\nsuggested-diff\nsupplied-formula\ndevelopment-key\nassisted-diagnostic\nnot-assessed\nnot-assessed\n") := refl
+
+def markOne : Text -> Bytes -> Bytes := fun (row : Text) (tail : Bytes) => bytesConcat (textToBytes "{row}\t{noteFor row}\n") tail
+def markAll : Bytes -> Bytes -> Action := fun (out rows : Bytes) => (fun (lines : List Text) => checkThen (sizeIs Text 156 lines) stale "exposure" (save (child out "cases.tsv") (fold markOne b"" lines) (say "case notes recorded"))) (textLines (decode rows))
+def discloseFrom : Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (root lab intake out : Bytes) => fresh out (read (child lab "reports/cases.json") 262144 (fun (cases : Bytes) => read (child intake "catalog.stdout") 131072 (fun (catalog : Bytes) => read (child intake "ledger.stdout") 262144 (fun (ledger : Bytes) => (fun (input : Bytes) => capture out "strata" out (cons (child root "build/m5-grade") (cons b"strata" nil)) input stale (fun (_ : Bytes) (_ : Text) => capture out "rows" out (cons (child root "build/m5-grade") (cons b"rows" nil)) input stale (fun (rows : Bytes) (_ : Text) => markAll out rows))) (frame (pair cases (frame (pair catalog ledger))))))))
+def disclosure : Entry := entryOf 268435456 0 (scriptBind (List Bytes) ExitCode argv (fourPaths discloseFrom)) interrupted
+
+-- Scoring only. Each request is generated from pinned case rows.
+def ReferencePair : Type 0 := Prod Text ChangePair
+def quoteField : Text -> Nat -> Text := fun (row : Text) (i : Nat) => option "" (fun (s : Text) => s) (listGet (textSplit "\t" row) i)
+def referencePair : Text -> ReferencePair := fun (row : Text) => pair (quoteField row 0) (pair (quoteField row 1) (quoteField row 2))
+def lawReferencePair : Path ReferencePair (referencePair "1\told\tnew") (pair "1" (pair "old" "new")) := refl
+
+def referenceDiff : ChangePair -> List Bytes := fun (pairing : ChangePair) => listAppend (wordsOf "/usr/bin/git --no-optional-locks --no-lazy-fetch --no-replace-objects -c core.commitGraph=false diff --no-color --no-ext-diff --no-textconv --find-renames=100% --diff-algorithm=myers --no-indent-heuristic --inter-hunk-context=0 -U0") (cons (textToBytes (first pairing)) (cons (textToBytes (second pairing)) (cons b"--" (cons b"*.rs" nil))))
+def lawReferenceDiff : (base target : Text) -> Path (List Bytes) (referenceDiff (pair base target)) (listAppend (wordsOf "/usr/bin/git --no-optional-locks --no-lazy-fetch --no-replace-objects -c core.commitGraph=false diff --no-color --no-ext-diff --no-textconv --find-renames=100% --diff-algorithm=myers --no-indent-heuristic --inter-hunk-context=0 -U0") (cons (textToBytes base) (cons (textToBytes target) (cons b"--" (cons b"*.rs" nil))))) := fun (base target : Text) => refl
+
+def ReferenceLimit : Type 0 := Prod Duration (Prod Nat Nat)
+def referenceLimit : ReferenceLimit := pair (durationOf 180000000000) (pair 6291456 262144)
+def lawReferenceLimit : Path ReferenceLimit referenceLimit (pair (durationOf 180000000000) (pair 6291456 262144)) := refl
+
+def referenceCall : Bytes -> Text -> Bytes -> List Bytes -> (Bytes -> Text -> Action) -> Action := fun (out : Bytes) (tag : Text) (dir : Bytes) (args : List Bytes) (next : Bytes -> Text -> Action) => pathOf dir (fun (cwd : FsPath) => option (fail tool tag) (fun (base : CmdSpec) => option (fail tool tag) (fun (spec : CmdSpec) => scriptBind ProcResult ExitCode (procRun spec b"") (logCall out tag dir args b"" (requireExit 0 tool tag next))) (cmdWithCwd cwd (cmdClearEnv base))) (cmdSpec args (first referenceLimit) (first (second referenceLimit)) (second (second referenceLimit))))
+def scorePair : Bytes -> Bytes -> Bytes -> Bytes -> Text -> SnapshotStep -> SnapshotStep := fun (toolPath mirror out inputs : Bytes) (row : Text) (next : SnapshotStep) (table : Bytes) => (fun (r : ReferencePair) => referenceCall out "diff-{first r}" mirror (referenceDiff (second r)) (fun (delta : Bytes) (_ : Text) => capture out "lines-{first r}" out (cons toolPath (cons b"overlap" nil)) (frame (pair inputs (bytesConcat (textToBytes "{row}\n") delta))) stale (fun (line : Bytes) (_ : Text) => next (bytesConcat table line)))) (referencePair row)
+def scoreChanges : Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (toolPath mirror out inputs observedRows : Bytes) => capture out "pairs" out (cons toolPath (cons b"pairs" nil)) (frame (pair inputs observedRows)) stale (fun (pairs : Bytes) (_ : Text) => (fun (rows : List Text) => checkThen (sizeIs Text 104 rows) stale "graded count" (fold (scorePair toolPath mirror out inputs) (fun (table : Bytes) => save (child out "overlap.tsv") table (say "compared 104 graded issues")) rows b"issue\tdistinct\trecent\told\tquoted_old\tfirst_old\tnew\tquoted_new\tfirst_new\n")) (textLines (decode pairs)))
+def compareChanges : Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (root lab replay out : Bytes) => fresh out (verified (child replay "observations.tsv") "ad81c17f1ffc50c52e6d39570b8094ae9c8d4d5d89fc0a43d5de0fab67f43c3b" 32768 (fun (observations : Bytes) => read (child lab "reports/cases.json") 262144 (fun (cases : Bytes) => read (child lab "data/queries.json") 2097152 (fun (issues : Bytes) => scoreChanges (child root "build/m5-grade") (child lab "data/history.git") out (frame (pair cases issues)) observations))))
+def quoteAudit : Entry := entryOf 536870912 0 (scriptBind (List Bytes) ExitCode argv (fourPaths compareChanges)) interrupted

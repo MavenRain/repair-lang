@@ -13,6 +13,7 @@ S9 adds [Ligero over the same private trace](LIGERO.md).
 S10 [locates Rust comparisons from issue text](M2.md).
 S11 [mines typed rules from earlier changes](M3.md).
 S12 [checks a repair against reviewed issue requirements](M4.md).
+S13 [compares three grammars on held-out Telcoin changes](M5.md).
 [Validation](VALIDATION.md) gives the checkers and the limits of each
 result.
 
@@ -84,7 +85,7 @@ three pairs in the supported LLBC fragment.
   only its existing comparison profile in `counter.rs`. It runs on
   private copies. A unique ranking leaves the obligation open. The
   [recall checks](VALIDATION.md#s10-issue-localization) cover one plant
-  and ten synthetic issues. Held-out Telcoin recall remains unknown.
+  and ten synthetic issues. M5 measures a separate path baseline.
 - [M3](M3.md) mines three comparison rules from four changes in two
   earlier commits. A rule learned from two loop conditions proposed
   the `bounded` edit without seeing the target during mining. Both the
@@ -99,6 +100,14 @@ three pairs in the supported LLBC fragment.
   The [results](VALIDATION.md#s12-reviewed-requirements) are checked
   observations under the LLBC assumptions. Feature requests, unknown
   requirements and unsupported preservation stay open.
+- [M5](M5.md) counts 100 distinct changes and 100 recent issues
+  with 44 in common. The first five cited paths hit a changed file
+  in 70 of 100 distinct cases and 32 of 48 graded recent cases.
+  The literal frontend abstained throughout. One assisted review
+  of issue #1909 admitted two guards. All ten distinct edits built
+  and all failed the finite check and independent suite. No repair
+  was established in either cohort. The 52 ungraded recent cases
+  remain in the denominator. See [validation](VALIDATION.md#s13-held-out-telcoin-changes).
 - Two twisted finite monoids pass, including a noncommutative example.
   Under an explicit observation `(F, act)`, `Reversible` checks both
   inverse equations on a non-identity step and `Independent` checks a
@@ -114,6 +123,6 @@ three pairs in the supported LLBC fragment.
 
 ## Next slices
 
-S13 will evaluate held-out Telcoin changes. The plant has no score.
+S14 will add Lean and compare backends on shared fixtures.
 Support beyond the current proof profiles remains open. See the
 [remaining slices](PLAN.md#10-slices) for larger repairs, Lean and adoption.

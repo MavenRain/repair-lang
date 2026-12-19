@@ -1,0 +1,24 @@
+-- An observation is a stop decision in one of two guard positions.
+-- The external reader binds both operands to the two u64 locals.
+-- Only these small, exactly representable block numbers are observed.
+def Height : Type 0 := Fin 4
+def Boundary : Type 0 := Prod Height Height
+def Station : Type 0 := Sum Unit Unit
+def onEntry : Station := inl unit
+def onContinue : Station := inr unit
+def Probe : Type 0 := Prod Station Boundary
+def Walk : Type 0 := Prod CmpOp CmpOp
+def Stops : Type 0 := List Flag
+def atMost : Height -> Height -> Flag := fun a b =>
+  natLe (finValue 4 a) (finValue 4 b)
+def sameHeight : Height -> Height -> Flag := fun a b =>
+  natEq (finValue 4 a) (finValue 4 b)
+def observeGuard : CmpOp -> Boundary -> Flag := fun op at =>
+  fold (oppositeOf (atMost (second at) (first at))) (atMost (first at) (second at))
+    (oppositeOf (atMost (first at) (second at))) (atMost (second at) (first at))
+    (sameHeight (first at) (second at)) (oppositeOf (sameHeight (first at) (second at))) op
+def stopAt : Walk -> Probe -> Flag := fun program point =>
+  observeGuard (either (fun _ => first program) (fun _ => second program)
+    (first point)) (second point)
+def observeWalk : Walk -> List Probe -> Stops := fun program points =>
+  map (stopAt program) points

@@ -1,0 +1,81 @@
+
+-- The projection is fixed to the pinned case table. Ignore unverified
+-- changes and deduplicate full objects only within the selected set.
+def GroupIds : Type 0 := List Text
+def GroupRow : Type 0 := Prod Bool (Prod Text Text)
+def MatchedGroups : Type 0 := Prod GroupIds GroupIds
+def addId : Text -> GroupIds -> GroupIds := fun (id : Text) (rest : GroupIds) => boolIf (fold (fun (item : Text) (taken : Bool) => boolOr taken (textEq id item)) (textEq id "") rest) rest (cons id rest)
+def noteMatch : GroupRow -> MatchedGroups -> MatchedGroups := fun (row : GroupRow) (rest : MatchedGroups) => boolIf (first row) (pair (addId (first (second row)) (first rest)) (addId (second (second row)) (second rest))) rest
+def collectGroups : List GroupRow -> MatchedGroups := fun (xs : List GroupRow) => fold noteMatch (pair nil nil) xs
+def groupingProbe : List GroupRow := cons (pair true (pair "a" "x")) (cons (pair true (pair "b" "x")) (cons (pair false (pair "c" "z")) (cons (pair true (pair "b" "x")) (cons (pair true (pair "" "")) nil))))
+def lawCollectGroups : Path MatchedGroups (collectGroups groupingProbe) (pair (cons "a" (cons "b" nil)) (cons "x" nil)) := refl
+
+-- Edited, patch or proposal, assigned role, shared added line.
+def IssueMarkers : Type 0 := Prod Bool (Prod Bool (Prod Bool Bool))
+def conservativeSplit : IssueMarkers -> Bool := fun (m : IssueMarkers) => boolNot (boolOr (first m) (boolOr (first (second m)) (boolOr (first (second (second m))) (second (second (second m))))))
+def noMarkers : IssueMarkers := pair false (pair false (pair false false))
+def sensitivityProbes : List IssueMarkers := cons noMarkers (cons (pair true (second noMarkers)) (cons (pair false (pair true (pair false false))) (cons (pair false (pair false (pair true false))) (cons (pair false (pair false (pair false true))) nil))))
+def lawConservativeSplit : Path (List Bool) (map conservativeSplit sensitivityProbes) (cons true (cons false (cons false (cons false (cons false nil))))) := refl
+
+-- Unlabelled, or a file result with an optional shape result.
+def PanelUnits : Type 0 := Option (Prod Bool (Option Bool))
+-- Total, graded, file hit, shape eligible, shape hit.
+def StageCounts : Type 0 := Prod Int (Prod Int (Prod Int (Prod Int Int)))
+def noCounts : StageCounts := pair 0 (pair 0 (pair 0 (pair 0 0)))
+def countIf : Bool -> Int -> Int := fun (yes : Bool) (n : Int) => intAdd n (boolIf yes 1 0)
+def noteObserved : Option Bool -> Prod Int Int -> Prod Int Int := fun (hit : Option Bool) (stats : Prod Int Int) => option stats (fun (yes : Bool) => pair (intAdd 1 (first stats)) (countIf yes (second stats))) hit
+def accumulatePanel : PanelUnits -> StageCounts -> StageCounts := fun (row : PanelUnits) (totals : StageCounts) => pair (intAdd 1 (first totals)) (option (second totals) (fun (label : Prod Bool (Option Bool)) => pair (intAdd 1 (first (second totals))) (pair (countIf (first label) (first (second (second totals)))) (noteObserved (second label) (second (second (second totals)))))) row)
+def panelProbe : List PanelUnits := cons (some (pair true (some false))) (cons (some (pair false (some true))) (cons none nil))
+def lawAccumulate : Path StageCounts (fold accumulatePanel noCounts panelProbe) (pair 3 (pair 2 (pair 1 (pair 2 1)))) := refl
+
+def ByIssue : Type 0 := Prod Text Text
+def OneScore : Type 0 := Prod (Prod Bool Bool) (Prod IssueMarkers PanelUnits)
+def nonemptyCount : Text -> Nat -> Bool := fun (s : Text) (i : Nat) => option false (fun (v : Text) => boolNot (textEq v "0")) (listGet (textSplit "\t" s) i)
+def riskFlags : Text -> Bool -> IssueMarkers := fun (note : Text) (added : Bool) => pair (nonemptyCount note 7) (pair (boolOr (nonemptyCount note 11) (nonemptyCount note 12)) (pair (boolNot (textEq (quoteField note 21) "not-assessed")) added))
+def measuredHits : Text -> Text -> PanelUnits := fun (files shapes : Text) => boolIf (nonemptyCount files 12) (some (pair (nonemptyCount files 16) (boolIf (nonemptyCount shapes 3) (some (nonemptyCount shapes 4)) none))) none
+def gradedMarker : Text -> Text -> Text -> Bool -> OneScore := fun (note files shapes : Text) (added : Bool) => pair (pair (nonemptyCount note 2) (nonemptyCount note 3)) (pair (riskFlags note added) (measuredHits files shapes))
+def counterInput : Text := "17\tbase\t1\t0\t1\tsingle\t100\t0\ta\tb\tbytes\t0\t1\t1\t0\t1\t2\t3\t4\t5\t6\tnot-assessed"
+def fileProbe : Text := "17\tbase\t5\t1\t0\t3\t0\t0\t0\t0\t0\t17\t3\t1\t0\t1\t4"
+def shapeProbe : Text := "17\tbase\t96\t2\t0\t0\t1\t2"
+def lawScoreProjection : Path OneScore (gradedMarker counterInput fileProbe shapeProbe true) (pair (pair true false) (pair (pair false (pair true (pair false true))) (some (pair true (some false))))) := refl
+
+def matchingColumn : Text -> List Text -> Option Text := fun (key : Text) (xs : List Text) => fold (fun (row : Text) (other : Option Text) => boolIf (textStartsWith key row) (some row) other) none xs
+def caseKey : ByIssue -> List Text -> Option Text := fun (k : ByIssue) (xs : List Text) => matchingColumn "{first k}\t{second k}\t" xs
+def lawCaseKey : Path (List (Option Text)) (map (fun (k : ByIssue) => caseKey k (cons fileProbe nil)) (cons (pair "17" "base") (cons (pair "17" "other") (cons (pair "7" "base") nil)))) (cons (some fileProbe) (cons none (cons none nil))) := refl
+
+def selectObservation : Bool -> (IssueMarkers -> Bool) -> OneScore -> StageCounts -> StageCounts := fun (recent : Bool) (subset : IssueMarkers -> Bool) (x : OneScore) (counts : StageCounts) => boolIf (boolAnd (boolIf recent (second (first x)) (first (first x))) (subset (first (second x)))) (accumulatePanel (second (second x)) counts) counts
+def latestSample : OneScore := pair (pair false true) (pair noMarkers none)
+def distinctSample : OneScore := pair (pair true false) (pair noMarkers (some (pair true none)))
+def bothSample : OneScore := pair (pair true true) (pair (pair true (second noMarkers)) (some (pair false (some true))))
+def trialSplit : Bool -> (IssueMarkers -> Bool) -> StageCounts := fun (recent : Bool) (subset : IssueMarkers -> Bool) => fold (selectObservation recent subset) noCounts (cons latestSample (cons distinctSample (cons bothSample nil)))
+def keepEvery : IssueMarkers -> Bool := fun (_ : IssueMarkers) => true
+def lawSelectObservation : Path (List StageCounts) (cons (trialSplit true keepEvery) (cons (trialSplit false keepEvery) (cons (trialSplit true conservativeSplit) (cons (trialSplit false conservativeSplit) nil)))) (cons (pair 2 (pair 1 (pair 0 (pair 1 1)))) (cons (pair 2 (pair 2 (pair 1 (pair 1 1)))) (cons (pair 1 (pair 0 (pair 0 (pair 0 0)))) (cons (pair 1 (pair 1 (pair 1 (pair 0 0)))) nil)))) := refl
+
+-- A short row has no count. An absent column selects no case and
+-- adds no graded, file or shape unit.
+def shortRow : Text := "17\tbase"
+def shortScores : List OneScore := cons (gradedMarker shortRow fileProbe shapeProbe false) (cons (gradedMarker counterInput shortRow shapeProbe true) (cons (gradedMarker counterInput fileProbe shortRow true) nil))
+def lawShortRows : Path (List StageCounts) (cons (fold (selectObservation false keepEvery) noCounts shortScores) (cons (fold (selectObservation true keepEvery) noCounts shortScores) nil)) (cons (pair 2 (pair 1 (pair 1 (pair 0 0)))) (cons noCounts nil)) := refl
+
+def groupSource : Text -> Json -> GroupRow := fun (name : Text) (j : Json) => pair (textEq (jsonPrint (field j name)) "true") (pair (string j "fix") (string j "closing_commit"))
+def SurveyCuts : Type 0 := Prod Bool (Prod Bool Bool)
+def unmarked : IssueMarkers -> Bool := fun (m : IssueMarkers) => boolNot (first (second m))
+def unedited : IssueMarkers -> Bool := fun (m : IssueMarkers) => boolNot (first m)
+def noRole : IssueMarkers -> Bool := fun (m : IssueMarkers) => boolNot (first (second (second m)))
+def surveyCuts : IssueMarkers -> SurveyCuts := fun (m : IssueMarkers) => pair (unmarked m) (pair (unedited m) (noRole m))
+def lawSurveyCuts : Path (List SurveyCuts) (map surveyCuts sensitivityProbes) (cons (pair true (pair true true)) (cons (pair true (pair false true)) (cons (pair false (pair true true)) (cons (pair true (pair true false)) (cons (pair true (pair true true)) nil))))) := refl
+def groupReport : List Json -> Text -> Text := fun (xs : List Json) (name : Text) => (fun (groups : MatchedGroups) => "{name}\t{intToText (natToInt (listLen (first groups)))}\t{intToText (natToInt (listLen (second groups)))}\n") (collectGroups (map (groupSource name) xs))
+def countsRow : Text -> StageCounts -> Text := fun (name : Text) (c : StageCounts) => "{name}\t{intToText (first c)}\t{intToText (first (second c))}\t{intToText (first (second (second c)))}\t{intToText (first (second (second (second c))))}\t{intToText (second (second (second (second c))))}\n"
+def tallyCut : List OneScore -> Text -> (IssueMarkers -> Bool) -> Text := fun (xs : List OneScore) (tag : Text) (accept : IssueMarkers -> Bool) => textConcat (countsRow (textConcat tag " distinct") (fold (selectObservation false accept) noCounts xs)) (countsRow (textConcat tag " recent") (fold (selectObservation true accept) noCounts xs))
+def showCounts : List OneScore -> Text := fun (xs : List OneScore) => "subset\tall\tgraded\tfile5\telShape\tshape5\n{tallyCut xs "all" keepEvery}{tallyCut xs "unmarked" unmarked}{tallyCut xs "not edited" unedited}{tallyCut xs "no known role" noRole}{tallyCut xs "no flag" conservativeSplit}"
+
+-- Each table is checked against its content pin before the join.
+-- Files and shapes have one row for each (issue, base). The separate
+-- comparison of added lines has one row per graded issue.
+def StudyJoin : Type 0 := Prod (List Text) (Prod (List Text) (List Text))
+def JoinStep : Type 0 := List OneScore -> Action
+def linkedResult : Text -> Text -> Text -> Option Text -> JoinStep -> JoinStep := fun (note files shapes : Text) (hit : Option Text) (next : JoinStep) (xs : List OneScore) => checkThen (boolEq (nonemptyCount files 12) (option false (fun (_ : Text) => true) hit)) stale "grading flag" (next (cons (gradedMarker note files shapes (option false (fun (row : Text) => nonemptyCount row 7) hit)) xs))
+def buildSlice : StudyJoin -> Text -> JoinStep -> JoinStep := fun (tables : StudyJoin) (note : Text) (next : JoinStep) (xs : List OneScore) => (fun (k : ByIssue) => option (fail stale "file join") (fun (files : Text) => option (fail stale "shape join") (fun (shapes : Text) => linkedResult note files shapes (matchingColumn "{first k}\t" (second (second tables))) next xs) (caseKey k (first (second tables)))) (caseKey k (first tables))) (pair (quoteField note 0) (quoteField note 1))
+def postReport : List Json -> Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (input : List Json) (notes files shapes overlap out : Bytes) => (fun (rows : List Text) => checkThen (boolAnd (sizeIs Json 196 input) (sizeIs Text 156 rows)) stale "sizes" (fold (buildSlice (pair (textLines (decode files)) (pair (textLines (decode shapes)) (textLines (decode overlap))))) (fun (xs : List OneScore) => (fun (report : Text) => storeText out "panels.tsv" report (say report)) "set\tchanges\tgroups\n{groupReport input "independent100"}{groupReport input "latest100"}{groupReport input "paired100"}{showCounts xs}") rows nil)) (textLines (decode notes))
+def riskReport : Bytes -> Bytes -> Bytes -> Action := fun (cases results out : Bytes) => fresh out (verified cases "9038cdf45a71b0b5aa661e00f8a12f47fc58adeed1a08da6b6ca70e02990c277" 262144 (fun (data : Bytes) => resultCase JsonErr Json Action (fun (_ : JsonErr) => fail stale "parse") (fun (j : Json) => option (fail stale "shape") (fun (items : List Json) => verified (child results "disclosure/cases.tsv") "d657ef18e60ef06363d2116b40e7eea0da02413676497ee3eb99b2b998097410" 131072 (fun (notes : Bytes) => verified (child results "scores/files.stdout") "0472c5b86911bed9652f65622dbfab614ce975374fa5bc8f8c315766196f33bb" 131072 (fun (files : Bytes) => verified (child results "scores/shapes.stdout") "553169d0703d483d96d38db1404d861facbe0b5ac2f2abae453e193a0341294f" 131072 (fun (shapes : Bytes) => verified (child results "overlaps/overlap.tsv") "883faa70fe7488461516d0b884e638ebfa55a6aa626b78b1e7ebb7a6ff18330b" 131072 (fun (overlap : Bytes) => postReport items notes files shapes overlap out))))) (jsonAsArray j)) (jsonParse (decode data))))
+def panels : Entry := entryOf 536870912 0 (scriptBind (List Bytes) ExitCode argv (withPaths riskReport)) interrupted
