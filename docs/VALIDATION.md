@@ -1,5 +1,67 @@
 # Validation
 
+## S12 reviewed requirements
+
+[Run M4](M4.md#run-the-checks) on the [planted issue](../test/s12/issue.txt).
+The [review](../test/s12/approved.txt) accepts one synthetic suggestion
+and rejects one. It cites six duties on five pairs. MAX is 4294967295.
+The first pair must return MAX without panic. The second must return
+5. The third must preserve 8. The fourth must return at most 8. The
+last must return 0.
+
+| Edit | (MAX, MAX) | (4, 8) | (9, 8) | (8, 8) | (0, 0) | Result |
+|---|---|---|---|---|---|---|
+| `<` | MAX | 5 | 8 | 8 | 0 | Checked observation |
+| `<=` | panic | 5 | 8 | 9 | 1 | Counterexample on the base |
+| `>` | MAX | 8 | 10 | 8 | 0 | Counterexample |
+| `>=` | panic | 8 | 10 | 9 | 1 | Counterexample |
+| `==` | panic | 8 | 8 | 9 | 1 | Counterexample |
+| `!=` | MAX | 5 | 10 | 8 | 0 | Counterexample to preservation |
+
+Before either search the unchanged base failed with `PATH_END` at
+`lawBounded`. The binding law passed. Both passes selected the same
+one-token edit. Both reapplied it and checked the patched program.
+The candidate SHA-256 is
+`da0ce9babf89bf44e5b3d2daac74da0b5ac5bcd0395bb0d673ee5a9e58c31590`.
+The [readback](../test/s12/replay.lang) checks both sets of stored
+results and links the common inputs, operations, sources and patches
+to S6 and S7. Only the three shared inputs have that comparison.
+
+The [partial case](../test/s12/partial/issue.txt) admits `<`, `>`
+and `!=`. At (0, 2) the first returns 1 and the second returns 2.
+A requirement of 7 at (4, 8) admits no operator. Both cases replay
+without selecting a patch. The [conflict](../test/s12/conflict.txt)
+requires 10 at (9, 8) and preservation of 8. The
+[feature](../test/s12/feature.txt) lacks `reset_counter`. The
+[open question](../test/s12/unclear.txt) lacks an answer at (8, 8).
+Those cases stop before search, as do a passing base, an old panic
+needed for preservation and a stale approval.
+
+The [guest laws](../test/s12/laws.lang) cover required returns,
+preservation, missing readings, revision indices and open claims.
+A [wrong revision](../test/s12/refuse.lang) gives `TYPE_MISMATCH`.
+The [host controls](../test/s12/controls.c) cover quotes, suggestions,
+conflicts, bounds and mismatched receipts. The readback accepted
+three intact recordings and refused 19 altered copies.
+
+- Changed issue text, suggestions, decisions or approvals broke
+  agreement with the saved review.
+- Substituting the tool manifest, parent profile, base terms, base
+  check or edit command broke a binding.
+- Swapping readings, receipt, source, graph, LLBC, diagnostic or
+  checked guest failed. So did swapping the data and guest together.
+- The selected source and diff had to match the patch records.
+  Replacing the same diff in both passes still failed.
+
+On the pinned AArch64 Darwin setup the full search and replay took
+74.93 s with peak RSS of 197607424 bytes. The partial case took
+70.08 s and 197640192 bytes. A separate run at the limit of 12
+duties and 15 calls chose the same edit twice. A thirteenth duty
+stopped the draft before approval with a budget refusal.
+
+These are bounded checks under the [recorded assumptions](../m4/assumptions.txt).
+No held-out Telcoin change contributes to these results.
+
 ## S11 grammar mining
 
 [Run M3](M3.md#run-the-checks) on the [ordered sample](../m3/history.txt).

@@ -1,0 +1,35 @@
+-- Parse one point before supplying the interpreter with integer arguments.
+def IssuePoint : Type 0 := Prod Int Int
+def noPoint : Option IssuePoint := none
+def issueU32 : Int -> Bool := fun (n : Int) => boolAnd (intLe 0 n) (intLe n 4294967295)
+def showPoint : IssuePoint -> Text := fun (x : IssuePoint) => "{intToText (first x)},{intToText (second x)}"
+def pointPart : List Text -> Nat -> Int := fun (fields : List Text) (i : Nat) => option -1 (fun (s : Text) => option -1 (fun (n : Int) => n) (textToInt s)) (listGet fields i)
+def asPoint : Text -> IssuePoint -> Option IssuePoint := fun (s : Text) (x : IssuePoint) => boolIf (boolAnd (textEq s (showPoint x)) (boolAnd (issueU32 (first x)) (issueU32 (second x)))) (some x) noPoint
+def parsePoint : Text -> Option IssuePoint := fun (s : Text) => (fun (v : List Text) => asPoint s (pair (pointPart v 0) (pointPart v 1))) (textSplit "," s)
+def pointGrammar : Path (List (Option IssuePoint)) (map parsePoint (cons "0,4294967295" (cons "8,8" (cons "4294967296,4" (cons "-1,0" (cons "01,2" (cons "1,2,3" nil))))))) (cons (some (pair 0 4294967295)) (cons (some (pair 8 8)) (cons none (cons none (cons none (cons none nil)))))) := refl
+
+def issueSig : LSig := pair (cons lu32 (cons lu32 lNoTypes)) lu32
+def observeCall : LObservation -> ReturnReading := fun (x : LObservation) => boolIf (option false (lSameSig issueSig) (first x)) (second x) (stoppedReading (inr "signature"))
+def signatureCases : Path (Prod ReturnReading (Prod ReturnReading ReturnReading)) (pair (observeCall (pair (some issueSig) (valueReading 9))) (pair (observeCall (pair (some (pair lNoTypes lu32)) (valueReading 9))) (observeCall (pair lNoSig (valueReading 9))))) (pair (valueReading 9) (pair (stoppedReading (inr "signature")) (stoppedReading (inr "signature")))) := refl
+
+def IssueReport : Type 0 := Prod Text ExitCode
+def badPointList : IssueReport := pair "" (exitCodeOf 2)
+def addPoint : Text -> Option (List IssuePoint) -> Option (List IssuePoint) := fun (s : Text) (tail : Option (List IssuePoint)) => option none (fun (x : IssuePoint) => option none (fun (xs : List IssuePoint) => some (cons x xs)) tail) (parsePoint s)
+def pointText : List IssuePoint -> Text := fun (xs : List IssuePoint) => fold (fun (x : IssuePoint) (rest : Text) => "{showPoint x}\n{rest}") "" xs
+def onePoint : Probe -> IssuePoint -> IssueReport -> IssueReport := fun (call : Probe) (x : IssuePoint) (tail : IssueReport) => (fun (r : PairReading) => pair "{showPoint x}\t{displayReading r}\n{first tail}" (firstStatus (observationStatus r) (second tail))) (reading (call (first x) (second x)))
+def emitPoints : Probe -> Text -> List IssuePoint -> IssueReport := fun (call : Probe) (s : Text) (xs : List IssuePoint) => boolIf (boolAnd (boolNot (textEq s "")) (textEq s (pointText xs))) (fold (onePoint call) (pair "" (exitCodeOf 0)) xs) badPointList
+def issueReport : Probe -> Text -> IssueReport := fun (call : Probe) (s : Text) => (fun (lines : List Text) => boolIf (intLe (natToInt (listLen lines)) 15) (option badPointList (emitPoints call s) (fold addPoint (some nil) lines)) (pair "" (exitCodeOf 6))) (textLines s)
+def demoProbe : Probe := fun (n limit : Int) => boolIf (intLt n limit) (valueReading n) (stoppedReading (inl true))
+def checkedPairs : Path (Prod IssueReport (Prod IssueReport (Prod IssueReport IssueReport))) (pair (issueReport demoProbe "4,8\n8,8\n") (pair (issueReport demoProbe "") (pair (issueReport demoProbe "4,8") (issueReport demoProbe "8,8\nx\n")))) (pair (pair "4,8\t4\n8,8\tpanic\n" (exitCodeOf 0)) (pair (pair "" (exitCodeOf 2)) (pair (pair "" (exitCodeOf 2)) (pair "" (exitCodeOf 2))))) := refl
+
+def ReadPoint : Type 0 := LSelection -> Nat -> List LValue -> LObservation
+def selectedPoint : ReadPoint -> LSelection -> Probe := fun (call : ReadPoint) (selected : LSelection) (a b : Int) => observeCall (call selected 2 (cons (lWord a) (cons (lWord b) lNoArgs)))
+def pointSelection : (call : ReadPoint) -> (selected : LSelection) -> (a b : Int) -> Path ReturnReading (selectedPoint call selected a b) (observeCall (call selected 2 (cons (lWord a) (cons (lWord b) lNoArgs)))) := fun (call : ReadPoint) (selected : LSelection) (a b : Int) => refl
+
+def issueProbe : PrepareInput -> SelectInput -> ReadPoint -> Text -> Text -> Probe := fun (prepare : PrepareInput) (select : SelectInput) (call : ReadPoint) (g l : Text) => selectedPoint call (select (prepare g l) lStrict "counter::bounded")
+def issueSelection : (prepare : PrepareInput) -> (select : SelectInput) -> (call : ReadPoint) -> (g l : Text) -> Path Probe (issueProbe prepare select call g l) (selectedPoint call (select (prepare g l) lStrict "counter::bounded")) := fun (prepare : PrepareInput) (select : SelectInput) (call : ReadPoint) (g l : Text) => refl
+
+def writeIssueReport : IssueReport -> Script ExitCode := fun (r : IssueReport) => scriptBind (Result StdioErr Unit) ExitCode (writeStdout (textToBytes (first r))) (resultCase StdioErr Unit (Script ExitCode) (fun (_ : StdioErr) => inputFailure) (fun (_ : Unit) => scriptPure ExitCode (second r)))
+def readPoints : Probe -> Script ExitCode := fun (probe : Probe) => scriptBind (Capped FsErr Bytes) ExitCode (fsRead (fsPathOf b"calls") 330) (fun (r : Capped FsErr Bytes) => fold (fun (b : Bytes) => option inputFailure (fun (s : Text) => writeIssueReport (issueReport probe s)) (bytesToText b)) (scriptPure ExitCode (exitCodeOf 6)) (fun (_ : FsErr) => inputFailure) r)
+def runIssueObserver : (Text -> Text -> Probe) -> Script ExitCode := fun (f : Text -> Text -> Probe) => readArtifact (fsPathOf b"graph.json") (fun (g : Text) => readArtifact (fsPathOf b"input.llbc") (fun (l : Text) => readPoints (f g l)))
+def issueActual : Entry := entryOf 2097482 0 (runIssueObserver (issueProbe lPrepare lSelect lObserve)) onReadingInterrupt

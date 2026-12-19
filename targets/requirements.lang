@@ -1,0 +1,104 @@
+-- The input and the return type belong to counter::bounded.
+-- A missing reading is different from an observed panic.
+def CounterWord : Type 0 := Fin 4294967296
+def CounterArgs : Type 0 := Prod CounterWord CounterWord
+def CounterResult : Type 0 := Option CounterWord
+def CounterTable : Type 0 := List (Prod CounterArgs CounterResult)
+
+-- A review can require a return, keep the old return, or constrain it.
+def Invariant : Type 0 := Sum Unit Unit
+def Requirement : Type 0 := Sum CounterWord (Sum Unit Invariant)
+def returnsWord : CounterWord -> Requirement := fun n => inl n
+def preserveReturn : Requirement := inr (inl unit)
+def withinLimit : Requirement := inr (inr (inl unit))
+def noPanic : Requirement := inr (inr (inr unit))
+def Demand : Type 0 := Prod CounterArgs Requirement
+def Reading : Type 0 := Sum CounterResult Flag
+def CheckedReading : Type 0 := Outcome Reading
+def Decision : Type 0 := Outcome (Sum Unit Unit)
+def metHere : Decision := succeeded (Sum Unit Unit) (inl unit)
+def refutedHere : Decision := succeeded (Sum Unit Unit) (inr unit)
+
+def sameWord : CounterWord -> CounterWord -> Flag := fun a b =>
+  natEq (finValue 4294967296 a) (finValue 4294967296 b)
+def sameCall : CounterArgs -> CounterArgs -> Flag := fun a b =>
+  flagIf (sameWord (first a) (first b)) (sameWord (second a) (second b)) flagNo
+
+-- The reader supplies exactly one completed observation per input.
+-- None outside means absent. None in the middle means duplicate.
+def uniqueReturn : CounterTable -> CounterArgs -> Option CounterResult := fun rows args =>
+  option none (fun hit => hit)
+    (fold (fun row rest => flagIf (sameCall args (first row))
+        (some (option (some (second row)) (fun _ => none) rest)) rest)
+      none rows)
+
+def requiredWord : CounterWord -> CheckedReading :=
+  fun v => succeeded Reading (inl (some v))
+def previousWord : CounterTable -> CounterArgs -> CheckedReading := fun old args =>
+  option (unsupportedSemantics Reading)
+    (fun r => option (unsupportedSemantics Reading) requiredWord r) (uniqueReturn old args)
+def beforeAt : CounterTable -> Demand -> CheckedReading := fun old rule =>
+  either requiredWord
+    (fun other => either (fun _ => previousWord old (first rule))
+      (fun _ => succeeded Reading (inr flagYes)) other) (second rule)
+
+def invariantAt : CounterArgs -> CounterResult -> Invariant -> Flag := fun args r check =>
+  option flagNo (fun v => either
+    (fun _ => natLe (finValue 4294967296 v) (finValue 4294967296 (second args)))
+    (fun _ => flagYes) check) r
+def viewReturn : Demand -> CounterResult -> Reading := fun rule r =>
+  either (fun _ => inl r)
+    (fun other => either (fun _ => inl r)
+      (fun check => inr (invariantAt (first rule) r check)) other) (second rule)
+def afterAt : CounterTable -> Demand -> CheckedReading := fun actual rule =>
+  option (extractionFailed Reading) (fun r => succeeded Reading (viewReturn rule r))
+    (uniqueReturn actual (first rule))
+
+def meets : Reading -> Reading -> Flag := fun needed actual =>
+  either (fun expect => either
+      (fun found => option flagNo (fun n => option flagNo (sameWord n) found) expect)
+      (fun _ => flagNo) actual)
+    (fun holds => either (fun _ => flagNo) (fun test => flagIf holds test flagNo) actual)
+    needed
+def decideReading : (Reading -> Decision) -> CheckedReading -> Decision := fun k r =>
+  fold k (staleRevision (Sum Unit Unit)) (toolRefusal (Sum Unit Unit))
+    (extractionFailed (Sum Unit Unit)) (unsupportedSemantics (Sum Unit Unit))
+    (budgetExhausted (Sum Unit Unit)) r
+def compareReadings : CheckedReading -> CheckedReading -> Decision := fun required found =>
+  decideReading (fun expected => decideReading
+    (fun actual => flagIf (meets expected actual) metHere refutedHere) found) required
+def decideAt : CounterTable -> CounterTable -> Demand -> Decision :=
+  fun old actual rule => compareReadings (beforeAt old rule) (afterAt actual rule)
+
+-- Line and interval are zero-based. A proposal additionally cites its
+-- own source row. A suggestion has no checker or obligation attached.
+def IssueSite : Type 0 := Prod (Fin 64) (Prod (Fin 8193) (Fin 8193))
+def Suggestion : Type 0 := Prod (Fin 8) (Prod IssueSite Demand)
+def Citation : Type 0 := Prod IssueSite (Option (Fin 8))
+def Duty : Specification rust -> Type 0 := fun s =>
+  Prod (Obligation rust s) (Prod Citation Demand)
+def Reviewed : Specification rust -> Type 0 := fun s =>
+  Prod (Duty s) (List (Duty s))
+def duties : (s : Specification rust) -> Reviewed s -> List (Duty s) :=
+  fun s items => cons (first items) (second items)
+def requests : (s : Specification rust) -> Reviewed s -> List Demand :=
+  fun s items => map (fun d => second (second d)) (duties s items)
+
+-- The record digest binds the complete outside check. Evidence from
+-- another revision or specification cannot be used at these indices.
+def Subject : Type 0 := Prod (Program rust) (Specification rust)
+def Observation : Program rust -> Specification rust -> Type 0 := fun q s =>
+  Sigma (seen : Subject) (Prod (Path Subject seen (pair q s)) (Prod Digest32 CounterTable))
+def observedTable : (q : Program rust) -> (s : Specification rust) ->
+  Observation q s -> CounterTable := fun q s report => second (second (payload report))
+def decisions : (p q : Program rust) -> (s : Specification rust) -> Reviewed s ->
+  Observation p s -> Observation q s -> List Decision :=
+  fun p q s review base actual =>
+    map (decideAt (observedTable p s base) (observedTable q s actual)) (requests s review)
+def keepUnlessMet : (A : Type 0) -> Option A -> Decision -> Option A :=
+  fun A keep result => fold (fun verdict => either (fun _ => none) (fun _ => keep) verdict)
+    keep keep keep keep keep result
+def openAfter : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> Duty s -> Decision -> Option (Pending rust p e q s) :=
+  fun p e q s item => keepUnlessMet (Pending rust p e q s)
+    (some (stillOwes rust p e q s (first item)))

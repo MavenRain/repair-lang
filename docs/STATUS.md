@@ -12,6 +12,7 @@ S8 [records and proves bounded executions](EXECUTION.md).
 S9 adds [Ligero over the same private trace](LIGERO.md).
 S10 [locates Rust comparisons from issue text](M2.md).
 S11 [mines typed rules from earlier changes](M3.md).
+S12 [checks a repair against reviewed issue requirements](M4.md).
 [Validation](VALIDATION.md) gives the checkers and the limits of each
 result.
 
@@ -91,6 +92,13 @@ three pairs in the supported LLBC fragment.
   Boolean connectives and argument substitutions have synthetic
   controls. Their Rust semantics remain unchecked. The historical
   shape baseline predicts syntax and leaves the obligation open.
+- [M4](M4.md) freezes six requirements on five input pairs. The
+  proposed `!=` changes a return the issue requires us to keep.
+  Only `<` passes. A [one-example review](../test/s12/partial/issue.txt)
+  instead leaves three candidates and distinguishes two at (0, 2).
+  The [results](VALIDATION.md#s12-reviewed-requirements) are checked
+  observations under the LLBC assumptions. Feature requests, unknown
+  requirements and unsupported preservation stay open.
 - Two twisted finite monoids pass, including a noncommutative example.
   Under an explicit observation `(F, act)`, `Reversible` checks both
   inverse equations on a non-identity step and `Independent` checks a
@@ -106,6 +114,6 @@ three pairs in the supported LLBC fragment.
 
 ## Next slices
 
-S12 will turn issue requirements into frozen laws. Support for programs outside
-the current proof profiles remains open. See the [remaining
-slices](PLAN.md#10-slices) for larger repairs, Lean and adoption.
+S13 will evaluate held-out Telcoin changes. The plant has no score.
+Support beyond the current proof profiles remains open. See the
+[remaining slices](PLAN.md#10-slices) for larger repairs, Lean and adoption.

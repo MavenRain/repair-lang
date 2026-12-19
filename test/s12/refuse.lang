@@ -1,0 +1,2 @@
+-- A recorded observation of the old file cannot stand for the candidate.
+def differentRevision : Observation issueCandidate issueSpec := oldRead

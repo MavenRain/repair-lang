@@ -1,0 +1,2 @@
+accept 0
+reject 1

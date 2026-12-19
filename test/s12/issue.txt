@@ -1,0 +1,11 @@
+Example: bounded(4294967295, 4294967295) = 4294967295
+Test: assert_eq!(bounded(4, 8), 5);
+Preserve: bounded(9, 8)
+Invariant: bounded(8, 8) <= limit
+Invariant: bounded(4294967295, 4294967295) does not panic
+Question: bounded(0, 0) = ?
+Proposed code:
+```rust
+if n != limit { step(n) } else { limit }
+```
+> Solution: use the suggested operator.

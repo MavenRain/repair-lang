@@ -1,0 +1,40 @@
+m4 review v1
+counter.rs sha256:3cc0f2dbbbdda2eaad25e7a2278fc0925aeb92776cab9fd8d24ea5b92a36bd2d
+issue sha256:2413783d62a1ecfe889281e8482b6fa42d3815e2c98f5b6ef256f20c5a50fb8b
+proposals sha256:e7d74eedb1ba571dcc2d1a3927b7a3360e61f9acf5608c4e05f7063ed7920dd0
+decisions sha256:ba2881b8d2b96b9889808a0d710fcf6afd4b2c717b2f355d9a94cc4f8094ab9e
+strict u32 pairs and checked overflow, no extra assumptions
+model sha256:1111111111111111111111111111111111111111111111111111111111111111
+suggestion 0 line 5 bounded 0,0 returns 0 accepted
+suggestion 1 line 5 bounded 0,0 returns 1 rejected
+duty 0 example line 0 bytes 0..53 singleton bounded 4294967295,4294967295 returns 4294967295 under strict via LLBC and Path
+duty 1 test line 1 bytes 54..89 singleton bounded 4,8 returns 5 under strict via LLBC and Path
+duty 2 preserve line 2 bytes 90..113 singleton bounded 9,8 returns old word under strict via LLBC and Path
+duty 3 within-limit line 3 bytes 114..147 singleton bounded 8,8 returns at most 8 under strict via LLBC and Path
+duty 4 no-panic line 4 bytes 148..205 singleton bounded 4294967295,4294967295 returns without panic under strict via LLBC and Path
+duty 5 proposal line 5 bytes 206..233 suggestion 0 singleton bounded 0,0 returns 0 under strict via LLBC and Path
+quoted line 6 bytes 234..248
+quoted line 7 bytes 249..256
+quoted line 8 bytes 257..297
+quoted line 9 bytes 298..301
+quoted line 10 bytes 302..341
+ready
+review inputs
+sha256:39c862a58c382b9042936625862a8ded710a170d2751ecaf1e31674f4c5ca1d6  PIN
+sha256:a9ef432572c0a985e69ee58a83d898bfe77ad770b830ed0640f979b9456fd4fa  targets/requirements.lang
+sha256:cecbc7dbfb17f9811467d1d85160860337f97e59cba0fd1f5b5b69ec59cb337b  m4/regression.lang
+sha256:651bb8b221904d09863c45a87e2932dab62f498b7c8eead8c0689b3fd5a211cb  m4/assumptions.txt
+sha256:6d07a8366eee7d3c903df61d50c7535ce45c35d5a886edf89b5a872942911c69  m4/observe.lang
+sha256:6862b641894c4df54e534d2a11a0abf92375818a412719850b3e4b6bd61aa3b3  m4/review.lang
+sha256:40d44f300e5d73a5bacf0ab463cbe1e178be7ff9168eef6b0a7ecec29b8f32cf  m4/run.lang
+sha256:f6e9e92456abdb2492d7c06e9a25885ad20e82c20db2bb720884257ce768f35c  m1/run.lang
+sha256:6624ed63d8a1aed2c2a65d6e01de346fd4ddee5d3eadff7c10aebd500b88d191  m1/observe.lang
+sha256:fac466c62a4b517f64cbf5684390404045795a0abd9cfa4d9de95d369d12c55d  m1/bind.lang
+sha256:38f0c78ba00b901bb0e1dcaa0bdd8789fa80e812d5b0ea67971d3ed4d96c27da  src/m4/spec.h
+sha256:0093da17c4c9b4ee337944ef7357429b226c95f784b0512495f2a483ddaa60be  src/m4/internal.h
+sha256:012bf33d12215d6a4e348aafa59bedf2cfba031fd859c496cd6c056ae5bdfbdd  src/m4/wire.c
+sha256:0b042dc9d5ca6e50a638f0f8fe6e0cf707cc78c590c2d0377ae0255c1e2b19c2  src/m4/extract.c
+sha256:981f132c5a457f8e49aa8fce4c04d086baecf876d78e6dec06bfa59d075d73b1  src/m4/measure.c
+sha256:15744631b01ea4f0f02f68e3f07c1af7bb09fb8c5f8e89a06b10e7bac8918cd2  src/m4/terms.c
+sha256:4c5c02b1025a47c9b8a247ea111d007151f1967edd2bcd815cb1c0079211d7aa  src/m4/main.c
+sha256:5d469b49d68c01aa2db8df205ceeb5a6d679c64b0074a7d187b04ca3e01a7efb  src/m4/build.mk

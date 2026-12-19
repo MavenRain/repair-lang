@@ -1,0 +1,1 @@
+Feature: top-level function reset_counter

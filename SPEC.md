@@ -189,8 +189,9 @@ supplies the eight base forms plus the supporting types `Ty`, `Revision`
 and `Outcome A`. The guest writes the language and program indices
 explicitly. `Transformation` has type `Type 1` at fixed indices. The
 other seven base forms have type `Type 0`. The second table includes
-M0 support, S11 grammar data and future budget and run-outcome types. Fix a target
-language `L`. The design writes `T` for a target type. Write `Ty L` for
+M0 support, S11 grammar data, S12 requirements and future budget and
+run-outcome types. Fix a target language `L`. The design writes `T`
+for a target type. Write `Ty L` for
 the domain of that index. The first table lists the eight base contract
 types from the [language contract][contract]. The second table names
 derived and supporting domain types required by the design and S1
@@ -244,6 +245,8 @@ a reverse transformation and both composite equations on `F`, and
 | `Obligation L S` | A pre-synthesis or open claim under specification `S` in language `L`, carrying its source, observations, assumptions, quantifiers and checking method without fixing a destination `Q`. Candidate-bound discharge is recorded separately against `Q`. | [M0][m0], [M4][m4] |
 | `RunOutcome L P S` | Future indexed run result composing with prelude `Outcome A` to carry typed failures, candidate evidence and any remaining open `Obligation L S` items. | [Architecture][arch], [Laws][laws] |
 | `Grammar L`, `Rule L` | Typed generative rules with the guards and provenance in section 4. S11 specializes both to Rust. | [Contract][contract], [M3][m3], [Rust grammar](docs/M3.md) |
+| `Duty s`, `Reviewed s` | A cited obligation and a nonempty list of such obligations in issue order. | [M4](docs/M4.md) |
+| `Observation q s` | A record digest and a table of returns or panics indexed by the Rust program and specification. | [M4](docs/M4.md) |
 
 The [full synthesis goal][contract] for `P` and `S` is
 `Sigma (Q : Program L). Prod (Transformation P Q) (Satisfies Q S)`.
@@ -460,6 +463,37 @@ the reparsed candidate. For the planted case, also require the exact
 M1 operation, fresh observations and an independent diff readback.
 Report unmatched, unsupported and exhausted cases as unresolved.
 No new rule grants a certificate or changes the S7 program.
+
+### Reviewed requirements (S12)
+
+Apply the [M4 contract](docs/M4.md) before requesting an edit. Keep
+examples, tests, preservation and invariants distinct from proposed
+solutions. The only permitted model output supplies a return for a
+cited question. Require an explicit decision on each proposal.
+Require exact approval of the complete review and its input hashes.
+Refuse an empty review, any unresolved line or a contradiction.
+
+In the [guest](targets/requirements.lang), a `Duty s` links the
+obligation for the joint law to a citation and one typed demand.
+Each quantifier ranges over a single pair of u32 inputs. Only a
+nonempty `Reviewed s` supplies a list of demands. For correction,
+compare with the required word. For preservation, compare with the
+observed old word. A panic cannot supply an old word. Check each
+invariant on the returned word. Missing or duplicate readings fail.
+
+Freeze the old observations, statements, interpreter, ordered calls,
+assumptions, source, tool identities and compiler settings. Check
+the old revision first. Require a failure at `lawBounded` that agrees
+with the reported unmet duties. The only writable site is the
+comparison in a private Rust copy. Bind observations to the actual
+program and frozen specification. A mismatch at `checkEvidence`
+invalidates the run. It cannot count against a candidate.
+
+Keep each failed duty open. Require a unique passing row, a fresh
+check of its applied diff and agreement on replay. Report a witness
+for an ambiguous result when the sampled calls distinguish the rows.
+An accepted result is a checked observation on the stated inputs.
+It supplies no `Step` or `Satisfies` witness.
 
 ## 7. Store, targets and execution evidence
 

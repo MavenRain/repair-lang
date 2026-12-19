@@ -1,0 +1,2 @@
+Example: bounded(9, 8) = 10
+Preserve: bounded(9, 8)

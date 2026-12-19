@@ -1,0 +1,24 @@
+Only the planted Rust counter is admitted to live search.
+The target is counter::bounded with two u32 arguments and a u32 return.
+One singleton pair per duty. There are no extra premises.
+A test states a required return. No issue code runs.
+Preservation needs an old word. An old panic leaves that claim open.
+Invariants observe a successful return and may bound it by the limit.
+Panic, extraction failure, unsupported semantics and exhaustion differ.
+
+Use edition 2021, crate type lib, crate name counter and overflow checks.
+Use the pinned Charon rustc frontend with its own sysroot and opaque core.
+Read fresh compact graphs and LLBC with the strict interpreter at fuel 2.
+The interpreter's u32 return or panic is an external observation.
+Trust the tools, reviewer and local recorder for these bindings.
+Check the endpoints with repair-lang. Claim only the listed inputs.
+A PATH_END for lawBounded alone with matching votes is a counterexample.
+No Step, Satisfies, general equivalence or zero knowledge claim follows.
+
+Allow one comparison token in counter.rs. Exclude all other sites.
+Try each of the six grammar rows once, then repeat independently.
+Never let the extra calls (0,2), (2,1) and (1,1) vote unless required.
+Emit a patch only for one passing row. Extract and check its application.
+Use at most 8192 issue bytes, 64 lines, 8 offers, 12 duties and 15 calls.
+Allow 180 seconds per command, 1 MiB stdout and 256 KiB stderr.
+This planted case contributes no Telcoin score.

@@ -1,0 +1,12 @@
+-- A mismatched table, identity or host decision is a binding failure.
+-- Only the last law can diagnose a regression on the stated inputs.
+law def checkEvidence : Path (Prod Digest32 (Prod Digest32 (Prod Digest32 (List Decision))))
+  (pair suppliedProgram (pair suppliedOld (pair suppliedProfile
+    (decisions issueBase issueCandidate issueSpec issueReview oldRead actualRead))))
+  (pair contractId (pair oldId (pair issueProfile predicted))) := refl
+
+law def lawBounded : Path (List CheckedReading)
+  (map (afterAt (observedTable issueCandidate issueSpec actualRead))
+    (requests issueSpec issueReview))
+  (map (beforeAt (observedTable issueBase issueSpec oldRead))
+    (requests issueSpec issueReview)) := refl

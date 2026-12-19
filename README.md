@@ -11,6 +11,12 @@ six comparison operators. In the [S1 check](docs/VALIDATION.md), only
 `<` passed the unchanged law on its three input pairs. The other five
 failed at that law. An obligation with no evidence stays open.
 
+**S12 requirements.** [M4](docs/M4.md) turns an issue into six
+reviewed claims on five inputs. The issue suggests `!=`. That edit
+fixes the overflow but changes the return at (9, 8) from 8 to 10.
+Only `<` passes every claim. With just the overflow example, three
+edits pass and the runner asks what should happen at (0, 2).
+
 **S11 grammar mining.** [M3](docs/M3.md) aligns earlier Rust changes
 and turns them into typed rules. Two earlier loops taught the rule
 that changes `<=` to `<` on distinct parameters. It produced the edit

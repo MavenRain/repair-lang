@@ -1,0 +1,73 @@
+-- Regression and preservation compare different endpoints.
+def edgeArgs : CounterArgs := pair 4294967295 4294967295
+def oldEdge : CounterTable := cons (pair edgeArgs none) (cons (pair (pair 9 8) (some 8)) nil)
+def repairedEdge : CounterTable :=
+  cons (pair (pair 9 8) (some 8)) (cons (pair edgeArgs (some 4294967295)) nil)
+def wrongEdge : CounterTable :=
+  cons (pair edgeArgs (some 4294967295)) (cons (pair (pair 9 8) (some 10)) nil)
+def edgeContract : List Demand :=
+  cons (pair edgeArgs (returnsWord 4294967295))
+    (cons (pair (pair 9 8) preserveReturn)
+      (cons (pair (pair 9 8) withinLimit) (cons (pair edgeArgs noPanic) nil)))
+def edgeVotes : CounterTable -> List Decision := fun table =>
+  map (decideAt oldEdge table) edgeContract
+def edgeWitness : Demand := pair edgeArgs (returnsWord 4294967295)
+law def requiredResult : Path (Prod CheckedReading (Prod CheckedReading CheckedReading))
+  (pair (beforeAt oldEdge edgeWitness)
+    (pair (afterAt oldEdge edgeWitness) (afterAt repairedEdge edgeWitness)))
+  (pair (succeeded Reading (inl (some 4294967295)))
+    (pair (succeeded Reading (inl none)) (succeeded Reading (inl (some 4294967295))))) := refl
+
+law def distinguishRepairs : Path (Prod (List Decision) (Prod (List Decision) (List Decision)))
+  (pair (edgeVotes oldEdge) (pair (edgeVotes repairedEdge) (edgeVotes wrongEdge)))
+  (pair (cons refutedHere (cons metHere (cons metHere (cons refutedHere nil))))
+    (pair (cons metHere (cons metHere (cons metHere (cons metHere nil))))
+      (cons metHere (cons refutedHere (cons refutedHere (cons metHere nil)))))) := refl
+
+def keepEdge : Demand := pair edgeArgs preserveReturn
+law def noEmptyAgreement : Path (Prod Decision (Prod Decision (Prod Decision Decision)))
+  (pair (decideAt nil nil keepEdge)
+    (pair (decideAt oldEdge oldEdge keepEdge)
+      (pair (decideAt oldEdge nil edgeWitness)
+        (decideAt oldEdge repairedEdge (pair (pair 8 9) withinLimit)))))
+  (pair (unsupportedSemantics (Sum Unit Unit))
+    (pair (unsupportedSemantics (Sum Unit Unit))
+      (pair (extractionFailed (Sum Unit Unit)) (extractionFailed (Sum Unit Unit))))) := refl
+
+law def correctAtInput : (old : CounterTable) -> (x : CounterArgs) -> (n : CounterWord) ->
+  Path CheckedReading (beforeAt old (pair x (returnsWord n)))
+    (succeeded Reading (inl (some n))) := fun old x n => refl
+
+def edgeSite : IssueSite := pair 2 (pair 40 74)
+def witnessDuty : (s : Specification rust) -> Obligation rust s -> Demand -> Duty s :=
+  fun s claim r => pair claim (pair (pair edgeSite none) r)
+def testObservation : (p : Program rust) -> (s : Specification rust) ->
+  Digest32 -> CounterTable -> Observation p s :=
+  fun p s key table => pack (pair p s) (pair refl (pair key table))
+law def linkReview : (p q : Program rust) -> (s : Specification rust) ->
+  (claim : Obligation rust s) -> (a b : Digest32) ->
+  Path (List Decision) (decisions p q s
+    (pair (witnessDuty s claim edgeWitness)
+      (cons (witnessDuty s claim (pair (pair 9 8) preserveReturn)) nil))
+    (testObservation p s a oldEdge) (testObservation q s b wrongEdge))
+    (cons metHere (cons refutedHere nil)) := fun p q s claim a b => refl
+
+law def keepOpen : (p : Program rust) -> (e : Edit rust p) -> (q : Program rust) ->
+  (s : Specification rust) -> (d : Duty s) ->
+  Path (List (Option (Pending rust p e q s)))
+    (map (openAfter p e q s d)
+      (cons metHere (cons refutedHere (cons (staleRevision (Sum Unit Unit))
+        (cons (toolRefusal (Sum Unit Unit)) (cons (extractionFailed (Sum Unit Unit))
+          (cons (unsupportedSemantics (Sum Unit Unit)) (cons (budgetExhausted (Sum Unit Unit)) nil))))))))
+    (cons none (map (fun _ => some (stillOwes rust p e q s (first d)))
+      (cons unit (cons unit (cons unit (cons unit (cons unit (cons unit nil)))))))) :=
+  fun p e q s d => refl
+
+law def acrossReview : (p : Program rust) -> (e : Edit rust p) ->
+  (q r : Program rust) -> (move : Path (Program rust) q r) ->
+  (s t : Specification rust) -> (spec : Path (Specification rust) s t) ->
+  (a : Duty s) -> (b : Duty t) -> (item : PathP (fun i => Duty (spec @ i)) a b) ->
+  PathP (fun i => Option (Pending rust p e (move @ i) (spec @ i)))
+    (openAfter p e q s a refutedHere) (some (stillOwes rust p e r t (first b))) :=
+  fun p e q r move s t spec a b item i =>
+    some (stillOwes rust p e (move @ i) (spec @ i) (first (item @ i)))

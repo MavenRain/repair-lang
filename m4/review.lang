@@ -1,0 +1,47 @@
+-- The four inputs are Rust, issue text, proposals and review decisions.
+-- Only the issued duties cross into the observer and search.
+def IssueInputs : Type 0 := Prod Bytes (Prod Bytes (Prod Bytes Bytes))
+def issueFrame : Bytes -> Bytes := fun (b : Bytes) => bytesConcat (textToBytes "{decimal (bytesLen b)}:") b
+def issuePack : List Bytes -> Bytes := fun (fields : List Bytes) => fold bytesConcat b"" (map issueFrame fields)
+def unreviewed : IssueInputs -> List Bytes := fun (x : IssueInputs) => cons (first x) (cons (first (second x)) (cons (first (second (second x))) nil))
+def forReview : IssueInputs -> List Bytes := fun (x : IssueInputs) => listAppend (unreviewed x) (cons (second (second (second x))) nil)
+def fourInputs : IssueInputs := pair b"a" (pair b"b:c" (pair b"" b"1\n"))
+def separateDecisions : Path (Prod Bytes Bytes) (pair (issuePack (unreviewed fourInputs)) (issuePack (forReview fourInputs))) (pair b"1:a3:b:c0:" b"1:a3:b:c0:2:1\n") := refl
+
+def issueEnvelope : Bytes -> List Pin -> Bytes := fun (statement : Bytes) (pins : List Pin) => bytesConcat statement (textToBytes "review inputs\n{pinLines pins}")
+def approvedIssue : Bytes -> List Pin -> Bytes -> Bool := fun (statement : Bytes) (pins : List Pin) (approved : Bytes) => boolAnd (boolNot (bytesEq statement b"")) (bytesEq (issueEnvelope statement pins) approved)
+def gateInputs : List Pin := cons (pair "reader" (stamp b"old")) nil
+def gateBytes : Bytes := issueEnvelope b"ready\n" gateInputs
+def reviewRequired : Path (List Bool) (cons (approvedIssue b"ready\n" gateInputs gateBytes) (cons (approvedIssue b"ready\n" gateInputs b"") (cons (approvedIssue b"other\n" gateInputs gateBytes) (cons (approvedIssue b"ready\n" (cons (pair "reader" (stamp b"new")) nil) gateBytes) nil)))) (cons true (cons false (cons false (cons false nil)))) := refl
+
+def IssueReply : Type 0 := Result Reason Bytes
+def issueError : Reason -> IssueReply := resErr Reason Bytes
+def issueValue : Bytes -> IssueReply := resOk Reason Bytes
+def issueFault : Bytes -> Reason := fun (err : Bytes) => boolIf (bytesEq err b"m4 stale\n") stale (boolIf (bytesEq err b"m4 budget\n") exhausted (boolIf (boolOr (bytesEq err b"m4 unsupported\n") (boolOr (bytesEq err b"m4 invalid\n") (bytesEq err b"m4 open\n"))) unsupported tool))
+def issueExit : Nat -> Bytes -> Bytes -> IssueReply := fun (rc : Nat) (out err : Bytes) => boolIf (boolAnd (intEq (natToInt rc) 0) (bytesEq err b"")) (issueValue out) (boolIf (boolAnd (intEq (natToInt rc) 1) (bytesEq out b"")) (issueError (issueFault err)) (issueError tool))
+def issueReply : ProcResult -> IssueReply := fun (p : ProcResult) => fold issueExit (fun (_ : Nat) (_ _ : Bytes) => issueError tool) (fun (_ : FsErr) => issueError tool) (fun (_ _ : Bytes) => issueError exhausted) (issueError exhausted) p
+def issueOutcomes : Path (List IssueReply) (map issueReply (cons (procExited 0 b"x" b"") (cons (procExited 0 b"x" b"noise") (cons (procExited 1 b"" b"m4 stale\n") (cons (procExited 1 b"" b"m4 budget\n") (cons (procExited 1 b"" b"m4 unsupported\n") (cons (procTimedOut b"" b"") (cons procOver nil)))))))) (cons (issueValue b"x") (cons (issueError tool) (cons (issueError stale) (cons (issueError exhausted) (cons (issueError unsupported) (cons (issueError exhausted) (cons (issueError exhausted) nil))))))) := refl
+
+-- The optional model receives only unresolved input pairs and their
+-- line numbers. Quote bytes and suggestion bodies stay in separate files.
+def questionInput : IssueInputs -> List Bytes := fun (x : IssueInputs) => cons (first (second x)) nil
+def onlyIssueText : (source issue offers decisions : Bytes) -> Path (List Bytes) (questionInput (pair source (pair issue (pair offers decisions)))) (cons issue nil) := fun (source issue offers decisions : Bytes) => refl
+
+def issueTool : FsPath -> Bytes := fun (repo : FsPath) => child (fsPathBytes repo) "build/m4"
+def issueCall : FsPath -> FsPath -> Text -> List Bytes -> (Bytes -> Action) -> Action := fun (repo dir : FsPath) (verb : Text) (args : List Bytes) (k : Bytes -> Action) => invoke (fsPathBytes dir) verb (fsPathBytes dir) (cons (issueTool repo) (cons (textToBytes verb) nil)) (issuePack args) (fun (log : Log) => resultCase Reason Bytes Action (fun (why : Reason) => fail why "m4 {verb}") k (issueReply (first log)))
+
+def issueFiles : List Text := textSplit " " "PIN targets/requirements.lang m4/regression.lang m4/assumptions.txt m4/observe.lang m4/review.lang m4/run.lang m1/run.lang m1/observe.lang m1/bind.lang src/m4/spec.h src/m4/internal.h src/m4/wire.c src/m4/extract.c src/m4/measure.c src/m4/terms.c src/m4/main.c src/m4/build.mk"
+def IssuePins : Type 0 := (List Pin -> Action) -> Action
+def issuePin : FsPath -> Text -> IssuePins -> IssuePins := fun (repo : FsPath) (name : Text) (tail : IssuePins) (k : List Pin -> Action) => read (child (fsPathBytes repo) name) 262144 (fun (b : Bytes) => checkThen (boolNot (bytesEq b b"")) stale name (tail (fun (ps : List Pin) => k (cons (pair name (stamp b)) ps))))
+def issuePins : FsPath -> IssuePins := fun (repo : FsPath) => fold (issuePin repo) (fun (k : List Pin -> Action) => k nil) issueFiles
+
+def readInput : FsPath -> FsPath -> Bool -> (IssueInputs -> Action) -> Action := fun (repo folder : FsPath) (decide : Bool) (k : IssueInputs -> Action) => guardedRead (child (fsPathBytes repo) "test/fixtures/m1") sourcePin (fun (src : Bytes) => read (child (fsPathBytes folder) "issue.txt") 8192 (fun (issue : Bytes) => read (child (fsPathBytes folder) "proposals.txt") 4096 (fun (offers : Bytes) => (fun (next : Bytes -> Action) => boolIf decide (read (child (fsPathBytes folder) "decisions.txt") 1024 next) (next b"")) (fun (decisions : Bytes) => k (pair src (pair issue (pair offers decisions)))))))
+def saveReview : FsPath -> IssueInputs -> Action -> Action := fun (folder : FsPath) (x : IssueInputs) (next : Action) => (fun (dir : Bytes) => save (child dir "issue.txt") (first (second x)) (save (child dir "proposals.txt") (first (second (second x))) (save (child dir "decisions.txt") (second (second (second x))) next))) (fsPathBytes folder)
+def issueDrafts : FsPath -> FsPath -> IssueInputs -> Action -> Action := fun (repo dir : FsPath) (x : IssueInputs) (next : Action) => issueCall repo dir "quotes" (unreviewed x) (fun (_ : Bytes) => issueCall repo dir "proposals" (unreviewed x) (fun (_ : Bytes) => issueCall repo dir "draft" (unreviewed x) (fun (_ : Bytes) => issueCall repo dir "questions" (questionInput x) (fun (_ : Bytes) => next))))
+def requestReview : FsPath -> FsPath -> IssueInputs -> (Bytes -> List Pin -> Action) -> Action := fun (repo dir : FsPath) (x : IssueInputs) (k : Bytes -> List Pin -> Action) => issueCall repo dir "review" (forReview x) (fun (review : Bytes) => issuePins repo (fun (pins : List Pin) => save (child (fsPathBytes dir) "for-review.txt") (issueEnvelope review pins) (k review pins)))
+def inspectIssue : Bool -> FsPath -> FsPath -> FsPath -> Action := fun (decide : Bool) (repo folder dir : FsPath) => readInput repo folder decide (fun (x : IssueInputs) => save (sourceAt (fsPathBytes dir)) (first x) (saveReview dir x (issueDrafts repo dir x (boolIf decide (requestReview repo dir x (fun (review : Bytes) (pins : List Pin) => say (decode (issueEnvelope review pins)))) (read (child (fsPathBytes dir) "draft.stdout") 131072 (fun (draft : Bytes) => say (decode draft)))))))
+def askIssue : List Bytes -> Action := fun (xs : List Bytes) => checkThen (sizeIs Bytes 3 xs) tool "expected REPO ISSUE FRESH" (atArg xs 0 (fun (repo : FsPath) => arg xs 1 (fun (file : Bytes) => atArg xs 2 (fun (dir : FsPath) => fresh (fsPathBytes dir) (read file 8192 (fun (raw : Bytes) => save (child (fsPathBytes dir) "issue.txt") raw (issueCall repo dir "questions" (cons raw nil) (fun (questions : Bytes) => say (decode questions)))))))))
+def issueQuestions : Entry := entryOf 4194304 0 (scriptBind (List Bytes) ExitCode argv askIssue) interrupted
+def reviewArgs : Bool -> List Bytes -> Action := fun (decide : Bool) (xs : List Bytes) => checkThen (sizeIs Bytes 3 xs) tool "expected REPO CASE FRESH" (atArg xs 0 (fun (repo : FsPath) => atArg xs 1 (fun (folder : FsPath) => atArg xs 2 (fun (out : FsPath) => fresh (fsPathBytes out) (inspectIssue decide repo folder out)))))
+def draftIssue : Entry := entryOf 33554432 0 (scriptBind (List Bytes) ExitCode argv (reviewArgs false)) interrupted
+def reviewIssue : Entry := entryOf 33554432 0 (scriptBind (List Bytes) ExitCode argv (reviewArgs true)) interrupted

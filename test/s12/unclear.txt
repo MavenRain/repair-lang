@@ -1,0 +1,2 @@
+Question: bounded(8, 8) = ?
+Preserve all other behavior.
