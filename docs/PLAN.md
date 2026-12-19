@@ -322,7 +322,7 @@ to 0.20 per use is provisional. Measure use before larger work.
 | S8 | STARK with FRI | R6 |
 | S9 | Ligero over the same trace | R6 |
 | S10 | [M2](M2.md). Locate edits from the issue and measure recall | R4 |
-| S11 | M3: mine the grammar from history | R4 |
+| S11 | [M3](M3.md). Mine typed rules from earlier changes and replay an edit on a new file | R4 |
 | S12 | M4: compile issue requirements into laws | R4 |
 | S13 | M5: evaluate on held-out Telcoin changes | R4 |
 | S14 | M6: Lean, and agreement across backends | R4 |

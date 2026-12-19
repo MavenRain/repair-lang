@@ -159,7 +159,10 @@ Under the [language contract][contract] and [M3][m3], a grammar is
 typed data. Loading a new pattern needs no compiler change. A rule
 constructs an edit. It carries typed variables, repeated bindings,
 scope and type constraints, applicability conditions, edit cost and
-originating commits. Every carrier must meet section 3.
+originating commits. Every carrier must meet section 3. The
+[S11 guest](targets/mine.lang) implements these carriers for one
+small Rust fragment. Its [history and replay contract](docs/M3.md)
+fixes the supported syntax, guards, order and limits.
 
 In [M0][m0] the [example](examples/bounded.lang) maps one function
 over a list of six `CmpOp` values. In both M0 and [M1][m1] use
@@ -186,7 +189,7 @@ supplies the eight base forms plus the supporting types `Ty`, `Revision`
 and `Outcome A`. The guest writes the language and program indices
 explicitly. `Transformation` has type `Type 1` at fixed indices. The
 other seven base forms have type `Type 0`. The second table includes
-M0 support and future budget, run-outcome and grammar types. Fix a target
+M0 support, S11 grammar data and future budget and run-outcome types. Fix a target
 language `L`. The design writes `T` for a target type. Write `Ty L` for
 the domain of that index. The first table lists the eight base contract
 types from the [language contract][contract]. The second table names
@@ -240,7 +243,7 @@ a reverse transformation and both composite equations on `F`, and
 | `Budget` | Checked budget value bounding search and recursion for totality (ruling 5). | [Architecture][arch], [Search][bounds] |
 | `Obligation L S` | A pre-synthesis or open claim under specification `S` in language `L`, carrying its source, observations, assumptions, quantifiers and checking method without fixing a destination `Q`. Candidate-bound discharge is recorded separately against `Q`. | [M0][m0], [M4][m4] |
 | `RunOutcome L P S` | Future indexed run result composing with prelude `Outcome A` to carry typed failures, candidate evidence and any remaining open `Obligation L S` items. | [Architecture][arch], [Laws][laws] |
-| `Grammar L`, `Rule L` | Typed generative rules with the guards and provenance in section 4. | [Contract][contract], [M3][m3] |
+| `Grammar L`, `Rule L` | Typed generative rules with the guards and provenance in section 4. S11 specializes both to Rust. | [Contract][contract], [M3][m3], [Rust grammar](docs/M3.md) |
 
 The [full synthesis goal][contract] for `P` and `S` is
 `Sigma (Q : Program L). Prod (Transformation P Q) (Satisfies Q S)`.
@@ -430,6 +433,33 @@ Only the separate frozen M1 checks can judge the plant's three pairs.
 Read labels after ranking and replay. Count file, definition and exact
 node recall separately, including misses and refusals. Keep planted
 and synthetic results separate from any held-out evaluation.
+
+### Mining and transfer (S11)
+
+Freeze the ordered history before transfer. Each allowed change has
+a parent, a commit, a timestamp, a Rust path and two source digests.
+Verify ancestry at the pinned tip and the strict cutoff. Keep the
+complete earlier pairs for replay. No target, answer, evaluation
+patch, verdict or later change enters mining. Use the same sample
+for the historical shape baseline.
+
+Require clean parses and a unique alignment in both directions.
+Abstract identifier and literal occurrences by kind and equality.
+The right side may use only bound operands. Keep every origin with
+both byte ranges. Order rules by increasing edit cost, decreasing
+distinct commit count and ascending canonical pattern bytes. Replay
+the training packet and require the exact typed grammar before use.
+
+At the target, bind the path, source, profile, declaration, subtree
+and parameter uses again. Check scope and type before matching.
+`Picked` relates the first match and the rest of the list to the
+whole grammar. `fromGrammar` constructs a replacement under the
+checked location and expression inputs and carries the outstanding
+obligation. A stale site cannot issue an edit. Require agreement with
+the reparsed candidate. For the planted case, also require the exact
+M1 operation, fresh observations and an independent diff readback.
+Report unmatched, unsupported and exhausted cases as unresolved.
+No new rule grants a certificate or changes the S7 program.
 
 ## 7. Store, targets and execution evidence
 

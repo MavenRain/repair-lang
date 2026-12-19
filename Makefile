@@ -339,3 +339,4 @@ clean:
 include src/proof/build.mk
 include src/ligero/build.mk
 include src/m2/build.mk
+include src/m3/build.mk

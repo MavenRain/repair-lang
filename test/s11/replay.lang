@@ -1,0 +1,41 @@
+
+-- Check completed results. No selected operation enters the learner.
+def Profiles : Type 0 := Prod Text Text
+
+def m3RoleInputs : Profiles -> Profiles -> Bool := fun (marks descriptions : Profiles) => boolAnd (boolNot (textEq (first marks) (second marks))) (boolAnd (boolNot (textEq (first descriptions) (second descriptions))) (textEq (textReplace "\ntools {first marks}\n" "\ntools {second marks}\n" (first descriptions)) (second descriptions)))
+
+def m3RoleExample : Text := "repair-m1-v1\ntools base\nreader x\n"
+
+def m3RoleCheck : Path (Prod Bool (Prod Bool (Prod Bool Bool))) (pair (m3RoleInputs (pair "base" "roles") (pair m3RoleExample "repair-m1-v1\ntools roles\nreader x\n")) (pair (m3RoleInputs (pair "base" "base") (pair m3RoleExample m3RoleExample)) (pair (m3RoleInputs (pair "base" "roles") (pair m3RoleExample m3RoleExample)) (m3RoleInputs (pair "base" "roles") (pair m3RoleExample "repair-m1-v1\ntools roles\nreader y\n"))))) (pair true (pair false (pair false false))) := refl
+
+def m3Linked : Profiles -> Text -> Text -> Bool := fun (ids : Profiles) (op winner : Text) => boolAnd (textStartsWith "\{\"profile\":\"{first ids}\"," op) (textEq (textReplace "\{\"profile\":\"{first ids}\"," "\{\"profile\":\"{second ids}\"," "{op}\n") winner)
+
+def m3RowExample : Text := "\{\"profile\":\"a\",\"edit\":\"a\"}"
+
+def m3OtherRun : Path (Prod Bool (Prod Bool (Prod Bool Bool))) (pair (m3Linked (pair "a" "b") m3RowExample "\{\"profile\":\"b\",\"edit\":\"a\"}\n") (pair (m3Linked (pair "a" "b") m3RowExample "\{\"profile\":\"b\",\"edit\":\"b\"}\n") (pair (m3Linked (pair "wrong" "b") m3RowExample "\{\"profile\":\"b\",\"edit\":\"a\"}\n") (m3Linked (pair "a" "b") m3RowExample "{m3RowExample}\n")))) (pair true (pair false (pair false false))) := refl
+
+def m3SameFile : Bytes -> Bytes -> Text -> Action -> Action := fun (a b : Bytes) (file : Text) (next : Action) => read (child a file) 1048576 (fun (data : Bytes) => unchanged (child b file) data 1048576 next)
+
+def m3Same : Bytes -> Text -> Text -> Text -> Action -> Action := fun (dir : Bytes) (a b files : Text) (next : Action) => fold (m3SameFile (child dir a) (child dir b)) next (textSplit " " files)
+
+def m3Replayed : Bytes -> Action := fun (dir : Bytes) => m3Same dir "training" "remined" "history.txt history.packet rules.txt grammar.lang shapes.txt checked.lang freeze.txt" (m3Same dir "first" "replay" "application.packet profile.txt plan.stdout selected.stdout checked.lang operation.stdout apply.stdout result.txt trial/operation.json trial/counter.rs trial/readings.stdout patched/counter.rs patched/readings.stdout selected.diff" (say "training, rules, provenance, shapes, edit, observations and diff matched"))
+
+def m3Repeat : List Bytes -> Action := fun (xs : List Bytes) => checkThen (sizeIs Bytes 1 xs) tool "expected M3_RUN" (arg xs 0 m3Replayed)
+
+def repeatHistory : Entry := entryOf 33554432 0 (scriptBind (List Bytes) ExitCode argv m3Repeat) interrupted
+
+def m3Profile : Bytes -> (Text -> Action) -> Action := fun (dir : Bytes) (k : Text -> Action) => read (child dir "profile.txt") 65536 (fun (data : Bytes) => unchanged (child dir "profile.sha256") (textToBytes "{stamp data}\n") 80 (k (stamp data)))
+
+def m3Pass : Bytes -> Profiles -> Text -> Bytes -> Action -> Action := fun (transfer : Bytes) (ids : Profiles) (op : Text) (pass : Bytes) (next : Action) => read (child pass "selected.json") 4096 (fun (winner : Bytes) => checkThen (m3Linked ids op (decode winner)) stale "selected edit" (m3SameFile transfer pass "selected/counter.rs" (m3SameFile transfer pass "patched/counter.rs" (m3SameFile transfer pass "patched/readings.stdout" (m3SameFile transfer pass "selected.diff" next)))))
+
+def m3Independent : Bytes -> Text -> Text -> Bytes -> Action -> Action := fun (transfer : Bytes) (id op : Text) (dir : Bytes) (next : Action) => m3Profile dir (fun (other : Text) => fold (m3Pass transfer (pair id other) op) next (below dir "first replay"))
+
+def m3CheckTools : Bytes -> Bytes -> Bytes -> Bytes -> Action -> Action := fun (transfer compiled base full : Bytes) (next : Action) => unchanged (child compiled "toolchain.sha256") full 1048576 (read (child transfer "profile.txt") 65536 (fun (before : Bytes) => read (child compiled "profile.txt") 65536 (fun (after : Bytes) => checkThen (m3RoleInputs (pair (stamp base) (stamp full)) (pair (decode before) (decode after))) stale "compiled role profile" next)))
+
+def m3CheckRoles : Bytes -> Bytes -> Bytes -> Action -> Action := fun (transfer compiled reference : Bytes) (next : Action) => m3SameFile transfer reference "profile.txt" (m3SameFile transfer reference "toolchain.sha256" (read (child transfer "toolchain.sha256") 1048576 (fun (base : Bytes) => read (child compiled "targets.stdout") 65536 (fun (extra : Bytes) => m3CheckTools transfer compiled base (bytesConcat base extra) next))))
+
+def m3Link : Bytes -> Bytes -> Bytes -> Action := fun (dir compiled reference : Bytes) => (fun (transfer : Bytes) => m3CheckRoles transfer compiled reference (m3Profile transfer (fun (id : Text) => read (child transfer "operation.stdout") 4096 (fun (op : Bytes) => fold (m3Independent transfer id (decode op)) (say "M3 matched the selected edit, candidate, patch and readings in four independent passes") (cons compiled (cons reference nil)))))) (child dir "replay")
+
+def m3LinkArgs : List Bytes -> Action := fun (xs : List Bytes) => checkThen (sizeIs Bytes 3 xs) tool "expected M3_RUN COMPILED REFERENCE" (arg xs 0 (fun (dir : Bytes) => arg xs 1 (fun (compiled : Bytes) => arg xs 2 (m3Link dir compiled))))
+
+def linkHistory : Entry := entryOf 33554432 0 (scriptBind (List Bytes) ExitCode argv m3LinkArgs) interrupted

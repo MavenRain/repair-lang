@@ -11,6 +11,13 @@ six comparison operators. In the [S1 check](docs/VALIDATION.md), only
 `<` passed the unchanged law on its three input pairs. The other five
 failed at that law. An obligation with no evidence stays open.
 
+**S11 grammar mining.** [M3](docs/M3.md) aligns earlier Rust changes
+and turns them into typed rules. Two earlier loops taught the rule
+that changes `<=` to `<` on distinct parameters. It produced the edit
+above on a file outside the training history. The guest checks the
+rule and replacement. [M1](docs/M1.md) checks the candidate and
+the replayed diff on the three fixed inputs.
+
 **S10 issue localization.** [M2](docs/M2.md) ranks files, functions
 and comparison nodes from issue prose alone. It rechecks the source
 and typed graph before sending one supported site to the M1 adapter.

@@ -1,5 +1,104 @@
 # Validation
 
+## S11 grammar mining
+
+[Run M3](M3.md#run-the-checks) on the [ordered sample](../m3/history.txt).
+The exclusive cutoff is 2026-01-01 UTC. The tip is
+`b74d6d426f3eae64d977c613953f30b8c3fbd118`. The manifest retains
+each parent and both whole-source hashes. The recorder reads only
+the specified Git objects and their ancestry. Neither the target
+nor an earlier result enters the training packet.
+
+| Earlier commit | Path | Aligned change |
+|---|---|---|
+| [df9becd7](https://github.com/commonwarexyz/monorepo/commit/df9becd768fd9efde9890b4b19911239a7320244) | `storage/src/adb/current.rs` | `end_loc >= op_count` became `end_loc > op_count`. |
+| df9becd7 | `storage/src/mmr/verification.rs` | Two loops changed `<=` to `<` for the range and subrange bounds. |
+| [f0f4bd1d](https://github.com/commonwarexyz/monorepo/commit/f0f4bd1da1da6586a7cf4cf1466547b6dd3c5efc) | `storage/src/adb/sync/target.rs` | `lower_bound > upper_bound` became `lower_bound >= upper_bound`. |
+
+The [freeze](../test/s11/history.freeze) contains four SHA-256
+digests. Independent mining reproduced the packet, ordered ledger
+with all provenance, typed grammar and shapes byte for byte. Each
+rule cost one and had one supporting commit. In order the changes
+were `<=` to `<`, `>` to `>=` and `>=` to `>`. The two loop changes
+share a rule and keep separate evidence.
+
+The [frequency baseline](M3.md#historical-shapes) kept 54 of 61
+hunks. For an old binary expression, one commit voted for replacement
+with no new named material. The other split its vote between a binary
+expression and a call. The first shape won with half the mass. It
+describes the disappearance of the equals sign but supplies no
+operator or binding. The grammar supplies both.
+
+### Unseen file
+
+The source SHA-256 was
+`3cc0f2dbbbdda2eaad25e7a2278fc0925aeb92776cab9fd8d24ea5b92a36bd2d`.
+The only match at `counter.rs`, function `bounded`, used two distinct
+`u32` parameters. It replaced bytes [171,173) of the expression at
+[169,179). The checked output SHA-256 was
+`da0ce9babf89bf44e5b3d2daac74da0b5ac5bcd0395bb0d673ee5a9e58c31590`.
+The original failed `lawBounded`. The candidate and the file made
+by applying the unified diff passed the [M1 checks](M1.md) on the
+three frozen input pairs. All other inputs remain open.
+
+This is a planted transfer check on a supplied function. It establishes
+no localization rate, general repair rate or held-out Telcoin score.
+The Boolean and argument examples below are synthetic. Neither
+execution proof backend attests to historical inference or to Rust
+semantics.
+
+### Refusals and coverage
+
+The kernel refused the incomplete binding, repeated-variable,
+predicate, call, cost, match-order and freshness laws. It also
+refused a changed cost, a missing origin, the wrong replacement
+operator and an incompatible parameter in generated terms.
+The [guest laws](../test/s11/laws.lang) distinguish bare `i32`
+literals from contextual `u32` literals. The latter allow 4294967295.
+Two bare decimal operands stop at 2147483647.
+
+The [syntax controls](../test/s11/controls.c) cover changed owners,
+conflicting declarations, ambiguous alignment, repeated and distinct
+bindings, a missing name, shadowing, a wrong callee, literal overflow,
+stale source and weighted votes. The [packet controls](../test/s11/packet.c)
+load additional comparison, predicate and argument rules without
+changing the compiler. They check overlap, changed blobs, malformed
+order, truncated frames, extra answers, altered rules, substituted
+plans, wrong diff paths, file mode and changed witnesses. The Errand
+paths check framing, history order, Git options, refusal categories,
+frozen summaries, trial identity and the comparison of completed runs.
+Swapping the reference run into the compiled slot fails.
+
+### Repeated runs
+
+The table gives wall time and peak resident bytes from `time -l` on
+the pinned AArch64 Darwin host. The two mining rows each include
+local Git reads, parsing, grouping, guest checking and writing the
+results to a new directory. The live gate includes its own two
+mining runs and two transfers. The independent searches ran afterward.
+These are observations on this sample.
+
+| Check | Seconds | Peak resident bytes |
+|---|---:|---:|
+| First mining run | 1.11 | 97566720 |
+| Second mining run | 0.93 | 97206272 |
+| `check-m3-live` | 60.65 | 631046144 |
+| `check-s7-live` | 80.26 | 631095296 |
+| `check-s7-engine` | 5.66 | 374177792 |
+| `check-m1-live` | 67.41 | 631078912 |
+| `check-m3-link` | 0.26 | 62930944 |
+| `check` with the Rust parser | 304.04 | 913932288 |
+| `check-sanitize` with the Rust parser | 193.98 | 923041792 |
+
+All checks passed. The live gate recorded 112 commands. Both baseline
+law failures and both nonempty diffs returned 1. The other 108
+commands returned 0. The two generated guests matched byte for byte.
+The receipts agree on the candidate, syntax, profile, harness, law
+and observation. Each run binds its own command record. Both passes
+of each independent search selected the same edit, candidate bytes,
+readings and patch. A format 1 update checked 109 definitions and
+four laws. The standalone snapshot passed independent verification.
+
 ## S10 issue localization
 
 [Run M2](M2.md) with the same read-only inputs as M1. The private

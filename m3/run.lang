@@ -1,0 +1,119 @@
+
+-- Assemble after the M1 command recorder. The history entry has no
+-- evaluation argument. Each field is a length-prefixed byte string.
+def BlobPair : Type 0 := Prod Bytes Bytes
+
+def RevisionData : Type 0 := Prod Bytes (Prod BlobPair (Prod BlobPair Bytes))
+
+def Mined : Type 0 := Prod Bytes Bytes
+
+def m3Frame : Bytes -> Bytes := fun (b : Bytes) => bytesConcat (textToBytes "{decimal (bytesLen b)}:") b
+
+def m3Pack : List Bytes -> Bytes := fun (xs : List Bytes) => fold bytesConcat b"" (map m3Frame xs)
+
+def m3Revision : RevisionData -> Bytes := fun (r : RevisionData) => m3Pack (cons (first r) (cons (first (first (second r))) (cons (second (first (second r))) (cons (first (first (second (second r)))) (cons (second (first (second (second r)))) (cons (second (second (second r))) nil))))))
+
+def m3RevisionOrder : (id oldMode newMode a b patch : Bytes) -> Path Bytes (m3Revision (pair id (pair (pair oldMode newMode) (pair (pair a b) patch)))) (m3Pack (cons id (cons oldMode (cons newMode (cons a (cons b (cons patch nil))))))) := fun (id oldMode newMode a b patch : Bytes) => refl
+
+def m3History : Bytes -> Bytes -> List RevisionData -> Bytes := fun (manifest tip : Bytes) (rs : List RevisionData) => bytesConcat (m3Frame manifest) (bytesConcat (m3Frame tip) (fold bytesConcat b"" (map m3Revision rs)))
+
+def m3TrainingOnly : (manifest tip : Bytes) -> (r : RevisionData) -> (rs : List RevisionData) -> Path Bytes (m3History manifest tip (cons r rs)) (bytesConcat (m3Frame manifest) (bytesConcat (m3Frame tip) (bytesConcat (m3Revision r) (fold bytesConcat b"" (map m3Revision rs))))) := fun (manifest tip : Bytes) (r : RevisionData) (rs : List RevisionData) => refl
+
+def MiningDirs : Type 0 := Prod FsPath (Prod FsPath FsPath)
+
+def m3Root : MiningDirs -> Bytes := fun (dirs : MiningDirs) => fsPathBytes (first dirs)
+
+def m3Checkout : MiningDirs -> Bytes := fun (dirs : MiningDirs) => fsPathBytes (first (second dirs))
+
+def m3Out : MiningDirs -> Bytes := fun (dirs : MiningDirs) => fsPathBytes (second (second dirs))
+
+def m3GitArgs : Text -> Text -> List Bytes := fun (revision command : Text) => wordsOf "/usr/bin/git --no-pager --no-optional-locks --no-lazy-fetch --no-replace-objects --literal-pathspecs --attr-source={revision} {command}"
+
+def m3OnlyObjects : (revision command : Text) -> Path (List Bytes) (m3GitArgs revision command) (wordsOf "/usr/bin/git --no-pager --no-optional-locks --no-lazy-fetch --no-replace-objects --literal-pathspecs --attr-source={revision} {command}") := fun (revision command : Text) => refl
+
+def m3Git : MiningDirs -> Text -> Text -> Text -> (Bytes -> Action) -> Action := fun (dirs : MiningDirs) (revision label command : Text) (k : Bytes -> Action) => capture (m3Out dirs) label (m3Checkout dirs) (m3GitArgs revision command) b"" tool (fun (b : Bytes) (_ : Text) => k b)
+
+def m3Reason : Text -> Reason := fun (s : Text) => boolIf (textEq s "unresolved stale-input\n") stale (boolIf (containsLabel s "unresolved budget-exhausted\n") exhausted (fold (fun (name : Text) (other : Reason) => boolIf (textEq s "unresolved {name}\n") unsupported other) tool (textSplit " " "outside-scope incompatible-type binding-mismatch unsupported-semantics syntax training-overlap no-match")))
+
+def m3Failure : ProcResult -> Reason := fun (p : ProcResult) => stageFailure (m3Reason (decode (second (second (traceOf p))))) p
+
+def m3FailureKinds : Path (List Reason) (map m3Failure (cons (procExited 1 b"" b"unresolved incompatible-type\n") (cons (procExited 1 b"" b"unresolved outside-scope\n") (cons (procExited 1 b"" b"unresolved stale-input\n") (cons (procExited 1 b"" b"unresolved budget-exhausted\n") (cons (procExited 1 b"" b"unresolved tool-refusal\n") (cons (procTimedOut b"" b"unresolved stale-input\n") nil))))))) (cons unsupported (cons unsupported (cons stale (cons exhausted (cons tool (cons exhausted nil)))))) := refl
+
+def m3Tool : Bytes -> Bytes -> Text -> Bytes -> (Bytes -> Action) -> Action := fun (root dir : Bytes) (label : Text) (input : Bytes) (k : Bytes -> Action) => invoke dir label dir (cons (child root "build/m3") (cons (textToBytes label) nil)) input (fun (log : Log) => exitOr (unresolved dir label (m3Failure (first log))) 0 tool label (fun (b : Bytes) (_ : Text) => k b) log)
+
+def m3Words : Text -> Nat -> Text := fun (row : Text) (n : Nat) => option "" (fun (s : Text) => s) (listGet (textSplit " " row) n)
+
+def m3Pair : MiningDirs -> Text -> Text -> Text -> Text -> (BlobPair -> Action) -> Action := fun (d : MiningDirs) (id label base path : Text) (k : BlobPair -> Action) => m3Git d id "{label}-mode" "ls-tree --format=%(objectmode)%x20%(objecttype) {base} -- {path}" (fun (mode : Bytes) => checkThen (bytesEq mode b"100644 blob\n") stale "file mode" (m3Git d id "{label}-blob" "cat-file blob {base}:{path}" (fun (blob : Bytes) => k (pair mode blob))))
+
+def m3Diff : Text -> Text -> Text -> Text := fun (base id path : Text) => "diff --no-color --no-ext-diff --no-textconv --no-renames --full-index --src-prefix=a/ --dst-prefix=b/ --diff-algorithm=myers --inter-hunk-context=0 -U0 {base} {id} -- {path}"
+
+def DiffPaths : Type 0 := Prod Text (Prod Text Text)
+
+def m3PathMatch : Option FsPath -> DiffPaths -> Bool := fun (path : Option FsPath) (lines : DiffPaths) => option false (fun (file : FsPath) => (fun (name : Text) => boolAnd (textEq (first lines) "diff --git a/{name} b/{name}") (boolAnd (textEq (first (second lines)) "--- a/{name}") (textEq (second (second lines)) "+++ b/{name}"))) (decode (fsPathBytes file))) path
+
+def m3OnPath : DiffPaths -> Bool := fun (lines : DiffPaths) => m3PathMatch (fsPath b"src/f.rs") lines
+
+def m3CheckPaths : Path (Prod Bool (Prod Bool (Prod Bool Bool))) (pair (m3OnPath (pair "diff --git a/src/f.rs b/src/f.rs" (pair "--- a/src/f.rs" "+++ b/src/f.rs"))) (pair (m3OnPath (pair "diff --git a/src/f.rs b/src/g.rs" (pair "--- a/src/f.rs" "+++ b/src/f.rs"))) (pair (m3OnPath (pair "diff --git a/src/f.rs b/src/f.rs" (pair "--- a/src/g.rs" "+++ b/src/f.rs"))) (m3OnPath (pair "diff --git a/src/f.rs b/src/f.rs" (pair "--- a/src/f.rs" "+++ b/src/g.rs")))))) (pair true (pair false (pair false false))) := refl
+
+def m3DiffAt : Option FsPath -> Bytes -> Bool := fun (path : Option FsPath) (delta : Bytes) => (fun (body : Text) => m3PathMatch path (pair (atLine body 0) (pair (atLine body 2) (atLine body 3)))) (decode delta)
+
+def m3Record : MiningDirs -> Text -> Text -> Text -> Text -> Text -> (RevisionData -> Action) -> Action := fun (d : MiningDirs) (tip tag base id path : Text) (k : RevisionData -> Action) => m3Git d id "{tag}-ancestry" "merge-base --is-ancestor {id} {tip}" (fun (_ : Bytes) => m3Git d id "{tag}-commit" "show -s --no-show-signature --format=%H%x20%P%x20%ct {id}" (fun (metadata : Bytes) => m3Pair d id "{tag}-old" base path (fun (old : BlobPair) => m3Pair d id "{tag}-new" id path (fun (new : BlobPair) => m3Git d id "{tag}-diff" (m3Diff base id path) (fun (delta : Bytes) => checkThen (m3DiffAt (fsPath (textToBytes path)) delta) stale "history paths" (k (pair metadata (pair (pair (first old) (first new)) (pair (pair (second old) (second new)) delta)))))))))
+
+def M3Collect : Type 0 := (List RevisionData -> Action) -> Action
+
+def m3Row : MiningDirs -> Text -> Text -> M3Collect -> M3Collect := fun (d : MiningDirs) (tip row : Text) (rest : M3Collect) (k : List RevisionData -> Action) => boolIf (textEq row tip) (rest k) (checkThen (sizeIs Text 3 (textSplit " " row)) stale "manifest row" (m3Record d tip (hexEncode (sha256ToBytes (sha256 (textToBytes row)))) (m3Words row 0) (m3Words row 1) (m3Words row 2) (fun (r : RevisionData) => rest (fun (rs : List RevisionData) => k (cons r rs)))))
+
+def m3Get : MiningDirs -> Bytes -> Text -> List Text -> (Bytes -> Action) -> Action := fun (d : MiningDirs) (manifest : Bytes) (tip : Text) (rows : List Text) (k : Bytes -> Action) => m3Git d tip "tip" "show -s --no-show-signature --format=%H%x20%ct {tip}" (fun (meta : Bytes) => fold (m3Row d tip) (fun (done : List RevisionData -> Action) => done nil) rows (fun (rs : List RevisionData) => k (m3History manifest meta rs)))
+
+def m3Lang : Bytes -> Bytes -> Bytes -> Action -> Action := fun (root dir terms : Bytes) (next : Action) => read (child root "targets/mine.lang") 65536 (fun (guest : Bytes) => (fun (file : Bytes) => save file (bytesConcat guest terms) (capture dir "guest" dir (cons (child root "build/langc") (cons b"check" (cons file nil))) b"" tool (fun (stdout : Bytes) (_ : Text) => checkThen (bytesEq stdout b"ok\n") tool "guest check" next))) (child dir "checked.lang"))
+
+def Summaries : Type 0 := Prod Bytes Bytes
+
+def m3Freeze : Mined -> Summaries -> Text := fun (m : Mined) (reports : Summaries) => "packet {stamp (first m)}\nrules {stamp (first reports)}\nshapes {stamp (second reports)}\ngrammar {stamp (second m)}\n"
+
+def m3BoundFreeze : (packet ledger shapes grammar : Bytes) -> Path Text (m3Freeze (pair packet grammar) (pair ledger shapes)) "packet {stamp packet}\nrules {stamp ledger}\nshapes {stamp shapes}\ngrammar {stamp grammar}\n" := fun (packet ledger shapes grammar : Bytes) => refl
+
+def m3Save : Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Bytes -> Action := fun (root dir packet ledger shapes rules : Bytes) => save (child dir "history.packet") packet (save (child dir "rules.txt") ledger (save (child dir "shapes.txt") shapes (save (child dir "grammar.lang") rules (m3Lang root dir rules (storeText dir "freeze.txt" (m3Freeze (pair packet rules) (pair ledger shapes)) (say "mined {stamp packet} {stamp rules}"))))))
+
+def m3Learn : Bytes -> Bytes -> Bytes -> Action := fun (root dir packet : Bytes) => m3Tool root dir "mine" packet (fun (ledger : Bytes) => m3Tool root dir "shapes" packet (fun (shapes : Bytes) => m3Tool root dir "grammar" packet (m3Save root dir packet ledger shapes)))
+
+def m3Mine : MiningDirs -> FsPath -> Action := fun (d : MiningDirs) (file : FsPath) => fresh (m3Out d) (read (fsPathBytes file) 4096 (fun (manifest : Bytes) => save (child (m3Out d) "history.txt") manifest (m3Tool (m3Root d) (m3Out d) "requests" manifest (fun (r : Bytes) => m3Get d manifest (atLine (decode r) 0) (textLines (decode r)) (m3Learn (m3Root d) (m3Out d))))))
+
+def m3MineArgs : List Bytes -> Action := fun (xs : List Bytes) => checkThen (sizeIs Bytes 4 xs) tool "expected REPO GIT_ROOT MANIFEST FRESH" (atArg xs 0 (fun (root : FsPath) => atArg xs 1 (fun (git : FsPath) => atArg xs 2 (fun (file : FsPath) => atArg xs 3 (fun (dir : FsPath) => m3Mine (pair root (pair git dir)) file)))))
+
+def mineHistory : Entry := entryOf 67108864 0 (scriptBind (List Bytes) ExitCode argv m3MineArgs) interrupted
+
+-- Transfer starts in a separate invocation, after the freeze.
+def m3Hash : Sha256Digest -> Bytes := fun (key : Sha256Digest) => textToBytes (pinText key)
+
+def m3Request : Mined -> Sha256Digest -> Bytes -> Bytes := fun (m : Mined) (id : Sha256Digest) (source : Bytes) => m3Pack (cons (first m) (cons (second m) (cons b"counter.rs" (cons b"bounded" (cons (m3Hash (sha256 source)) (cons (m3Hash id) (cons source nil)))))))
+
+def m3Application : Mined -> Sha256Digest -> Bytes -> Bytes -> Bytes -> Bytes := fun (m : Mined) (id : Sha256Digest) (source plan terms : Bytes) => bytesConcat (m3Request m id source) (bytesConcat (m3Frame plan) (m3Frame terms))
+
+def m3ReplayFields : (m : Mined) -> (profileId : Sha256Digest) -> (source plan terms : Bytes) -> Path (Prod Bytes Bytes) (pair (m3Request m profileId source) (m3Application m profileId source plan terms)) (pair (m3Pack (cons (first m) (cons (second m) (cons b"counter.rs" (cons b"bounded" (cons (m3Hash (sha256 source)) (cons (m3Hash profileId) (cons source nil)))))))) (bytesConcat (m3Request m profileId source) (bytesConcat (m3Frame plan) (m3Frame terms)))) := fun (m : Mined) (profileId : Sha256Digest) (source plan terms : Bytes) => refl
+
+def m3Observed : Text -> Bytes -> Trial -> Bool := fun (op : Text) (dst : Bytes) (t : Trial) => boolAnd (passed (verdict t)) (boolAnd (textEq (opText t) op) (digestEqual (candidateKey t) (sha256 dst)))
+
+def m3Refusals : Path (Prod Bool (Prod Bool (Prod Bool Bool))) (pair (m3Observed "op" b"dst" (trialOf "op" b"dst" observed b"" b"")) (pair (m3Observed "op" b"dst" (trialOf "op" b"dst" counterexample b"" b"")) (pair (m3Observed "op" b"dst" (trialOf "op" b"other" observed b"" b"")) (m3Observed "op" b"dst" (trialOf "other" b"dst" observed b"" b""))))) (pair true (pair false (pair false false))) := refl
+
+def m3Sealed : Bytes -> Bytes -> Mined -> Summaries -> (Mined -> Action) -> Action := fun (dir expected : Bytes) (m : Mined) (reports : Summaries) (k : Mined -> Action) => (fun (data : Bytes) => unchanged expected data 512 (unchanged (child dir "freeze.txt") data 512 (k m))) (textToBytes (m3Freeze m reports))
+
+def m3Load : Bytes -> Bytes -> (Mined -> Action) -> Action := fun (dir expected : Bytes) (k : Mined -> Action) => read (child dir "history.packet") 1048576 (fun (packet : Bytes) => read (child dir "grammar.lang") 262144 (fun (rules : Bytes) => read (child dir "rules.txt") 262144 (fun (ledger : Bytes) => read (child dir "shapes.txt") 262144 (fun (shapes : Bytes) => m3Sealed dir expected (pair packet rules) (pair ledger shapes) k))))
+
+def m3RecordResult : Work -> Text -> Bytes -> Trial -> Action := fun (w : Work) (op : Text) (dst : Bytes) (t : Trial) => checkThen (m3Observed op dst t) extract "lawBounded or edit still open" (emitDiff w t (child (root w) "selected") (frozen w (checkTools (first w) (root w) "close" (storeText (root w) "result.txt" "profile {profile (first w)}\noperation {stamp (textToBytes op)}\ncandidate {stamp dst}\nclaim lawBounded\nscope three fixed inputs only\npending outside this scope\n" (say "observed {stamp dst} for the three frozen inputs")))))
+
+def m3Submit : Work -> Bytes -> Bytes -> Action := fun (w : Work) (dst op : Bytes) => evaluateOp w (child (root w) "trial") (decode op) (m3RecordResult w (decode op) dst)
+
+def m3Material : Work -> Bytes -> Action := fun (w : Work) (wire : Bytes) => save (child (root w) "application.packet") wire (m3Tool (repoDir (settings (first w))) (root w) "apply" wire (fun (dst : Bytes) => m3Tool (repoDir (settings (first w))) (root w) "operation" wire (m3Submit w dst)))
+
+def m3CheckSite : Work -> Mined -> Sha256Digest -> Bytes -> Bytes -> Action := fun (w : Work) (m : Mined) (id : Sha256Digest) (src plan : Bytes) => (fun (repo dir : Bytes) => m3Tool repo dir "selected" (bytesConcat (m3Request m id src) (m3Frame plan)) (fun (terms : Bytes) => m3Lang repo dir (bytesConcat (second m) terms) (m3Material w (m3Application m id src plan terms)))) (repoDir (settings (first w))) (root w)
+
+def m3Trial : Work -> Mined -> Bytes -> Action := fun (w : Work) (m : Mined) (descriptor : Bytes) => checkThen (textEq (profile (first w)) (stamp descriptor)) stale "profile" (guardedRead (controlDir w) sourcePin (fun (src : Bytes) => m3Tool (repoDir (settings (first w))) (root w) "plan" (m3Request m (sha256 descriptor) src) (m3CheckSite w m (sha256 descriptor) src)))
+
+def m3Start : Mined -> Work -> Action := fun (m : Mined) (w : Work) => prepareRun w (preflight w (child (root w) "baseline") (read (child (root w) "profile.txt") 65536 (m3Trial w m)))
+
+def m3Transfer : Setup -> FsPath -> FsPath -> FsPath -> Action := fun (s : Setup) (training expected dir : FsPath) => fresh (fsPathBytes dir) (m3Load (fsPathBytes training) (fsPathBytes expected) (fun (m : Mined) => pinRun s (fsPathBytes dir) (fun (b : Bundle) => m3Start m (pair b dir))))
+
+def m3TransferArgs : List Bytes -> Action := fun (xs : List Bytes) => checkThen (sizeIs Bytes 7 xs) tool "expected REPO GRAPH HOME VENDOR TRAINING FREEZE FRESH" (atArg xs 0 (fun (repo : FsPath) => atArg xs 1 (fun (graph : FsPath) => atArg xs 2 (fun (home : FsPath) => atArg xs 3 (fun (vendor : FsPath) => atArg xs 4 (fun (training : FsPath) => atArg xs 5 (fun (expected : FsPath) => atArg xs 6 (m3Transfer (pair repo (pair graph (pair home vendor))) training expected))))))))
+
+def transferHistory : Entry := entryOf 134217728 0 (scriptBind (List Bytes) ExitCode argv m3TransferArgs) interrupted

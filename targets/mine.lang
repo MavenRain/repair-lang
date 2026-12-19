@@ -1,0 +1,271 @@
+-- A Rust fragment with two parameter slots. No variable is a spelling.
+-- Order the alternatives as u32 then bool, and parameter then literal.
+def ScalarSort : Type 0 := Sum Unit Unit
+def wordSort : ScalarSort := inl unit
+def truthSort : ScalarSort := inr unit
+def Parameters : Type 0 := Prod (Option ScalarSort) (Option ScalarSort)
+def Slot : Type 0 := Fin 2
+def Parameter : Type 0 := Slot
+-- Without a parameter or callee a pair of bare decimal literals defaults
+-- to i32. Only nonnegative values in range are in the fragment.
+def NumberLiteral : Type 0 := Sum (Fin 4294967296) (Fin 2147483648)
+def Constant : Type 0 := Sum NumberLiteral Flag
+def Atom : Type 0 := Sum Parameter Constant
+def Operands : Type 0 := Prod Atom Atom
+def byName : Parameter -> Atom := fun slot => inl slot
+def byNumber : Fin 4294967296 -> Atom := fun n => inr (inl (inl n))
+def byTruth : Flag -> Atom := fun value => inr (inr value)
+def byDefault : Fin 2147483648 -> Atom := fun n => inr (inl (inr n))
+
+-- A single hole occurs twice. Two holes must have distinct readings.
+def HoleForm : Type 0 := Sum (Option Unit) Unit
+def namedHole : HoleForm := inl (some unit)
+def literalHole : HoleForm := inl none
+def defaultHole : HoleForm := inr unit
+def Holes : Type 0 := Sum HoleForm (Prod HoleForm HoleForm)
+def repeated : HoleForm -> Holes := fun hole => inl hole
+def separate : HoleForm -> HoleForm -> Holes := fun a b => inr (pair a b)
+
+-- A Boolean connective is conjunction or disjunction. Calls keep the
+-- resolved callee. Their substitutions duplicate either input or swap.
+def Junction : Type 0 := Flag
+def conjunction : Junction := flagYes
+def disjunction : Junction := flagNo
+def CallTarget : Type 0 := Digest32
+def Operator : Type 0 := Sum CmpOp (Sum Junction CallTarget)
+def Node : Type 0 := Prod Operator Operands
+def ordered : CmpOp -> Operands -> Node := fun op xs => pair (inl op) xs
+def predicate : Junction -> Operands -> Node := fun op xs => pair (inr (inl op)) xs
+def invoke : CallTarget -> Operands -> Node := fun f xs => pair (inr (inr f)) xs
+def Rearrange : Type 0 := Sum Slot Unit
+def duplicateArg : Slot -> Rearrange := fun slot => inl slot
+def exchange : Rearrange := inr unit
+def Rewrite : Type 0 := Sum (Prod CmpOp CmpOp) (Sum Junction Rearrange)
+def Pattern : Type 0 := Prod Holes Rewrite
+def changeOrder : Holes -> CmpOp -> CmpOp -> Pattern :=
+  fun holes old new => pair holes (inl (pair old new))
+def flipJunction : Holes -> Junction -> Pattern :=
+  fun holes op => pair holes (inr (inl op))
+def arguments : HoleForm -> HoleForm -> Rearrange -> Pattern :=
+  fun a b move => pair (separate a b) (inr (inr move))
+
+-- A Git object name has 20 bytes. A sample carries a content digest
+-- instead. The second digest commits to the complete source evidence.
+def GitObject : Type 0 := Sigma (data : Bytes)
+  (Path (List Unit) (map (fun _ => unit) (octets data))
+    (eightSlots (eightSlots (cons unit (cons unit (cons unit (cons unit nil)))))))
+def Example : Type 0 := Prod (Sum GitObject Digest32) Digest32
+def Support : Type 0 := Prod Example (List Example)
+def EditCost : Type 0 := Fin 3
+def price : Pattern -> EditCost := fun rule =>
+  either (fun _ => 1)
+    (fun other => either (fun _ => 1)
+      (fun move => either (fun _ => 1) (fun _ => 2) move) other)
+    (second rule)
+def Rule : Type 0 := Sigma (rule : Pattern)
+  (Prod Support (Sigma (cost : EditCost) (Path EditCost cost (price rule))))
+def Grammar : Type 0 := List Rule
+
+def allOf : Flag -> Flag -> Flag := fun a b => flagIf a b flagNo
+def oppositeOf : Flag -> Flag := fun a => flagIf a flagNo flagYes
+def isWord : ScalarSort -> Flag := fun t => either (fun _ => flagYes) (fun _ => flagNo) t
+def isNamed : HoleForm -> Flag :=
+  fun h => either (fun item => option flagNo (fun _ => flagYes) item) (fun _ => flagNo) h
+def isDefault : HoleForm -> Flag := fun h => either (fun _ => flagNo) (fun _ => flagYes) h
+def defaultNumber : NumberLiteral -> Flag := fun n => either (fun _ => flagNo) (fun _ => flagYes) n
+def bare : Atom -> Flag :=
+  fun a => either (fun _ => flagNo) (fun v => either defaultNumber (fun _ => flagNo) v) a
+def flagMatches : Flag -> Flag -> Flag :=
+  fun a b => flagIf a b (oppositeOf b)
+def atSlot : (A : Type 0) -> Prod A A -> Slot -> A :=
+  fun A xs slot => flagIf (natEq (finValue 2 slot) 0) (first xs) (second xs)
+
+def accepts : Parameters -> ScalarSort -> HoleForm -> Atom -> Flag :=
+  fun env ty form a =>
+    either (fun slot => allOf (isNamed form)
+      (option flagNo (fun t => flagMatches (isWord t) (isWord ty))
+        (atSlot (Option ScalarSort) env slot)))
+      (fun value => allOf (oppositeOf (isNamed form)) (allOf (oppositeOf (isDefault form))
+        (either (fun n => allOf (isWord ty) (oppositeOf (defaultNumber n)))
+          (fun _ => oppositeOf (isWord ty)) value))) a
+
+def sameNumber : NumberLiteral -> NumberLiteral -> Flag := fun a b =>
+  either (fun n => either (fun m => natEq (finValue 4294967296 n) (finValue 4294967296 m))
+    (fun _ => flagNo) b)
+    (fun n => either (fun _ => flagNo)
+      (fun m => natEq (finValue 2147483648 n) (finValue 2147483648 m)) b) a
+
+def sameAtom : Atom -> Atom -> Flag := fun a b =>
+  either (fun slot => either
+    (fun other => natEq (finValue 2 slot) (finValue 2 other)) (fun _ => flagNo) b)
+    (fun x => either (fun _ => flagNo)
+      (fun y => either
+        (fun n => either (sameNumber n) (fun _ => flagNo) y)
+        (fun bit => either (fun _ => flagNo) (flagMatches bit) y) x) b) a
+
+def fitsHoles : Parameters -> ScalarSort -> Holes -> Operands -> Flag :=
+  fun env ty holes xs =>
+    either (fun once => allOf (accepts env ty once (first xs))
+              (sameAtom (first xs) (second xs)))
+      (fun bothHoles => allOf (accepts env ty (first bothHoles) (first xs))
+        (allOf (accepts env ty (second bothHoles) (second xs))
+          (oppositeOf (sameAtom (first xs) (second xs))))) holes
+
+def fitsOrder : Parameters -> Holes -> Operands -> Flag := fun env holes xs =>
+  flagIf (allOf (bare (first xs)) (bare (second xs)))
+    (either (fun h => allOf (isDefault h) (sameAtom (first xs) (second xs)))
+      (fun hs => allOf (allOf (isDefault (first hs)) (isDefault (second hs)))
+        (oppositeOf (sameAtom (first xs) (second xs)))) holes)
+    (fitsHoles env wordSort holes xs)
+
+def comparisonIndex : CmpOp -> Fin 6 := fun op => fold 0 1 2 3 4 5 op
+def sameOrder : CmpOp -> CmpOp -> Flag :=
+  fun a b => natEq (finValue 6 (comparisonIndex a)) (finValue 6 (comparisonIndex b))
+def changeArgs : Rearrange -> Operands -> Operands :=
+  fun move xs => either
+    (fun slot => pair (atSlot Atom xs slot) (atSlot Atom xs slot))
+    (fun _ => pair (second xs) (first xs)) move
+
+def atComparison : Parameters -> Holes -> Prod CmpOp CmpOp -> Node -> Option Node :=
+  fun env holes change site =>
+    either (fun op => flagIf
+      (allOf (sameOrder (first change) op)
+        (allOf (oppositeOf (sameOrder op (second change)))
+               (fitsOrder env holes (second site))))
+      (some (ordered (second change) (second site))) none)
+      (fun _ => none) (first site)
+
+def atPredicate : Parameters -> Holes -> Junction -> Node -> Option Node :=
+  fun env holes old site =>
+    either (fun _ => none) (fun other =>
+      either (fun op => flagIf
+        (allOf (flagMatches old op)
+               (fitsHoles env truthSort holes (second site)))
+        (some (predicate (oppositeOf op) (second site))) none)
+        (fun _ => none) other) (first site)
+
+def atCall : Parameters -> Holes -> Rearrange -> Node -> Option Node :=
+  fun env holes move site =>
+    either (fun _ => none) (fun other =>
+      either (fun _ => none)
+        (fun f => either (fun _ => none)
+          (fun _ => flagIf (fitsHoles env wordSort holes (second site))
+            (some (invoke f (changeArgs move (second site)))) none) holes)
+        other) (first site)
+
+def instantiate : Pattern -> Parameters -> Node -> Option Node :=
+  fun rule env site =>
+    either (fun change => atComparison env (first rule) change site)
+      (fun other => either (fun op => atPredicate env (first rule) op site)
+        (fun move => atCall env (first rule) move site) other) (second rule)
+
+def Matches : Type 0 := List (Prod Rule Node)
+def matching : Parameters -> Node -> Grammar -> Matches :=
+  fun env site rules =>
+    fold (fun rule rest => option rest (fun n => cons (pair rule n) rest)
+      (instantiate (witness rule) env site)) nil rules
+
+law def retainMatches : (env : Parameters) -> (site : Node) ->
+  (rule : Rule) -> (rest : Grammar) ->
+  Path Matches (matching env site (cons rule rest))
+    (option (matching env site rest)
+      (fun n => cons (pair rule n) (matching env site rest))
+      (instantiate (witness rule) env site)) :=
+  fun env site rule rest => refl
+
+-- The adapter reads each parameter at its declaration in this scope.
+-- It also supplies syntax for a literal and the resolved call target.
+def operatorKey : Operator -> Bytes := fun op =>
+  either cmpToken
+    (fun other => either (fun j => flagIf j
+      (bytes (cons 38 (cons 38 nil))) (bytes (cons 124 (cons 124 nil))))
+      (fun callee => witness callee) other) op
+def treeOfNode : (Atom -> Syntax rust) -> Node -> Syntax rust :=
+  fun read node => fork rust (leaf rust (operatorKey (first node)))
+    (fork rust (read (first (second node))) (read (second (second node))))
+def minedWord : Ty rust := targetTy rust (bytes (cons 117 (cons 51 (cons 50 nil))))
+def minedDefault : Ty rust := targetTy rust (bytes (cons 105 (cons 51 (cons 50 nil))))
+def minedBool : Ty rust := targetTy rust
+  (bytes (cons 98 (cons 111 (cons 111 (cons 108 nil)))))
+def operandTree : Bytes -> Ty rust -> Syntax rust :=
+  fun name ty => fork rust (leaf rust name) (leaf rust (typeKey ty))
+def resultType : Node -> Ty rust := fun node =>
+  either (fun _ => minedBool)
+    (fun other => either (fun _ => minedBool) (fun _ => minedWord) other)
+    (first node)
+
+def Matched : Parameters -> Node -> Rule -> Type 0 :=
+  fun env before rule => Sigma (after : Node)
+    (Prod (Path (Option Node) (instantiate (witness rule) env before) (some after))
+          (Path (Ty rust) (resultType before) (resultType after)))
+
+def AnchorAt : (p : Program rust) -> Context rust p -> Node -> Type 0 :=
+  fun p g before => Prod (Location rust p g (resultType before))
+    (Prod (Revision rust) (Prod Digest32 Digest32))
+def FreshAt : (p : Program rust) -> (g : Context rust p) ->
+  (before : Node) -> AnchorAt p g before -> Type 0 :=
+  fun p g before site => Sigma (observed : AnchorAt p g before)
+    (Prod (Path (AnchorAt p g before) observed site)
+      (Path (Revision rust) (first (second observed)) (revision p)))
+def ReplacementAt : (p : Program rust) -> Context rust p ->
+  (Atom -> Syntax rust) -> Node -> Node -> Type 0 :=
+  fun p g read before after =>
+    Sigma (x : Expression rust p g (resultType before))
+      (Path (Syntax rust) (expressionTree x) (treeOfNode read after))
+
+def Offers : Program rust -> Specification rust -> Type 0 := fun p s =>
+  Prod (Obligation rust s) (Outcome (Prod Rule (Edit rust p)))
+def offer : (p : Program rust) -> (g : Context rust p) ->
+  (s : Specification rust) -> Obligation rust s ->
+  (env : Parameters) -> (before : Node) -> (site : AnchorAt p g before) ->
+  Option (FreshAt p g before site) -> (rule : Rule) ->
+  (matchAt : Matched env before rule) -> (read : Atom -> Syntax rust) ->
+  ReplacementAt p g read before (witness matchAt) -> Offers p s :=
+  fun p g s debt env before site fresh rule matchAt read term =>
+    pair debt (option (staleRevision (Prod Rule (Edit rust p)))
+      (fun _ => succeeded (Prod Rule (Edit rust p))
+        (pair rule (replace rust p g (resultType before) (first site) (witness term))))
+      fresh)
+
+law def issueOnlyFresh : (p : Program rust) -> (g : Context rust p) ->
+  (s : Specification rust) -> (debt : Obligation rust s) ->
+  (env : Parameters) -> (before : Node) -> (site : AnchorAt p g before) ->
+  (fresh : FreshAt p g before site) -> (rule : Rule) ->
+  (matchAt : Matched env before rule) -> (read : Atom -> Syntax rust) ->
+  (term : ReplacementAt p g read before (witness matchAt)) ->
+  Path (Prod (Offers p s) (Offers p s))
+    (pair (offer p g s debt env before site (some fresh) rule matchAt read term)
+          (offer p g s debt env before site none rule matchAt read term))
+    (pair (pair debt (succeeded (Prod Rule (Edit rust p))
+      (pair rule (replace rust p g (resultType before) (first site) (witness term)))))
+      (pair debt (staleRevision (Prod Rule (Edit rust p))))) :=
+    fun p g s debt env before site fresh rule matchAt read term => refl
+
+-- The chosen rule is the first successful match in the loaded grammar.
+def Picked : Parameters -> Node -> Grammar -> Type 0 :=
+  fun env before rules => Sigma (rule : Rule)
+    (Sigma (hit : Matched env before rule)
+      (Sigma (tail : Matches)
+        (Path Matches (matching env before rules)
+          (cons (pair rule (witness hit)) tail))))
+
+def fromGrammar : (p : Program rust) -> (g : Context rust p) ->
+  (s : Specification rust) -> Obligation rust s ->
+  (env : Parameters) -> (before : Node) -> (site : AnchorAt p g before) ->
+  Option (FreshAt p g before site) -> (rules : Grammar) ->
+  (pick : Picked env before rules) -> (read : Atom -> Syntax rust) ->
+  ReplacementAt p g read before (witness (witness (payload pick))) -> Offers p s :=
+    fun p g s debt env before site fresh rules pick read term =>
+      offer p g s debt env before site fresh (witness pick) (witness (payload pick)) read term
+
+law def useLoaded : (p : Program rust) -> (g : Context rust p) ->
+  (s : Specification rust) -> (debt : Obligation rust s) ->
+  (env : Parameters) -> (before : Node) -> (site : AnchorAt p g before) ->
+  (fresh : FreshAt p g before site) -> (rules : Grammar) ->
+  (pick : Picked env before rules) -> (read : Atom -> Syntax rust) ->
+  (term : ReplacementAt p g read before (witness (witness (payload pick)))) ->
+  Path (Offers p s)
+    (fromGrammar p g s debt env before site (some fresh) rules pick read term)
+    (pair debt (succeeded (Prod Rule (Edit rust p))
+      (pair (witness pick) (replace rust p g (resultType before) (first site) (witness term))))) :=
+    fun p g s debt env before site fresh rules pick read term => refl

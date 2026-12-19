@@ -1,0 +1,78 @@
+def xParam : Atom := byName 0
+def yParam : Atom := byName 1
+def wordArgs : Parameters := pair (some wordSort) (some wordSort)
+def truthArgs : Parameters := pair (some truthSort) (some truthSort)
+def twoNames : Holes := separate namedHole namedHole
+def compareNames : Pattern := changeOrder twoNames cmpLe cmpLt
+def compareOnce : Pattern := changeOrder (repeated namedHole) cmpLe cmpLt
+def distinctRead : Node := ordered cmpLe (pair xParam yParam)
+def sharedRead : Node := ordered cmpLe (pair xParam xParam)
+
+law def rejectBindings :
+  Path (Prod (Option Node) (Prod (Option Node) (Prod (Option Node) (Option Node))))
+    (pair (instantiate compareNames (pair (some wordSort) (some truthSort)) distinctRead)
+      (pair (instantiate compareNames (pair (some wordSort) none) distinctRead)
+        (pair (instantiate compareNames wordArgs (ordered cmpLe (pair xParam (byNumber 7))))
+          (instantiate compareNames wordArgs (ordered cmpGe (pair xParam yParam))))))
+    (pair none (pair none (pair none none))) := refl
+
+def sameValue : Pattern := changeOrder (repeated literalHole) cmpEq cmpNe
+def defaultValue : Pattern := changeOrder (repeated defaultHole) cmpEq cmpNe
+def bareEquality : Node := ordered cmpEq (pair (byDefault 2147483647) (byDefault 2147483647))
+law def defaultIntegers :
+  Path (Prod (Option Node) (Prod (Option Node) (Prod (Option Node) (Option Node))))
+    (pair (instantiate defaultValue wordArgs bareEquality)
+      (pair (instantiate sameValue wordArgs bareEquality)
+        (pair (instantiate defaultValue wordArgs (ordered cmpEq (pair (byDefault 7) (byDefault 8))))
+          (instantiate (changeOrder (separate namedHole defaultHole) cmpEq cmpNe)
+            wordArgs (ordered cmpEq (pair xParam (byDefault 7)))))))
+    (pair (some (ordered cmpNe (pair (byDefault 2147483647) (byDefault 2147483647))))
+      (pair none (pair none none))) := refl
+
+law def repeatedLiteral :
+  Path (Prod (Option Node) (Prod (Option Node) (Option Node)))
+    (pair (instantiate sameValue wordArgs (ordered cmpEq (pair (byNumber 9) (byNumber 9))))
+      (pair (instantiate sameValue wordArgs (ordered cmpEq (pair (byNumber 9) (byNumber 8))))
+        (instantiate sameValue wordArgs (ordered cmpEq (pair (byTruth flagYes) (byTruth flagYes))))))
+    (pair (some (ordered cmpNe (pair (byNumber 9) (byNumber 9)))) (pair none none)) := refl
+
+def bothTrue : Pattern := flipJunction (repeated namedHole) conjunction
+def eitherValue : Pattern := flipJunction (separate namedHole literalHole) disjunction
+law def booleanHoles :
+  Path (Prod (Option Node) (Prod (Option Node) (Prod (Option Node) (Option Node))))
+    (pair (instantiate bothTrue truthArgs (predicate conjunction (pair yParam yParam)))
+      (pair (instantiate bothTrue truthArgs (predicate conjunction (pair yParam xParam)))
+        (pair (instantiate eitherValue truthArgs (predicate disjunction (pair xParam (byTruth flagNo))))
+          (instantiate eitherValue wordArgs (predicate disjunction (pair xParam (byTruth flagNo)))))))
+    (pair (some (predicate disjunction (pair yParam yParam)))
+      (pair none (pair (some (predicate conjunction (pair xParam (byTruth flagNo)))) none))) := refl
+
+law def callHoles : (callee : CallTarget) ->
+  Path (Prod (Option Node) (Prod (Option Node) (Prod (Option Node) (Option Node))))
+    (pair (instantiate (arguments namedHole literalHole exchange) wordArgs
+            (invoke callee (pair yParam (byNumber 4294967295))))
+      (pair (instantiate (arguments namedHole namedHole (duplicateArg 0)) wordArgs
+              (invoke callee (pair yParam xParam)))
+        (pair (instantiate (arguments namedHole namedHole (duplicateArg 1)) wordArgs
+                (invoke callee (pair yParam xParam)))
+          (instantiate (arguments namedHole namedHole exchange) wordArgs
+            (invoke callee (pair yParam yParam))))))
+    (pair (some (invoke callee (pair (byNumber 4294967295) yParam)))
+      (pair (some (invoke callee (pair yParam yParam)))
+        (pair (some (invoke callee (pair xParam xParam))) none))) := fun callee => refl
+
+law def unitAndPairCosts :
+  Path (Prod EditCost (Prod EditCost (Prod EditCost EditCost)))
+    (pair (price compareNames) (pair (price bothTrue)
+      (pair (price (arguments namedHole namedHole (duplicateArg 0)))
+            (price (arguments namedHole literalHole exchange)))))
+    (pair 1 (pair 1 (pair 1 2))) := refl
+
+law def compareAndBind :
+  Path (Prod (Option Node) (Prod (Option Node) (Prod (Option Node) (Option Node))))
+    (pair (instantiate compareNames wordArgs distinctRead)
+      (pair (instantiate compareOnce wordArgs sharedRead)
+        (pair (instantiate compareOnce wordArgs distinctRead)
+          (instantiate compareNames wordArgs sharedRead))))
+    (pair (some (ordered cmpLt (pair xParam yParam)))
+      (pair (some (ordered cmpLt (pair xParam xParam))) (pair none none))) := refl

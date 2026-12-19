@@ -1,4 +1,4 @@
-# Working on repair-lang at S10
+# Working on repair-lang at S11
 
 Start with [when to use repair-lang](README.md#when-to-use-repair-lang).
 Keep the two files in [design](design/) byte for byte. Use plain
@@ -27,6 +27,9 @@ versions and the [kernel guide](docs/KERNEL.md) for the syntax and limits.
 | `make check-m2-live` | Rank and replay the plant and ten synthetic cases. Set the paths in [M2](docs/M2.md). |
 | `make check-m2-cases` | Check two live routes, standalone replay and six refusals. |
 | `make check-m2-recall` | Read the completed survey and then its labels. |
+| `make check-s11` | With `M1_VENDOR`, check typed rules, historical shapes, edits and refusals. |
+| `make check-m3-live` | Mine twice from the local history, check the unseen edit and replay it. See [M3](docs/M3.md). |
+| `make check-m3-link` | Compare completed M3 outputs with both passes of the two independent searches. |
 | `make check-m0` | The checked comparison rows match the supplied Rust bytes and pins. |
 | `make check-store` | The host checks SQLite updates, queries, refusals and standalone copies. |
 | `make check-roundtrip` | The canonical views reload with identical checked terms. |
@@ -56,16 +59,18 @@ Change only disposable copies of the planted input.
 ## Planned slices
 
 Follow the [S1 rulings](docs/PLAN.md#12-s1-rulings) and [contract](SPEC.md).
-M0 to M6 are the design milestones. S1 through S10 have
+M0 to M6 are the design milestones. S1 through S11 have
 [validation notes](docs/VALIDATION.md). Read the [formation rules](docs/FORMERS.md)
 before adding data. Read the [store format](docs/STORE.md) before
-changing a core tag or signature. The next slice is S11. Read the
+changing a core tag or signature. The next slice is S12. Read the
 [compiled targets](docs/TARGETS.md), [M1 trust boundary](docs/M1.md#trust-and-limits),
 [private trace](docs/EXECUTION.md), [STARK assumptions](docs/STARK.md)
 and [Ligero assumptions](docs/LIGERO.md).
 Keep the supplied site and expected result out of the M1 search inputs.
 Keep labels and prior answers out of the [M2 ranking](docs/M2.md).
 Run the live refusal cases, then score both surveys after replay.
+Keep target files, proposed answers and later history out of
+[M3 training](docs/M3.md). Compare completed runs only after replay.
 
 | Slice | Planned work |
 |---|---|
