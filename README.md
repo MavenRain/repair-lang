@@ -11,6 +11,14 @@ six comparison operators. In the [S1 check](docs/VALIDATION.md), only
 `<` passed the unchanged law on its three input pairs. The other five
 failed at that law. An obligation with no evidence stays open.
 
+**S14 coordinated edits.** [M6](docs/M6.md) tests two decisions
+in a new Rust and Lean fixture. The initial request must include
+a positive endpoint. After visiting it, the walk must stop.
+One of 36 plans passed the shared checks. It changes both guards.
+The Lean kernel checked the edited definitions and a separate
+proof of the two decisions for every pair of 32-bit inputs.
+The [Rust tests](test/s14/Independent.rs) have finite coverage.
+
 **S13 evaluation.** [M5](docs/M5.md) resolved 0 of 100 distinct
 Telcoin changes and 0 of 100 recent issues. The cohorts share 44
 issues. Only one issue had a reviewed diagnostic. All ten distinct

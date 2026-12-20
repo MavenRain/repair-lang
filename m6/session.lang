@@ -1,0 +1,48 @@
+
+-- The CLI takes absolute paths to one checkout and one tool profile.
+def TargetPaths : Type 0 := Prod FsPath (Prod FsPath FsPath)
+def Context6 : Type 0 := Prod Work TargetPaths
+def workspace : Context6 -> Work := first
+def leanRoot : Context6 -> Bytes := fun (c : Context6) => fsPathBytes (first (second c))
+def oleanGraph : Context6 -> Bytes := fun (c : Context6) => fsPathBytes (first (second (second c)))
+def wasmtime : Context6 -> Bytes := fun (c : Context6) => fsPathBytes (second (second (second c)))
+def leanCompiler : Context6 -> Bytes := fun (c : Context6) => child (leanRoot c) "bin/lean"
+def cargoHome : Context6 -> Bytes := fun (c : Context6) => homeDir (settings (first (workspace c)))
+def rustCompiler : Context6 -> Bytes := fun (c : Context6) => child (sysroot (first (workspace c))) "bin/rustc"
+def localFile : Context6 -> Text -> Bytes := fun (c : Context6) => m6tool (workspace c)
+def compiler6 : Context6 -> Bytes := fun (c : Context6) => localFile c "build/langc"
+def baseDir : Context6 -> Bytes := fun (c : Context6) => root (workspace c)
+def fixture6 : Context6 -> Text -> Bytes := fun (c : Context6) => m6case (workspace c)
+def configured6 : (Context6 -> Action) -> List Bytes -> Action := fun (k : Context6 -> Action) (xs : List Bytes) => atArg xs 4 (fun (lean : FsPath) => atArg xs 5 (fun (graph : FsPath) => atArg xs 6 (fun (wasm : FsPath) => atArg xs 0 (fun (repo : FsPath) => atArg xs 1 (fun (rr : FsPath) => atArg xs 2 (fun (home : FsPath) => atArg xs 3 (fun (vendor : FsPath) => arg xs 7 (fun (dest : Bytes) => fresh dest (rangeTools (pair repo (pair rr (pair home vendor))) dest (fun (w : Work) => k (pair w (pair lean (pair graph wasm)))))))))))))
+
+def runC : Context6 -> Bytes -> Text -> Text -> Bytes -> (Bytes -> Action) -> Action := fun (c : Context6) (dir : Bytes) (label mode : Text) (input : Bytes) (k : Bytes -> Action) => invoke dir label dir (cons (localFile c "build/m6") (wordsOf mode)) input (quietGates dir label k)
+def requireEmpty : Bytes -> Text -> Action -> Log -> Action := fun (dir : Bytes) (label : Text) (next : Action) (log : Log) => gate dir label tool (fun (out : Bytes) (_ : Text) => checkThen (boolAnd (bytesEq out b"") (bytesEq (standardError log) b"")) tool label next) log
+def guestCheck : Context6 -> Bytes -> Text -> Bytes -> Action -> Action := fun (c : Context6) (dir : Bytes) (label : Text) (src : Bytes) (next : Action) => (fun (file : Bytes) => save file src (invoke dir label dir (cons (compiler6 c) (cons b"check" (cons file nil))) b"" (quietGates dir label (fun (out : Bytes) => checkThen (bytesEq out b"ok\n") tool label next)))) (child dir "{label}.lang")
+
+-- A single snapshot supplies the calls, expected table, windows and request.
+def Terms : Type 0 := Prod Bytes (Prod Bytes (Prod Bytes Text))
+def callsOf : Terms -> Bytes := first
+def gatesOf : Terms -> Bytes := fun (s : Terms) => first (second s)
+def windowsOf : Terms -> Bytes := fun (s : Terms) => first (second (second s))
+def requestOf : Terms -> Text := fun (s : Terms) => second (second (second s))
+def termsPacket : Terms -> Bytes := fun (s : Terms) => packetOf (cons (callsOf s) (cons (gatesOf s) (cons (windowsOf s) nil)))
+def nativeClaim : Terms -> Bytes := fun (s : Terms) => bytesConcat (textToBytes "{textTrim (decode (gatesOf s))}\n--\n") (windowsOf s)
+def validRequest6 : Bytes -> Option Text := fun (raw : Bytes) => option none (fun (s : Text) => boolIf (boolAnd (boolNot (textEq s "")) (boolAnd (textEndsWith "\n" s) (boolAnd (textEq s (textReplace "\r" "" s)) (option true (fun (_ : Nat) => false) (textFind "\u{0}" s))))) (some s) none) (bytesToText raw)
+def loadTerms : Context6 -> (Terms -> Action) -> Action := fun (c : Context6) (k : Terms -> Action) => read (fixture6 c "calls") 330 (fun (calls : Bytes) => read (fixture6 c "required.tsv") 360 (fun (expected : Bytes) => read (fixture6 c "windows.tsv") 1024 (fun (windows : Bytes) => read (fixture6 c "request.txt") 4096 (fun (raw : Bytes) => option (fail stale "invalid request") (fun (request : Text) => k (pair calls (pair expected (pair windows request)))) (validRequest6 raw)))))
+def SourceFiles : Type 0 := Prod Bytes Bytes
+def sourceFiles : Context6 -> (SourceFiles -> Action) -> Action := fun (c : Context6) (k : SourceFiles -> Action) => read (fixture6 c "range.rs") 8192 (fun (rs : Bytes) => read (fixture6 c "Range.lean") 8192 (fun (le : Bytes) => k (pair rs le)))
+def Harness : Type 0 := Prod Bytes Bytes
+def loadHarness : Context6 -> (Harness -> Action) -> Action := fun (c : Context6) (k : Harness -> Action) => read (fixture6 c "Harness.rs") 8192 (fun (rs : Bytes) => read (fixture6 c "Harness.lean") 8192 (fun (le : Bytes) => k (pair rs le)))
+def Sources : Type 0 := Prod SourceFiles (Prod Harness (Prod Terms Bytes))
+def brokenFiles : Sources -> SourceFiles := first
+def harnessOf : Sources -> Harness := fun (s : Sources) => first (second s)
+def termsOf : Sources -> Terms := fun (s : Sources) => first (second (second s))
+def guestOf : Sources -> Bytes := fun (s : Sources) => second (second (second s))
+def harnessDigest6 : Harness -> Sha256Digest := fun (h : Harness) => sha256 (pack6 (first h) (second h))
+def harnessId : Sources -> Text := fun (s : Sources) => pinText (harnessDigest6 (harnessOf s))
+def sourceId : Sources -> Text := fun (s : Sources) => stamp (pack6 (first (brokenFiles s)) (second (brokenFiles s)))
+def loadSources : Context6 -> (Sources -> Action) -> Action := fun (c : Context6) (k : Sources -> Action) => sourceFiles c (fun (files : SourceFiles) => loadHarness c (fun (h : Harness) => loadTerms c (fun (terms : Terms) => read (localFile c "targets/range.lang") 65536 (fun (guest : Bytes) => k (pair files (pair h (pair terms guest)))))))
+
+def termsTest : Terms := pair b"calls\n" (pair b"gates" (pair b"windows" "request\n"))
+def termsOrder : Path (Prod Bytes Bytes) (pair (termsPacket termsTest) (nativeClaim termsTest)) (pair b"6:calls\n5:gates7:windows" b"gates\n--\nwindows") := refl
+def requestChecks6 : Path (List (Option Text)) (map validRequest6 (cons b"ok\n" (cons b"" (cons b"ok" (cons b"ok\r\n" (cons b"\xff\n" nil)))))) (cons (some "ok\n") (cons none (cons none (cons none (cons none nil))))) := refl

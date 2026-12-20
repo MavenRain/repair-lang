@@ -1,0 +1,4 @@
+-- A Boolean expression belongs to the specific guard's context.
+def wrongScope6 : (p : Program rust) -> (a b : Context rust p) ->
+  Replacement rust p a cmpEq -> Replacement rust p b cmpEq :=
+  fun p a b x => x

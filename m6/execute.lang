@@ -1,0 +1,13 @@
+-- The Lean commands compile Range first. Only that module is remapped
+-- when checking the fixed harness and the two concrete propositions.
+def leanFlags : List Bytes := wordsOf "-j1 -M 2048 -t 0 -DwarningAsError=true"
+def runLean : Context6 -> List Bytes -> List Bytes := fun (c : Context6) (args : List Bytes) => cons (leanCompiler c) (listAppend leanFlags args)
+def leanModule : Bytes -> Bytes := fun (dir : Bytes) => child dir "Range.olean"
+def leanFile : Bytes -> Bytes := fun (dir : Bytes) => child dir "Range.lean"
+def buildLean : Bytes -> List Bytes := fun (dir : Bytes) => cons b"-R" (cons dir (cons b"-o" (cons (leanModule dir) (cons (leanFile dir) nil))))
+def setupText : Bytes -> Text := fun (dir : Bytes) => "\{\"name\":\"Check\",\"isModule\":false,\"importArts\":\{\"Range\":[[{jsonPrint (jsonText (decode (leanModule dir)))}],[]]},\"dynlibs\":[],\"plugins\":[],\"options\":\{}}"
+def boundImport : Path Text (setupText b"/a") "\{\"name\":\"Check\",\"isModule\":false,\"importArts\":\{\"Range\":[[\"/a/Range.olean\"],[]]},\"dynlibs\":[],\"plugins\":[],\"options\":\{}}" := refl
+
+def noAxioms : Bytes := b"'Review.connected' does not depend on any axioms\n'Review.verdict' does not depend on any axioms\n"
+def agreeNative : Bytes -> Bytes -> Bytes -> Bool := fun (trace rust lean : Bytes) => boolAnd (requireReview trace rust) (bytesEq lean (bytesConcat trace noAxioms))
+def bridgeTests : Path (List Bool) (cons (agreeNative b"x" b"x" (bytesConcat b"x" noAxioms)) (cons (agreeNative b"x" b"y" (bytesConcat b"x" noAxioms)) (cons (agreeNative b"x" b"x" b"x") (cons (agreeNative b"" b"" noAxioms) nil)))) (cons true (cons false (cons false (cons false nil)))) := refl

@@ -1,0 +1,5 @@
+-- The M4 reader checks the full u32 signature before consuming a word.
+def rangeProbe : PrepareInput -> SelectInput -> ReadPoint -> Text -> Text -> Probe := fun (prepare : PrepareInput) (select : SelectInput) (call : ReadPoint) (g l : Text) => selectedPoint call (select (prepare g l) lStrict "counter::route")
+def rangeSelection : (prepare : PrepareInput) -> (select : SelectInput) -> (call : ReadPoint) -> (g l : Text) -> Path Probe (rangeProbe prepare select call g l) (selectedPoint call (select (prepare g l) lStrict "counter::route")) := fun (prepare : PrepareInput) (select : SelectInput) (call : ReadPoint) (g l : Text) => refl
+
+def rangeActual : Entry := entryOf 2097482 0 (runIssueObserver (rangeProbe lPrepare lSelect lObserve)) onReadingInterrupt

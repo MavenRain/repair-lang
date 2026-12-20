@@ -1,5 +1,187 @@
 # Validation
 
+## S14 coordinated Rust and Lean repair
+
+Run the [M6 commands](M6.md#reproduce) on a fresh private checkout.
+Use the [shared tools](../PIN) and the [M6 pins](../m6/PIN).
+The authored source pair has one root, two guards and a third helper
+of the same shape outside the dependency closure. M5's result is
+unchanged. This case earns no benchmark credit. No model ran during
+synthesis or validation.
+
+### Inputs and source binding
+
+The compiled graph fixture at `f60c998` came from `0e3bbea`. In a
+separate checkout both graph test modes passed 10 of 10 cases. Lean
+4.33.1 reproduced seven compiled files for Base, Main and Legacy,
+including the server and private portions. The fixture graph had
+three modules, 118 symbols, 745 symbol edges, 351 call edges and
+47 external symbols. This checks graph extraction only. The M6
+module was compiled separately for every source pair.
+
+A wrong approval stopped with `stale-input` before the baseline.
+The live and replay packets both matched the reviewed bytes.
+The [adapter tests](../test/s14/adapter.c) exercise the schedule,
+stale source and revision, overlap, type, binding and report checks.
+The four [guest refusals](../test/s14/refuse/) gave `TYPE_MISMATCH`
+for the wrong revision, type, subtree or scope.
+The [locator tests](../test/s14/Bindings.lean) matched the original
+sites and refused nine changes to the graph, import, signature or
+syntax. The separate harness tests checked the pending fifth height.
+
+### Results
+
+The control missed entry at (1,1), (2,2) and `(u32::MAX,u32::MAX)`.
+It also went past the endpoint from (3,2). Ordinal 35 changed
+`initial` from `>` to `>=` and `further` from `>=` to `>` in both
+files. The original and all ten single-site changes failed. Of 25
+two-site changes, 24 failed. Only plan 35 passed. Both patched
+files preserved the spare helper, comments and all bytes outside
+those tokens. The generated plan was 3097 bytes and the diff 874.
+
+Each plan had 15 decision pairs and eight bounded walks. All 36
+plans, candidates, observation digests and records were distinct.
+The repair evaluator and Wasmtime agreed on 540 calls per table
+and on the four out-of-domain refusals in each run. LLBC, the native
+Rust harness, the Lean module and the repair guest agreed on the shared
+observations. The Lean kernel checked both named finite results
+with no axioms. The 35 counterexamples are refutations on this
+domain. No row was unresolved. The unique match required no
+abstention. General equivalence remains open. Multi-site S7 roles
+are unsupported.
+
+Across the table, 351 of 540 pairs and 165 of 288 walks disagreed
+with the request. The rejected plans missed two to 14 pairs each.
+Plan 31 used `>=` for entry and `!=` for continuation. It passed
+all eight walks. It still set the continuation bit for four
+inputs below the limit, including (2,3). A walk starting there
+makes no visits. Checking the decisions separately exposed this
+error.
+
+[Independent Rust tests](../test/s14/Independent.rs) used interval
+length at 65,536 byte pairs and 121 boundary pairs. They compared
+the prefix through a possible fifth visit on the byte pairs and 80
+more inputs, counting repeats. All three tests failed on the
+original and passed on both re-applied patches.
+The [separate Lean theorem](../test/s14/Independent.lean)
+proves both result bits for arbitrary UInt32 inputs on the repaired
+source. It uses `propext`, `Classical.choice` and `Quot.sound`.
+Kernel reduction refuted the original at (65536,65536). The theorem
+does not cover Rust, full walks or extraction.
+
+### Replay and cost
+
+Three earlier comparisons exhausted the Errand interpreter arena.
+One attempt timed out in the Lean locator at row 0. A fifth
+replay rejected the root directory argument of a scalar worker.
+The driver now runs each group of scalar checks and the final
+comparison in separate processes. It checks both directory
+arguments against their exact locations in each run. The five
+failed attempts took 4038.05 seconds elapsed and 1345.57 CPU
+seconds, with peak RSS 1799274496 bytes. None earned a replay
+verdict. The 180-second command limit and both proof obligations
+stayed fixed.
+
+The measurements below are individual runs on one host. Clock
+and CPU times are in seconds from `time -l`. RSS is the highest
+process peak in bytes. Search and replay include all tool starts,
+the control, the 36 candidates, application and recheck. The
+separate tests and proof backends ran outside those passes.
+
+| Run | Elapsed | User | System | RSS |
+|---|---:|---:|---:|---:|
+| Review | 91.37 | 25.86 | 7.15 | 107659264 |
+| Search | 875.93 | 192.97 | 146.79 | 1794113536 |
+| Replay | 488.53 | 171.04 | 111.09 | 1800110080 |
+| Independent tests on search | 9.34 | 0.92 | 1.32 | 419250176 |
+| Independent tests on replay | 1.71 | 0.78 | 0.37 | 422428672 |
+
+The completed replay repeated all 36 plans and matched the table,
+selection, sources, diff, compiled Lean module and receipts. Of
+1875 search records and 1945 replay records, 38 per run had
+exit 1. These were the control, 35 rejected guest checks and two
+commands producing diffs. Every other exit was zero. A separate
+build of `langc` reproduced the codes and both streams for all 38
+guest files on each side. A second count from raw streams confirmed
+the mismatch totals. Rebuilding from names and original source text
+matched all 152 Rust and Lean files across the two runs. Changing
+one untouched comment in a test copy caused a refusal.
+
+The exact digests apply to this tool and path profile. Review the
+inputs again in a new checkout. Compare the two runs from that
+checkout.
+
+| Artifact | SHA-256 |
+|---|---|
+| `review.txt` | `7cfebbe0fcc9237b037060fe031253921c9d57013306a2eebb61d38ddc5591f0` |
+| `selected.json` | `d332ff8c39b9fd0c7f2b5dabb1ed89278c66416cffe0db26271ca46d700e58a7` |
+| `selected.diff` | `d6a161f244ca8911dc71ccd9fa06d8dc7e507ed0c17ea2c3bbb641b77dbef3cd` |
+| `comparison.tsv` | `989509e483b1db0447a00cfe7c3692aaff664e69d669b10d0bff9c0708d4b02f` |
+| `selected/patched/Range.olean` | `7663502c94d8d7cc24421fe570a26f4b403b8b7de4e8346942cd4e6c6f0c3e51` |
+
+These digests record the completed validation run prior to post-review
+hardening of wire framing, close-time manifest regeneration, locator
+checks and replay checks. Review and compare fresh runs in your checkout.
+
+The selected guest checked 80 definitions and 11 proofs in store
+format 1. Two builds verified the snapshot. Updating the same store
+with row 0 returned `ALIAS_CONFLICT`. The snapshots before and
+after that refusal were byte-identical.
+
+### Execution proofs and limits
+
+The evaluator and Wasmtime returned 2 for `rangeGate 0 1 2 2`.
+The reviewed requirement at (2,2) is 1. This frame shows that a
+valid proof of execution can record a wrong decision. Both returned
+4 for `rangeGate 6 0 0 0`, the refusal for an invalid first tag.
+Fresh [S8](STARK.md) and [S9](LIGERO.md) proofs for each frame
+verified against separately saved pins. The verifiers agreed on
+claim and verdict. Each pair passed 23 negative controls.
+All four indexes are spent. The proofs were 14,869,952
+bytes for STARK and 3,975,424 for Ligero. Across the two pairs,
+peak RSS was 218,808,320 bytes.
+
+| Frame | Ligero prove / verify (s) | STARK prove / verify (s) |
+|---|---:|---:|
+| Decision | 17.33 / 0.69 | 32.21 / 0.34 |
+| Invalid tag | 8.24 / 0.66 | 44.55 / 0.29 |
+
+The S7 checks used new recordings before and after the tool
+manifest changed. All four S7 indexes are spent. The final pair
+matched 42 frames, 21 engine calls and six candidates. The paired
+check passed 23 refusals, the public checks 36 for STARK and 53
+for Ligero, and both private checks 21 each. Ligero took 4.59 s to
+prove and 0.53 s to verify. STARK took 14.90 s and 0.41 s. Peak
+RSS across the final proof and control runs was 1051787264 bytes.
+
+These checks establish execution of the indexed computations.
+The compiler, recorder, source adapters, toolchain, retained pins,
+private traces and the interpretation of observations remain in
+their [respective trust boundaries](EXECUTION.md).
+
+### Regression checks
+
+Clean builds passed `make check` and `make check-sanitize` with
+and without the parser vendor. The portable build skipped the
+parser-dependent cases. Each pair reported 48 checks and included
+the four guest refusals and 14 malformed word controls.
+
+The S6 and S7 searches, Wasmtime comparison, M3 transfer,
+M4 full and partial cases and links passed. All 693 records
+matched their stream digests. The 74 nonzero exits reproduced
+the earlier refutations and diffs. M4 kept the partial case open
+at (0,2). Direct guest checks matched all 154 earlier M4 and M5
+compiler outcomes. We did not rerun the M5 cohorts.
+
+The M2 case suite reproduced nine expected refusals in 219
+records. The offline survey and the survey with frozen
+CodeRankEmbed-Q8 vectors each verified 282 records. Both ranked
+the file first on 9/10, the definition on 8/10 and the exact node
+on 8/10. At cutoffs three and five each score was 9/10. Ranking
+declined 2/10 and repair declined 7/10. The separate plant scored
+1/1 throughout. Both link checks matched six edits and their
+candidate bytes across four passes.
+
 ## S13 held-out Telcoin changes
 
 The [local evaluation](M5.md) records the snapshot, protocol,

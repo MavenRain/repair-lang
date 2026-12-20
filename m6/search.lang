@@ -1,0 +1,31 @@
+-- One unchanged pair, ten single edits and twenty-five double edits.
+def slots6 : List Nat := fold (fun (xs : List Nat) => listAppend xs (cons (listLen xs) nil)) nil 36
+def enumerated6 : Path (List Nat) slots6 (listAppend positions (cons 6 (cons 7 (cons 8 (cons 9 (cons 10 (cons 11 (cons 12 (cons 13 (cons 14 (cons 15 (cons 16 (cons 17 (cons 18 (cons 19 (cons 20 (cons 21 (cons 22 (cons 23 (cons 24 (cons 25 (cons 26 (cons 27 (cons 28 (cons 29 (cons 30 (cons 31 (cons 32 (cons 33 (cons 34 (cons 35 nil))))))))))))))))))))))))))))))) := refl
+def editCount6 : Nat -> Int := fun (n : Nat) => boolIf (intEq (natToInt n) 0) 0 (boolIf (intLe (natToInt n) 10) 1 2)
+def editBuckets : Path (List Int) (map editCount6 (cons 0 (cons 1 (cons 10 (cons 11 (cons 35 nil)))))) (cons 0 (cons 1 (cons 1 (cons 2 (cons 2 nil))))) := refl
+
+def Resolution6 : Type 0 := Sum Unit (Sum Trial Unit)
+def unsolved6 : Resolution6 := inl unit
+def solved6 : Trial -> Resolution6 := fun (t : Trial) => inr (inl t)
+def ambiguous6 : Resolution6 := inr (inr unit)
+def resolve6 : List Trial -> Resolution6 := fun (ts : List Trial) => (fun (xs : List Trial) => option unsolved6 (fun (t : Trial) => boolIf (sizeIs Trial 1 xs) (solved6 t) ambiguous6) (listGet xs 0)) (winners ts)
+def alsoPassed6 : Trial := trialTest6 "other" b"bytes" observed b"proof"
+def decisions6 : Path (List Resolution6) (cons (resolve6 (cons otherTrial6 nil)) (cons (resolve6 (cons otherTrial6 (cons testTrial6 nil))) (cons (resolve6 (cons testTrial6 (cons otherTrial6 (cons alsoPassed6 nil)))) nil))) (cons unsolved6 (cons (solved6 testTrial6) (cons ambiguous6 nil))) := refl
+
+def replayTrial : Trial -> Trial -> Bool := fun (x y : Trial) => boolAnd (sameRow (first x) (first y)) (boolAnd (bytesEq (vote x) (vote y)) (boolAnd (textEq (opText x) (opText y)) (bytesEq (readings x) (readings y))))
+def otherRecord6 : Trial := trialTest6 "op" b"pair" observed b"second"
+def sameProof6 : Path (List Bool) (map (replayTrial testTrial6) (cons testTrial6 (cons otherTrial6 (cons alsoPassed6 (cons otherRecord6 nil))))) (cons true (cons false (cons false (cons false nil)))) := refl
+
+def rowPath : Bytes -> Nat -> Bytes := fun (root : Bytes) (i : Nat) => child root "row-{decimal i}"
+def planInt : Json -> Text -> Int := fun (j : Json) (name : Text) => option -1 (fun (i : Int) => i) (jsonAsInt (field j name))
+def planMeta : Text -> Nat -> Json -> Bool := fun (revision : Text) (i : Nat) (j : Json) => boolAnd (textEq (string j "schema") "repair-m6-v1") (boolAnd (textEq (string j "revision") revision) (boolAnd (intEq (planInt j "ordinal") (natToInt i)) (boolAnd (intEq (planInt j "cost") (editCount6 i)) (intEq (planInt j "support") 0))))
+def expectedPlan : Text -> Nat -> Text -> Bool := fun (revision : Text) (i : Nat) (plan : Text) => resultCase JsonErr Json Bool (fun (_ : JsonErr) => false) (planMeta revision i) (jsonParse plan)
+def nextPlan6 : Origin6 -> Nat -> Batch -> Batch := fun (s : Origin6) (i : Nat) (tail : Batch) (k : List Trial -> Action) => (fun (dir : Bytes) => fresh dir (propose6 s dir i (fun (x : Candidate6) => checkThen (expectedPlan (revisionOf (first s)) i (decode (plan6 x))) stale "rank or revision" (inspectPair s dir x (fun (t : Trial) => tail (fun (ts : List Trial) => k (cons t ts))))))) (rowPath (baseDir (contextOf (first s))) i)
+def allPairs6 : Origin6 -> Batch := fun (s : Origin6) => fold (nextPlan6 s) (fun (k : List Trial -> Action) => k nil) slots6
+def status6 : Trial -> Text := fun (t : Trial) => boolIf (passed (verdict t)) "checked-example" "counterexample"
+def rowLine6 : List Trial -> Nat -> Text -> Text := fun (ts : List Trial) (i : Nat) (tail : Text) => option "missing\n" (fun (t : Trial) => "{decimal i}\t{intToText (editCount6 i)}\t{syntaxKey6 t}\t{pinText (candidateKey t)}\t{stamp (readings t)}\t{recordKey6 t}\t{status6 t}\n{tail}") (listGet ts i)
+def comparison6 : List Trial -> Text := fun (ts : List Trial) => "ordinal\tcost\tplan\tcandidate\tobservations\trecord\tresult\n{fold (rowLine6 ts) "" slots6}"
+def finishTable6 : Origin6 -> Trial -> (List Trial -> Action) -> List Trial -> Action := fun (s : Origin6) (base : Trial) (k : List Trial -> Action) (ts : List Trial) => checkThen (sizeIs Trial 36 ts) exhausted "incomplete table" (checkThen (option false (replayTrial base) (listGet ts 0)) stale "unchanged control" (storeText (baseDir (contextOf (first s))) "comparison.tsv" (comparison6 ts) (k ts)))
+def Preflight6 : Type 0 := Origin6 -> Trial -> Action
+def preflight6 : Review6 -> Preflight6 -> Action := fun (r : Review6) (k : Preflight6) => (fun (dir : Bytes) => fresh dir (reportPair r dir (brokenFiles (frozenSources r)) (fun (p : Reporting) => (fun (s : Origin6) => propose6 s dir 0 (fun (x : Candidate6) => checkThen (originalOnly r x) stale "changed baseline" (screenPlan r dir (plan6 x) (fun (screen : Screen6) => recordPair s dir x screen p (fun (t : Trial) => checkThen (boolNot (passed (verdict t))) stale "no initial counterexample" (k s t)))))) (pair r (located6 p))))) (child (baseDir (contextOf r)) "baseline")
+def search6 : Origin6 -> Trial -> Batch := fun (s : Origin6) (base : Trial) (k : List Trial -> Action) => order6 s (allPairs6 s (finishTable6 s base k))

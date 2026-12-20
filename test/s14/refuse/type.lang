@@ -1,0 +1,4 @@
+-- A Boolean edit cannot replace one of the u32 arguments.
+def wrongType6 : (p : Program lean) -> (a : Context lean p) ->
+  (x : PlanInputs lean p a cmpGt) -> Location lean p a (m0U32 lean) :=
+  fun p a x => first x

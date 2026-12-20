@@ -1,0 +1,3 @@
+-- The body configuration is fixed. Even a change of source index is fatal.
+def wrongRevision6 : (p q : Program lean) -> Coordinated lean p -> Coordinated lean q :=
+  fun p q edits => edits

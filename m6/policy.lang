@@ -1,0 +1,31 @@
+-- Errors in selection, observation or the first law never refute a plan.
+def edgeTo : Text -> Json -> Bool := fun (name : Text) (edge : Json) => boolAnd (textEq (string edge "caller") "counter::route") (boolAnd (textEq (string edge "callee") "counter::{name}") (boolAnd (textEq (string edge "dispatch") "static") (option false (fun (x : Bool) => x) (jsonAsBool (field edge "direct")))))
+def bothEdges : List Json -> Bool := fun (edges : List Json) => boolAnd (sizeIs Json 2 edges) (boolAnd (option false (edgeTo "further") (listGet edges 0)) (option false (edgeTo "initial") (listGet edges 1)))
+def graphCheck : Json -> Bool := fun (j : Json) => boolAnd (option false (sizeIs Json 0) (jsonAsArray (field j "external_symbols"))) (option false bothEdges (jsonAsArray (field (field j "call_graph") "edges")))
+def strictEdges : Bytes -> Bool := fun (data : Bytes) => resultCase JsonErr Json Bool (fun (_ : JsonErr) => false) graphCheck (jsonParse (decode data))
+def edgeSample : Text -> Text -> Text := fun (dest dispatch : Text) => "\{\"caller\":\"counter::route\",\"callee\":\"counter::{dest}\",\"direct\":true,\"dispatch\":\"{dispatch}\"}"
+def twoCalls : Text -> Text -> Text -> Bytes := fun (dest dispatch unknown : Text) => textToBytes "\{\"external_symbols\":[{unknown}],\"call_graph\":\{\"edges\":[{edgeSample dest dispatch},{edgeSample "initial" "static"}]}}"
+def knownCalls : Path (List Bool) (map strictEdges (cons (twoCalls "further" "static" "") (cons (twoCalls "further" "dynamic" "") (cons (twoCalls "initial" "static" "") (cons (twoCalls "further" "static" "1") (cons b"[]" nil)))))) (cons true (cons false (cons false (cons false (cons false nil))))) := refl
+
+def mismatchPrefix : Text := "langc: PATH_END: againstRequest: the path at i1 is "
+def requestMismatch : Bytes -> Bool := fun (err : Bytes) => option false (fun (s : Text) => boolAnd (textEndsWith "\n" s) (boolAnd (textStartsWith mismatchPrefix s) (boolAnd (sizeIs Text 1 (textLines s)) (boolAnd (textEq s (textReplace "\r" "" s)) (boolNot (textEq s "{mismatchPrefix}\n")))))) (bytesToText err)
+def lawCode : Nat -> Bytes -> Bytes -> Assessment := fun (rc : Nat) (out err : Bytes) => boolIf (boolAnd (intEq (natToInt rc) 0) (boolAnd (bytesEq out b"ok\n") (bytesEq err b""))) (checked observed) (boolIf (boolAnd (intEq (natToInt rc) 1) (boolAnd (bytesEq out b"") (requestMismatch err))) (checked counterexample) (failed tool))
+def lawStatus : ProcResult -> Assessment := fun (pr : ProcResult) => fold lawCode (fun (_ : Nat) (_ _ : Bytes) => failed tool) (fun (_ : FsErr) => failed tool) (fun (_ _ : Bytes) => failed exhausted) (failed exhausted) pr
+def mismatch : Bytes := b"langc: PATH_END: againstRequest: the path at i1 is pair ...\n"
+def brokenBridge : Bytes := b"langc: PATH_END: connectedGuards: the path at i1 is pair ...\n"
+def mismatchNoLf : Bytes := b"langc: PATH_END: againstRequest: the path at i1 is pair ..."
+def mismatchCrLf : Bytes := b"langc: PATH_END: againstRequest: the path at i1 is pair ...\r\n"
+def mismatchEmpty : Bytes := b"langc: PATH_END: againstRequest: the path at i1 is \n"
+def exitsOfLaws : List ProcResult := cons (procExited 0 b"ok\n" b"") (cons (procExited 1 b"" mismatch) (cons (procExited 1 b"" brokenBridge) (cons (procExited 1 b"" mismatchNoLf) (cons (procExited 1 b"" mismatchCrLf) (cons (procExited 1 b"" mismatchEmpty) (cons (procExited 0 b"ok\n" mismatch) (cons (procExited 1 b"ok\n" mismatch) (cons (procTimedOut b"" mismatch) (cons procOver nil)))))))))
+def namedLawOnly : Path (List Assessment) (map lawStatus exitsOfLaws) (cons (checked observed) (cons (checked counterexample) (cons (failed tool) (cons (failed tool) (cons (failed tool) (cons (failed tool) (cons (failed tool) (cons (failed tool) (cons (failed exhausted) (cons (failed exhausted) nil)))))))))) := refl
+
+def requireReview : Bytes -> Bytes -> Bool := fun (review approved : Bytes) => boolAnd (boolNot (bytesEq review b"")) (bytesEq review approved)
+def freezeCheck : Path (List Bool) (cons (requireReview b"terms" b"terms") (cons (requireReview b"terms" b"other") (cons (requireReview b"" b"") nil))) (cons true (cons false (cons false nil))) := refl
+
+def frameBytes6 : Bytes -> Bytes := fun (b : Bytes) => bytesConcat (textToBytes "{decimal (bytesLen b)}:") b
+def pack6 : Bytes -> Bytes -> Bytes := fun (a b : Bytes) => bytesConcat (frameBytes6 a) (frameBytes6 b)
+def packetOf : List Bytes -> Bytes := fun (xs : List Bytes) => fold (fun (x acc : Bytes) => bytesConcat (frameBytes6 x) acc) b"" xs
+def takeFrame6 : Bytes -> Option (Prod Bytes Bytes) := fun (data : Bytes) => option none (fun (s : Text) => option none (fun (colon : Nat) => (fun (head : Text) => option none (fun (n : Int) => option none (fun (start : Nat) => option none (fun (stop : Nat) => boolIf (boolAnd (intLe 0 n) (boolAnd (textEq head (intToText n)) (intLe (natToInt stop) (natToInt (bytesLen data))))) (some (pair (bytesSlice data start stop) (bytesSlice data stop (bytesLen data)))) none) (intToNat (intAdd (natToInt start) n))) (intToNat (intAdd (natToInt colon) 1))) (textToInt head)) (textSlice s 0 colon)) (textFind ":" s)) (bytesToText data)
+def unpack6 : Bytes -> Option (Prod Bytes Bytes) := fun (data : Bytes) => option none (fun (firstPair : Prod Bytes Bytes) => option none (fun (secondPair : Prod Bytes Bytes) => boolIf (bytesEq (second secondPair) b"") (some (pair (first firstPair) (first secondPair))) none) (takeFrame6 (second firstPair))) (takeFrame6 data)
+def fixedPacket : Path (Prod Bytes Bytes) (pair (packetOf (cons b"a\n" (cons b"b\nM5\nc" (cons b"" nil)))) (pack6 b"a" b"b")) (pair b"2:a\n6:b\nM5\nc0:" b"1:a1:b") := refl
+def frameRoundtrip : Path (List (Option (Prod Bytes Bytes))) (map unpack6 (cons (pack6 b"a\nM5\nb" b"c") (cons b"0:0:" (cons b"00:0:" (cons b"1:a1:b1:c" (cons b"5:ab" (cons b"-1:a0:" (cons b"1:a" nil)))))))) (cons (some (pair b"a\nM5\nb" b"c")) (cons (some (pair b"" b"")) (cons none (cons none (cons none (cons none (cons none nil))))))) := refl

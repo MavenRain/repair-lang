@@ -1,0 +1,11 @@
+Visit each positive height from n down to the positive lower bound.
+Never request zero. Reject an empty interval before the first request.
+For a completed height, report whether to request its predecessor even
+if entry at that height would have failed. Keep both decisions separate.
+
+Bit 0 means start. Bit 1 means continue. All other bits are zero.
+Observe route(n, limit) on the 15 ordered pairs in calls. On the first
+eight, return the first four visits and the next height if one remains.
+Decide entry once. Only consult the second bit after each visit.
+Assume unsigned 32-bit arguments, no hidden state, and successful visits.
+The two direct leaf predicates are writable. Preserve every other byte.

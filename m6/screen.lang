@@ -1,0 +1,47 @@
+-- Screen against the frozen duties first. Keep a concrete witness for
+-- each disagreement. Native comparison still runs on a rejected row.
+def Answer6 : Type 0 := Result Reason Bits6
+def scalarReading : Bytes -> Answer6 := fun (out : Bytes) => option (resErr Reason Bits6 tool) (fun (bits : Bits6) => boolIf (bytesEq (bitCode6 bits) out) (resOk Reason Bits6 bits) (resErr Reason Bits6 tool)) (bits6 (textTrim (decode out)))
+def readingOf : ProcResult -> Answer6 := fun (pr : ProcResult) => resultCase Reason Bytes Answer6 (resErr Reason Bits6) scalarReading (gateResult pr)
+def answers6 : List ProcResult := cons (procExited 0 b"2\n" b"") (cons (procExited 0 b"4\n" b"") (cons (procExited 0 b"02\n" b"") (cons (procExited 0 b"1" b"") (cons (procExited 0 b"1\n" b"x") (cons procOver nil)))))
+def readReturned : Path (List Answer6) (map readingOf answers6) (cons (resOk Reason Bits6 (pair false true)) (cons (resErr Reason Bits6 tool) (cons (resErr Reason Bits6 tool) (cons (resErr Reason Bits6 tool) (cons (resErr Reason Bits6 tool) (cons (resErr Reason Bits6 exhausted) nil)))))) := refl
+
+def Screen6 : Type 0 := Prod Bytes Bytes
+def empty6 : Screen6 := pair b"" b""
+def pointText : RoutePoint -> Text := fun (p : RoutePoint) => "{intToText (first p)},{intToText (second p)}"
+def addCall : Call6 -> Bits6 -> Screen6 -> Screen6 := fun (req : Call6) (bits : Bits6) (tail : Screen6) => (fun (key : Text) (seen need : Bytes) => pair (bytesConcat (textToBytes "{key}\t{decode seen}") (first tail)) (boolIf (bytesEq seen need) (second tail) (bytesConcat (textToBytes "{key}\t{textTrim (decode need)}\t{decode seen}") (second tail)))) (pointText (first req)) (bitCode6 bits) (bitCode6 (second req))
+def keptRows : Screen6 := addCall (pair (pair 1 1) (pair true false)) (pair false false) (addCall (pair (pair 2 0) (pair true true)) (pair true true) (addCall (pair (pair 3 2) (pair true true)) (pair true false) empty6))
+def keepDifferences : Path Screen6 keptRows (pair b"1,1\t0\n2,0\t3\n3,2\t1\n" b"1,1\t1\t0\n3,2\t3\t1\n") := refl
+
+def consistent6 : Screen6 -> Bytes -> Bytes -> Verdict -> Bool := fun (s : Screen6) (need seen : Bytes) (v : Verdict) => boolAnd (boolEq (passed v) (requireReview need seen)) (boolEq (passed v) (bytesEq (second s) b""))
+def agreeing6 : Screen6 := pair b"1,1\t1\n" b""
+def screened6 : Path (List Bool) (cons (consistent6 agreeing6 b"yes" b"yes" observed) (cons (consistent6 keptRows b"yes" b"no" counterexample) (cons (consistent6 keptRows b"yes" b"no" observed) (cons (consistent6 keptRows b"yes" b"yes" observed) (cons (consistent6 agreeing6 b"yes" b"no" counterexample) nil))))) (cons true (cons true (cons false (cons false (cons false nil))))) := refl
+
+def ScreenStep : Type 0 := (Screen6 -> Action) -> Action
+-- Run the thirty scalar calls for one plan in a separate arena.
+def screenCommand6 : Context6 -> FsPath -> List Bytes := fun (c : Context6) (dir : FsPath) => (fun (t : ScalarTools6) => cons (langc (workspace c)) (cons b"run" (cons (localFile c "build/m6-driver.lang") (cons b"screenM6" (cons (fsPathBytes (first t)) (cons (fsPathBytes (first (second t))) (cons (fsPathBytes (second (second t))) (cons (fsPathBytes dir) nil)))))))) (scalarTools6 c)
+def screenVector6 : (c : Context6) -> (dir : FsPath) -> Path (List Bytes) (screenCommand6 c dir) (cons (langc (workspace c)) (cons b"run" (cons (localFile c "build/m6-driver.lang") (cons b"screenM6" (cons (repoDir (settings (first (workspace c)))) (cons (wasmtime c) (cons (baseDir c) (cons (fsPathBytes dir) nil)))))))) := fun (c : Context6) (dir : FsPath) => refl
+
+def Fields6 : Type 0 := Prod Bytes Bytes
+def screenBytes6 : Fields6 -> Bytes := fun (p : Fields6) => pack6 (first p) (second p)
+def splitScreen6 : Bytes -> Option Fields6 := fun (data : Bytes) => option none (fun (p : Fields6) => boolIf (boolNot (bytesEq (first p) b"")) (some p) none) (unpack6 data)
+def queryExample6 : Fields6 := pair (samplePlan6 ">" ">=") b"1,1\t1\n"
+def sepExample6 : Fields6 := pair b"a\nM5\nb" b"c\nM5\nd"
+def packets6 : List Bytes := cons (screenBytes6 queryExample6) (cons (screenBytes6 sepExample6) (cons (screenBytes6 agreeing6) (cons (screenBytes6 keptRows) (cons (screenBytes6 empty6) (cons (first keptRows) (cons (bytesConcat (screenBytes6 agreeing6) b"1:x") nil))))))
+def screenPackets6 : Path (List (Option Fields6)) (map splitScreen6 packets6) (cons (some queryExample6) (cons (some sepExample6) (cons (some agreeing6) (cons (some keptRows) (cons none (cons none (cons none nil))))))) := refl
+def reasonExit6 : Reason -> ExitCode := fun (why : Reason) => either (fun (a : Sum Unit Unit) => either (fun (_ : Unit) => exitCodeOf 3) (fun (_ : Unit) => exitCodeOf 2) a) (fun (b : Sum Unit (Sum Unit Unit)) => either (fun (_ : Unit) => exitCodeOf 5) (fun (c : Sum Unit Unit) => either (fun (_ : Unit) => exitCodeOf 7) (fun (_ : Unit) => exitCodeOf 6) c) b) why
+def reasonCode6 : Reason -> Nat := fun (why : Reason) => exitCodeNat (reasonExit6 why)
+def screenReasonCodes : Path (List GateOutput) (map (fun (r : Reason) => gateResult (procExited (reasonCode6 r) b"" b"")) (cons stale (cons tool (cons extract (cons unsupported (cons exhausted nil)))))) (cons (noGates stale) (cons (noGates tool) (cons (noGates extract) (cons (noGates unsupported) (cons (noGates exhausted) nil))))) := refl
+def screenFail : Text -> Reason -> Action := fun (stage : Text) (why : Reason) => scriptBind (Result StdioErr Unit) ExitCode (writeStderr (textToBytes "unresolved\t{reasonLabel why}\t{stage}\n")) (fun (_ : Result StdioErr Unit) => scriptPure ExitCode (reasonExit6 why))
+def screenCheck6 : Text -> Bytes -> Bytes -> Action -> Log -> Action := fun (label : Text) (answer warnings : Bytes) (next : Action) (log : Log) => boolIf (sameScalar answer warnings (first log)) next (screenFail label (stageFailure tool (first log)))
+
+def screenCall : ScalarTools6 -> Bytes -> Slot6 -> Call6 -> ScreenStep -> ScreenStep := fun (c : ScalarTools6) (dir : Bytes) (slot : Slot6) (req : Call6) (tail : ScreenStep) (k : Screen6 -> Action) => (fun (label : Text) (args : List Bytes) => invoke dir "eval-{label}" dir (evalPaths6 c args) b"" (fun (log : Log) => resultCase Reason Bits6 Action (screenFail "eval-{label}") (fun (bits : Bits6) => invoke dir "wasm-{label}" dir (wasmPaths6 c args) b"" (screenCheck6 "wasm-{label}" (bitCode6 bits) invokeWarnings (tail (fun (s : Screen6) => k (addCall req bits s))))) (readingOf (first log)))) (pointText (first req)) (scalarArgs slot (first req))
+def screenLine : ScalarTools6 -> Bytes -> Slot6 -> Text -> ScreenStep -> ScreenStep := fun (c : ScalarTools6) (dir : Bytes) (slot : Slot6) (line : Text) (tail : ScreenStep) (k : Screen6 -> Action) => option (screenFail "invalid reviewed point" stale) (fun (req : Call6) => screenCall c dir slot req tail k) (call6 line)
+def keepScreen : Bytes -> (Screen6 -> Action) -> Screen6 -> Action := fun (dir : Bytes) (k : Screen6 -> Action) (s : Screen6) => save (child dir "scalar.tsv") (first s) (save (child dir "counterexamples.tsv") (second s) (k s))
+def returnScreen6 : Screen6 -> Action := fun (s : Screen6) => scriptBind (Result StdioErr Unit) ExitCode (writeStdout (screenBytes6 s)) (resultCase StdioErr Unit Action (fun (_ : StdioErr) => screenFail "screen stdout" tool) (fun (_ : Unit) => success))
+def runScreen6 : ScalarTools6 -> FsPath -> Fields6 -> Action := fun (t : ScalarTools6) (dir : FsPath) (request : Fields6) => option (screenFail "plan grammar" unsupported) (fun (slot : Slot6) => (fun (xs : List Text) => boolIf (sizeIs Text 15 xs) (fold (screenLine t (fsPathBytes dir) slot) (fun (done : Screen6 -> Action) => done empty6) xs returnScreen6) (screenFail "incomplete screen" stale)) (textLines (decode (second request)))) (proposed6 (first request))
+def inputScreen6 : ScalarTools6 -> FsPath -> Action := fun (t : ScalarTools6) (dir : FsPath) => scriptBind (Capped StdioErr Bytes) ExitCode (readStdin 16384) (fun (r : Capped StdioErr Bytes) => fold (fun (data : Bytes) => option (screenFail "screen input" stale) (runScreen6 t dir) (splitScreen6 data)) (screenFail "screen input" exhausted) (fun (_ : StdioErr) => screenFail "screen stdin" tool) r)
+def argsScreen6 : List Bytes -> Action := fun (xs : List Bytes) => boolIf (sizeIs Bytes 4 xs) (atArg xs 0 (fun (repo : FsPath) => atArg xs 1 (fun (wasm : FsPath) => atArg xs 2 (fun (base : FsPath) => atArg xs 3 (inputScreen6 (pair repo (pair wasm base))))))) (screenFail "expected REPO WASMTIME BASE ROW" tool)
+def screenM6 : Entry := entryOf 33554432 0 (scriptBind (List Bytes) ExitCode argv argsScreen6) interrupted
+
+def screenPlan : Review6 -> Bytes -> Bytes -> ScreenStep := fun (r : Review6) (dir plan : Bytes) (k : Screen6 -> Action) => pathOf dir (fun (row : FsPath) => invoke dir "screen" dir (screenCommand6 (contextOf r) row) (screenBytes6 (pair plan (gatesOf (termsOf (frozenSources r))))) (quietGates dir "screen" (fun (raw : Bytes) => option (unresolved dir "screen" stale) (keepScreen dir k) (splitScreen6 raw))))

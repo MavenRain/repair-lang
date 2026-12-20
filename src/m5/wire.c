@@ -73,12 +73,19 @@ M5Status receive(char **fields, size_t count) {
 M5Status append_line(Report *r, const char *fmt, ...) {
   va_list args;
   int n;
+  if (!r || !fmt) return M5_BAD;
   if (r->size > M5_CAP) return M5_LIMIT;
   va_start(args, fmt);
   n = vsnprintf(r->data + r->size, sizeof r->data - r->size, fmt, args);
   va_end(args);
-  if (n < 0) return M5_TOOL;
-  if ((size_t)n > M5_CAP - r->size) return M5_LIMIT;
+  if (n < 0) {
+    r->data[r->size] = 0;
+    return M5_TOOL;
+  }
+  if ((size_t)n > M5_CAP - r->size) {
+    r->data[r->size] = 0;
+    return M5_LIMIT;
+  }
   r->size += (size_t)n;
   return M5_OK;
 }

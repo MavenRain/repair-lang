@@ -156,13 +156,23 @@ build/search.inc: examples/search.lang gen/embed.c
 .PHONY: m1-tools m1-config check-m1 check-m1-sanitize check-m1-live
 m1-config:
 	$(if $(strip $(M1_VENDOR)),,$(error set M1_VENDOR to the Tree-sitter source directory))
+	$(if $(filter 1,$(words $(M1_VENDOR))),,$(error M1_VENDOR must not contain whitespace))
 
 # TinyCC does not implement the GCC pragmas inside Tree-sitter. Compile
 # only the external library separately. Keep CFLAGS on all project code.
-m1-tools: m1-config build/shared.c build/search.inc $(M1_HEADERS)
+ifneq ($(strip $(M1_VENDOR)),)
+build/m1-vendor.o: $(M1_LIB)
+	mkdir -p build
+	$(TCC) -std=c99 $(M1_FLAGS) -r -o $@ $(M1_LIB)
+else
+build/m1-vendor.o: m1-config
+endif
+
+build/m1: build/m1-vendor.o build/shared.c build/search.inc $(M1_HEADERS) $(M1_CHECKER) src/m1/main.c test/s6/site.c test/s6/policy.c
 	$(CC) $(CLANG_FLAGS) $(M1_FLAGS) -DREPAIR_M1_HOST $(M1_CHECKER) src/m1/main.c test/s6/site.c test/s6/policy.c
-	$(TCC) -std=c99 $(M1_FLAGS) -r -o build/m1-vendor.o $(M1_LIB)
-	$(TCC) $(CFLAGS) $(M1_FLAGS) -DREPAIR_M1_HOST -o build/m1 src/m1/main.c $(M1_CHECKER) build/m1-vendor.o
+	$(TCC) $(CFLAGS) $(M1_FLAGS) -DREPAIR_M1_HOST -o $@ src/m1/main.c $(M1_CHECKER) build/m1-vendor.o
+
+m1-tools: m1-config build/m1
 
 check-m1: m1-tools
 	$(TCC) $(CFLAGS) $(M1_FLAGS) -o build/m1-site test/s6/site.c $(M1_SOURCE) build/m1-vendor.o
@@ -200,6 +210,13 @@ else
 skip-m1:
 	@echo "SKIP M1 adapter tests (set M1_VENDOR). Run check-m1-live for Rust extraction and replay."
 check check-sanitize: skip-m1
+endif
+
+ifeq ($(strip $(M1_GRAPH)),)
+.PHONY: skip-graph
+skip-graph:
+	@echo "SKIP graph-dependent Errand checks (set M1_GRAPH): check-m2-errand check-m2-survey check-m2-encode check-m2-compare check-m4-observer check-m6-observer."
+check check-sanitize: skip-graph
 endif
 
 .PHONY: check-m0 check-store check-roundtrip
@@ -342,3 +359,4 @@ include src/m2/build.mk
 include src/m3/build.mk
 include src/m4/build.mk
 include src/m5/build.mk
+include src/m6/build.mk

@@ -1,0 +1,10 @@
+-- A failed tool, another declaration or another diagnostic is a test failure.
+def rejected6 : Text -> ProcResult -> Bool := fun (decl : Text) (pr : ProcResult) => fold (fun (rc : Nat) (out err : Bytes) => boolAnd (intEq (natToInt rc) 1) (boolAnd (bytesEq out b"") (boolAnd (sizeIs Text 1 (textLines (decode err))) (textStartsWith "langc: TYPE_MISMATCH: {decl}: expected a term of type " (decode err))))) (fun (_ : Nat) (_ _ : Bytes) => false) (fun (_ : FsErr) => false) (fun (_ _ : Bytes) => false) false pr
+def denied6 : Bytes := b"langc: TYPE_MISMATCH: wrongTree6: expected a term of type T\n"
+def wrong6 : Bytes := b"langc: TYPE_MISMATCH: wrongScope6: expected a term of type T\n"
+def attempts6 : List ProcResult := cons (procExited 1 b"" denied6) (cons (procExited 1 b"" wrong6) (cons (procExited 1 b"" (bytesConcat denied6 wrong6)) (cons (procExited 0 b"" denied6) (cons (procExited 1 denied6 b"") (cons procOver nil)))))
+def guestRejections : Path (List Bool) (map (rejected6 "wrongTree6") attempts6) (cons true (cons false (cons false (cons false (cons false (cons false nil)))))) := refl
+
+def expect6 : Bytes -> Bytes -> Text -> Text -> Action -> Action := fun (compiler dir : Bytes) (file decl : Text) (next : Action) => invoke dir "deny-{file}" dir (cons compiler (cons b"check" (cons (child dir "m6-refuse-{file}.lang") nil))) b"" (fun (log : Log) => checkThen (rejected6 decl (first log)) tool "expected {decl}" next)
+def checkGuest6 : Bytes -> Bytes -> Action := fun (compiler dir : Bytes) => expect6 compiler dir "revision" "wrongRevision6" (expect6 compiler dir "scope" "wrongScope6" (expect6 compiler dir "tree" "wrongTree6" (expect6 compiler dir "type" "wrongType6" (say "four typed M6 refusals"))))
+def controls6 : Entry := entryOf 8388608 0 (scriptBind (List Bytes) ExitCode argv (fun (xs : List Bytes) => checkThen (sizeIs Bytes 2 xs) tool "expected COMPILER DIR" (arg xs 0 (fun (compiler : Bytes) => arg xs 1 (checkGuest6 compiler))))) interrupted

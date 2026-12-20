@@ -1,0 +1,64 @@
+-- The scalar ABI is the only place the two typed comparisons become tags.
+def Polarity6 : Type 0 := Sum Unit Unit
+def Cmp6 : Type 0 := Sum Polarity6 (Sum Polarity6 Polarity6)
+def less6 : Cmp6 := inl (inl unit)
+def atMost6 : Cmp6 := inl (inr unit)
+def greater6 : Cmp6 := inr (inl (inl unit))
+def atLeast6 : Cmp6 := inr (inl (inr unit))
+def equal6 : Cmp6 := inr (inr (inl unit))
+def distinct6 : Cmp6 := inr (inr (inr unit))
+def Slot6 : Type 0 := Prod Cmp6 Cmp6
+def cmp6 : Text -> Option Cmp6 := fun (s : Text) => boolIf (textEq s "<") (some less6) (boolIf (textEq s "<=") (some atMost6) (boolIf (textEq s ">") (some greater6) (boolIf (textEq s ">=") (some atLeast6) (boolIf (textEq s "==") (some equal6) (boolIf (textEq s "!=") (some distinct6) none)))))
+def choose6 : Nat -> Nat -> Polarity6 -> Nat := fun (x y : Nat) (p : Polarity6) => either (fun (_ : Unit) => x) (fun (_ : Unit) => y) p
+def code6 : Cmp6 -> Nat := fun (c : Cmp6) => either (choose6 0 1) (fun (s : Sum Polarity6 Polarity6) => either (choose6 2 3) (choose6 4 5) s) c
+def operatorNumbers : Path (List Nat) (map code6 (cons less6 (cons atMost6 (cons greater6 (cons atLeast6 (cons equal6 (cons distinct6 nil))))))) positions := refl
+def editOp6 : Text -> Json -> Option Cmp6 := fun (fn : Text) (edit : Json) => boolIf (textEq (string edit "function") fn) (cmp6 (string edit "to")) none
+def to6 : List Json -> Nat -> Text -> Option Cmp6 := fun (xs : List Json) (i : Nat) (fn : Text) => option none (editOp6 fn) (listGet xs i)
+def pair6 : List Json -> Option Slot6 := fun (xs : List Json) => boolIf (sizeIs Json 2 xs) (option none (fun (a : Cmp6) => option none (fun (b : Cmp6) => some (pair a b)) (to6 xs 1 "further")) (to6 xs 0 "initial")) none
+def sameSlot6 : Slot6 -> Slot6 -> Bool := fun (x y : Slot6) => boolAnd (intEq (natToInt (code6 (first x))) (natToInt (code6 (first y)))) (intEq (natToInt (code6 (second x))) (natToInt (code6 (second y))))
+def choice6 : Json -> Option Slot6 := fun (obj : Json) => option none (fun (rs : Slot6) => option none (fun (ls : Slot6) => boolIf (sameSlot6 rs ls) (some rs) none) (option none pair6 (jsonAsArray (field obj "lean")))) (option none pair6 (jsonAsArray (field obj "rust")))
+def proposed6 : Bytes -> Option Slot6 := fun (plan : Bytes) => resultCase JsonErr Json (Option Slot6) (fun (_ : JsonErr) => none) choice6 (jsonParse (decode plan))
+def samplePlan6 : Text -> Text -> Bytes := fun (a b : Text) => textToBytes "\{\"rust\":[\{\"function\":\"initial\",\"to\":\"{a}\"},\{\"function\":\"further\",\"to\":\"{b}\"}],\"lean\":[\{\"function\":\"initial\",\"to\":\"{a}\"},\{\"function\":\"further\",\"to\":\"{b}\"}]}"
+def badOrderPlan6 : Bytes := textToBytes "\{\"rust\":[\{\"function\":\"further\",\"to\":\"<\"},\{\"function\":\"initial\",\"to\":\"<=\"}],\"lean\":[\{\"function\":\"further\",\"to\":\"<\"},\{\"function\":\"initial\",\"to\":\"<=\"}]}"
+def badLeanPlan6 : Bytes := textToBytes "\{\"rust\":[\{\"function\":\"initial\",\"to\":\"<\"},\{\"function\":\"further\",\"to\":\"<=\"}],\"lean\":[\{\"function\":\"initial\",\"to\":\"<\"},\{\"function\":\"further\",\"to\":\">\"}]}"
+def missingLeanPlan6 : Bytes := textToBytes "\{\"rust\":[\{\"function\":\"initial\",\"to\":\"<\"},\{\"function\":\"further\",\"to\":\"<=\"}]}"
+def choices6 : List Bytes := cons (samplePlan6 "<" "<=") (cons (samplePlan6 ">" ">=") (cons (samplePlan6 "==" "!=") (cons (samplePlan6 "<" "=") (cons (samplePlan6 "-" "==") (cons badOrderPlan6 (cons badLeanPlan6 (cons missingLeanPlan6 (cons b"{\"rust\":[],\"lean\":[]}" (cons b"[" nil)))))))))
+def readChoices : Path (List (Option Slot6)) (map proposed6 choices6) (cons (some (pair less6 atMost6)) (cons (some (pair greater6 atLeast6)) (cons (some (pair equal6 distinct6)) (cons none (cons none (cons none (cons none (cons none (cons none (cons none nil)))))))))) := refl
+
+def RoutePoint : Type 0 := Prod Int Int
+def Bits6 : Type 0 := Prod Bool Bool
+def Call6 : Type 0 := Prod RoutePoint Bits6
+def part6 : List Text -> Nat -> Text := fun (xs : List Text) (i : Nat) => option "" (fun (s : Text) => s) (listGet xs i)
+def word6 : Text -> Option Int := fun (s : Text) => boolIf (validWord s) (textToInt s) none
+def bits6 : Text -> Option Bits6 := fun (s : Text) => boolIf (textEq s "0") (some (pair false false)) (boolIf (textEq s "1") (some (pair true false)) (boolIf (textEq s "2") (some (pair false true)) (boolIf (textEq s "3") (some (pair true true)) none)))
+def reading6 : Text -> Text -> Text -> Option Call6 := fun (n limit bits : Text) => option none (fun (a : Int) => option none (fun (b : Int) => option none (fun (answer : Bits6) => some (pair (pair a b) answer)) (bits6 bits)) (word6 limit)) (word6 n)
+def call6 : Text -> Option Call6 := fun (line : Text) => (fun (fields : List Text) => (fun (coords : List Text) => boolIf (textEq line "{part6 coords 0},{part6 coords 1}\t{part6 fields 1}") (reading6 (part6 coords 0) (part6 coords 1) (part6 fields 1)) none) (textSplit "," (part6 fields 0))) (textSplit "\t" line)
+def tableRows : List Text := cons "0,4294967295\t0" (cons "1,0\t1" (cons "2,2\t2" (cons "3,2\t3" (cons "1,2\t4" (cons "4294967296,0\t0" (cons "3,-1\t0" (cons "01,0\t3" (cons "2,1\t1\t" nil))))))))
+def parsedRows : Path (List (Option Call6)) (map call6 tableRows) (cons (some (pair (pair 0 4294967295) (pair false false))) (cons (some (pair (pair 1 0) (pair true false))) (cons (some (pair (pair 2 2) (pair false true))) (cons (some (pair (pair 3 2) (pair true true))) (cons none (cons none (cons none (cons none (cons none nil))))))))) := refl
+
+def bitCode6 : Bits6 -> Bytes := fun (bits : Bits6) => boolIf (second bits) (boolIf (first bits) b"3\n" b"2\n") (boolIf (first bits) b"1\n" b"0\n")
+def bitsOnWire : Path (List Bytes) (map bitCode6 (cons (pair false false) (cons (pair true false) (cons (pair false true) (cons (pair true true) nil))))) (cons b"0\n" (cons b"1\n" (cons b"2\n" (cons b"3\n" nil)))) := refl
+
+def scalarArgs : Slot6 -> RoutePoint -> List Bytes := fun (slot : Slot6) (p : RoutePoint) => cons (textToBytes (decimal (code6 (first slot)))) (cons (textToBytes (decimal (code6 (second slot)))) (cons (textToBytes (intToText (first p))) (cons (textToBytes (intToText (second p))) nil)))
+def scalarVector : Path (Prod (List Bytes) (List Bytes)) (pair (scalarArgs (pair greater6 atLeast6) (pair 6 0)) (scalarArgs (pair less6 distinct6) (pair 4294967295 1))) (pair (cons b"2" (cons b"3" (cons b"6" (cons b"0" nil)))) (cons b"0" (cons b"5" (cons b"4294967295" (cons b"1" nil))))) := refl
+
+def invokeWarnings : Bytes := b"warning: using `--invoke` with a function that takes arguments is experimental and may break in the future\nwarning: using `--invoke` with a function that returns values is experimental and may break in the future\n"
+def sameScalar : Bytes -> Bytes -> ProcResult -> Bool := fun (answer warnings : Bytes) (pr : ProcResult) => fold (fun (rc : Nat) (out err : Bytes) => boolAnd (intEq (natToInt rc) 0) (boolAnd (bytesEq answer out) (bytesEq warnings err))) (fun (_ : Nat) (_ _ : Bytes) => false) (fun (_ : FsErr) => false) (fun (_ _ : Bytes) => false) false pr
+def scalarTrials : List ProcResult := cons (procExited 0 b"2\n" invokeWarnings) (cons (procExited 1 b"2\n" invokeWarnings) (cons (procExited 0 b"0\n" invokeWarnings) (cons (procExited 0 b"2\n" b"") (cons (procTimedOut b"2\n" invokeWarnings) (cons procOver nil)))))
+def scalarExits : Path (List Bool) (map (sameScalar b"2\n" invokeWarnings) scalarTrials) (cons true (cons false (cons false (cons false (cons false (cons false nil)))))) := refl
+
+def scalarSource : Context6 -> Bytes := fun (c : Context6) => child (baseDir c) "range.lang"
+def scalarWasm : Context6 -> Bytes := fun (c : Context6) => child (baseDir c) "range.wasm"
+def ScalarTools6 : Type 0 := Prod FsPath (Prod FsPath FsPath)
+def scalarTools6 : Context6 -> ScalarTools6 := fun (c : Context6) => pair (first (settings (first (workspace c)))) (pair (second (second (second c))) (second (workspace c)))
+def evalPaths6 : ScalarTools6 -> List Bytes -> List Bytes := fun (t : ScalarTools6) (args : List Bytes) => cons (child (fsPathBytes (first t)) "build/langc") (cons b"eval" (cons (child (fsPathBytes (second (second t))) "range.lang") (cons b"rangeGate" args)))
+def wasmPaths6 : ScalarTools6 -> List Bytes -> List Bytes := fun (t : ScalarTools6) (args : List Bytes) => cons (fsPathBytes (first (second t))) (cons b"--invoke" (cons b"rangeGate" (cons (child (fsPathBytes (second (second t))) "range.wasm") args)))
+def scalarCommands6 : (c : Context6) -> (args : List Bytes) -> Path (Prod (List Bytes) (List Bytes)) (pair (evalPaths6 (scalarTools6 c) args) (wasmPaths6 (scalarTools6 c) args)) (pair (cons (compiler6 c) (cons b"eval" (cons (scalarSource c) (cons b"rangeGate" args)))) (cons (wasmtime c) (cons b"--invoke" (cons b"rangeGate" (cons (scalarWasm c) args))))) := fun (c : Context6) (args : List Bytes) => refl
+def evalArgs : Context6 -> List Bytes -> List Bytes := fun (c : Context6) => evalPaths6 (scalarTools6 c)
+def wasmArgs : Context6 -> List Bytes -> List Bytes := fun (c : Context6) => wasmPaths6 (scalarTools6 c)
+def checkScalar : Bytes -> Text -> Bytes -> Bytes -> Action -> Log -> Action := fun (dir : Bytes) (label : Text) (answer warnings : Bytes) (next : Action) (log : Log) => boolIf (sameScalar answer warnings (first log)) next (unresolved dir label (stageFailure tool (first log)))
+def scalarBoth : Context6 -> Bytes -> Text -> List Bytes -> Bytes -> Action -> Action := fun (c : Context6) (dir : Bytes) (label : Text) (args : List Bytes) (expected : Bytes) (next : Action) => invoke dir "eval-{label}" dir (evalArgs c args) b"" (checkScalar dir "eval-{label}" expected b"" (invoke dir "wasm-{label}" dir (wasmArgs c args) b"" (checkScalar dir "wasm-{label}" expected invokeWarnings next)))
+-- Out-of-domain inputs are separate from the fifteen observations.
+def refusals6 : Context6 -> Action -> Action := fun (c : Context6) (done : Action) => (fun (run : Text -> List Bytes -> Bytes -> Action -> Action) => run "first" (wordsOf "6 0 0 0") b"4\n" (run "second" (wordsOf "0 6 0 1") b"4\n" (run "height" (wordsOf "2 3 4294967296 1") b"4\n" (run "limit" (wordsOf "2 3 1 4294967296") b"4\n" done)))) (scalarBoth c (baseDir c))
+def recheckScalar : Review6 -> Action -> Action := fun (r : Review6) (next : Action) => (fun (c : Context6) => unchanged (scalarSource c) (guestOf (frozenSources r)) 65536 (read (localFile c "build/range.wasm") 1048576 (fun (wasm : Bytes) => unchanged (scalarWasm c) wasm 1048576 next))) (contextOf r)
+def prepareScalar : Review6 -> Action -> Action := fun (r : Review6) (next : Action) => (fun (c : Context6) => save (scalarSource c) (guestOf (frozenSources r)) (invoke (baseDir c) "compile" (baseDir c) (cons (compiler6 c) (cons b"build" (cons (scalarSource c) (cons b"-o" (cons (scalarWasm c) nil))))) b"" (requireEmpty (baseDir c) "compile" (recheckScalar r (refusals6 c next))))) (contextOf r)

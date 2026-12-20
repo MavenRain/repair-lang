@@ -1,0 +1,4 @@
+-- An expression for a different comparison cannot justify this plan.
+def wrongTree6 : (p : Program rust) -> (a : Context rust p) ->
+  Replacement rust p a cmpNe -> Replacement rust p a cmpLe :=
+  fun p a x => x

@@ -1,0 +1,242 @@
+-- The gate at entry admits a first request. The other gate decides
+-- whether a completed request has a predecessor to visit.
+def RangeHeight : Type 0 := Fin 4294967296
+def Bounds : Type 0 := Prod RangeHeight RangeHeight
+def Guards : Type 0 := Prod CmpOp CmpOp
+def Directions : Type 0 := Prod Flag Flag
+def Window : Type 0 := Prod (List RangeHeight) (Option RangeHeight)
+def RangeReading : Type 0 := Prod Directions Window
+
+def rangeNot : Flag -> Flag := fun b => flagIf b flagNo flagYes
+
+def heightOrder : CmpOp -> Nat -> Nat -> Flag := fun op x y =>
+  fold (rangeNot (natLe y x)) (natLe x y)
+    (rangeNot (natLe x y)) (natLe y x)
+    (natEq x y) (rangeNot (natEq x y)) op
+
+def decideRange : Guards -> Bounds -> Directions := fun ops bounds =>
+  pair (flagIf (natEq (finValue 4294967296 (first bounds)) 0) flagNo
+    (heightOrder (first ops) (finValue 4294967296 (first bounds))
+      (finValue 4294967296 (second bounds))))
+    (flagIf (natLe (finValue 4294967296 (first bounds)) 1) flagNo
+      (heightOrder (second ops) (finValue 4294967296 (first bounds))
+        (finValue 4294967296 (second bounds))))
+
+def Walker : Type 0 := RangeHeight -> Window
+
+def extendVisits : RangeHeight -> Window -> Window := fun n tail =>
+  pair (cons n (first tail)) (second tail)
+
+def oneVisit : Guards -> RangeHeight -> Walker -> Walker :=
+  fun ops endpoint rest n =>
+    extendVisits n (flagIf (second (decideRange ops (pair n endpoint)))
+      (rest (finAdd 4294967296 n 4294967295)) (pair nil none))
+
+def fourVisits : (Walker -> Walker) -> Walker :=
+  fun step => step (step (step (step (fun n => pair nil (some n)))))
+
+def observeRange : Guards -> Bounds -> RangeReading := fun ops bounds =>
+  pair (decideRange ops bounds)
+    (flagIf (first (decideRange ops bounds))
+      (fourVisits (oneVisit ops (second bounds)) (first bounds)) (pair nil none))
+
+def samplePolicy : Guards := pair cmpLe cmpNe
+def sampleBounds : List Bounds :=
+  cons (pair 0 0) (cons (pair 1 1) (cons (pair 2 4)
+    (cons (pair 3 2) (cons (pair 4294967295 4294967295) nil))))
+
+law def checkDirections : Path (List Directions)
+  (map (decideRange samplePolicy) sampleBounds)
+  (cons (pair flagNo flagNo) (cons (pair flagYes flagNo)
+    (cons (pair flagYes flagYes) (cons (pair flagNo flagYes)
+      (cons (pair flagYes flagNo) nil))))) := refl
+
+law def checkWindows : Path (List RangeReading)
+  (map (observeRange (pair cmpNe cmpGe))
+    (cons (pair 1 0) (cons (pair 3 3) (cons (pair 4 3)
+      (cons (pair 6 0) nil)))))
+  (cons (pair (pair flagYes flagNo) (pair (cons 1 nil) none))
+    (cons (pair (pair flagNo flagYes) (pair nil none))
+      (cons (pair (pair flagYes flagYes) (pair (cons 4 (cons 3 (cons 2 nil))) none))
+        (cons (pair (pair flagYes flagYes)
+          (pair (cons 6 (cons 5 (cons 4 (cons 3 nil)))) (some 2))) nil)))) := refl
+
+-- Both replacements read the same source. Each expression must be
+-- writable at its own site in its own scope. Neither can certify the pair.
+def Coordinated : (l : Language) -> Program l -> Type 0 :=
+  fun l p => Prod (Edit l p) (Edit l p)
+
+def atGuards : (l : Language) -> (p : Program l) -> (u v : Context l p) ->
+  (t : Ty l) -> Location l p u t -> Expression l p u t ->
+  Location l p v t -> Expression l p v t -> Coordinated l p :=
+  fun l p u v t a x b y => pair (replace l p u t a x) (replace l p v t b y)
+
+law def orderGuards : (l : Language) -> (p : Program l) ->
+  (u v : Context l p) -> (t : Ty l) ->
+  (a : Location l p u t) -> (x : Expression l p u t) ->
+  (b : Location l p v t) -> (y : Expression l p v t) ->
+  Path (Coordinated l p) (atGuards l p u v t a x b y)
+    (pair (replace l p u t a x) (replace l p v t b y)) :=
+  fun l p u v t a x b y => refl
+
+def BothPending : (l : Language) -> (p : Program l) -> Coordinated l p ->
+  Program l -> Specification l -> Type 0 :=
+  fun l p edits q s => Prod (Pending l p (first edits) q s)
+    (Pending l p (second edits) q s)
+
+def oweBoth : (l : Language) -> (p : Program l) -> (edits : Coordinated l p) ->
+  (q : Program l) -> (s : Specification l) -> Obligation l s ->
+  BothPending l p edits q s := fun l p edits q s claim =>
+    pair (stillOwes l p (first edits) q s claim)
+      (stillOwes l p (second edits) q s claim)
+
+law def followBoth : (l : Language) -> (p : Program l) -> (edits : Coordinated l p) ->
+  (q r : Program l) -> (move : Path (Program l) q r) ->
+  (s t : Specification l) -> (spec : Path (Specification l) s t) ->
+  (a : Obligation l s) -> (b : Obligation l t) ->
+  (owe : PathP (fun i => Obligation l (spec @ i)) a b) ->
+  PathP (fun i => BothPending l p edits (move @ i) (spec @ i))
+    (oweBoth l p edits q s a)
+    (pair (stillOwes l p (first edits) r t b) (stillOwes l p (second edits) r t b)) :=
+  fun l p edits q r move s t spec a b owe i =>
+    oweBoth l p edits (move @ i) (spec @ i) (owe @ i)
+
+-- The scalar interface takes full words. The result is the two gate
+-- bits or exactly 4 for a bad tag or a height outside the u32 range.
+def gateOrder : Nat -> Nat -> Nat -> Flag := fun tag n limit =>
+  flagIf (natEq tag 0) (heightOrder cmpLt n limit)
+  (flagIf (natEq tag 1) (heightOrder cmpLe n limit)
+  (flagIf (natEq tag 2) (heightOrder cmpGt n limit)
+  (flagIf (natEq tag 3) (heightOrder cmpGe n limit)
+  (flagIf (natEq tag 4) (heightOrder cmpEq n limit)
+    (heightOrder cmpNe n limit)))))
+
+def gateBits : Flag -> Flag -> Nat := fun take more =>
+  flagIf more (flagIf take 3 2) (flagIf take 1 0)
+
+def rangeGate : Nat -> Nat -> Nat -> Nat -> Nat := fun a b n limit =>
+  flagIf (natLe a 5) (flagIf (natLe b 5)
+    (flagIf (natLe n 4294967295) (flagIf (natLe limit 4294967295)
+      (gateBits (flagIf (natEq n 0) flagNo (gateOrder a n limit))
+        (flagIf (natLe n 1) flagNo (gateOrder b n limit))) 4) 4) 4) 4
+
+def readGate : Nat -> Option (Option Directions) := fun word =>
+  flagIf (natEq word 0) (some (some (pair flagNo flagNo)))
+  (flagIf (natEq word 1) (some (some (pair flagYes flagNo)))
+  (flagIf (natEq word 2) (some (some (pair flagNo flagYes)))
+  (flagIf (natEq word 3) (some (some (pair flagYes flagYes)))
+  (flagIf (natEq word 4) (some none) none))))
+
+def gateInputs : Type 0 := Prod Guards Bounds
+def rangeTag : CmpOp -> Fin 6 := fun op => fold 0 1 2 3 4 5 op
+def callGate : gateInputs -> Option (Option Directions) := fun input =>
+  readGate (rangeGate (finValue 6 (rangeTag (first (first input))))
+    (finValue 6 (rangeTag (second (first input))))
+    (finValue 4294967296 (first (second input)))
+    (finValue 4294967296 (second (second input))))
+def gateCases : List gateInputs :=
+  cons (pair (pair cmpLt cmpLe) (pair 2 2))
+  (cons (pair (pair cmpLe cmpGt) (pair 1 1))
+  (cons (pair (pair cmpGt cmpGe) (pair 3 2))
+  (cons (pair (pair cmpGe cmpEq) (pair 4294967295 4294967295))
+  (cons (pair (pair cmpEq cmpNe) (pair 0 0))
+  (cons (pair (pair cmpNe cmpLt) (pair 2 4)) nil)))))
+
+law def checkedGate : Path (List (Option (Option Directions)))
+  (map callGate gateCases)
+  (map (fun input => some (some (decideRange (first input) (second input)))) gateCases) := refl
+
+law def badGate : Path (List (Option (Option Directions)))
+  (map readGate (cons (rangeGate 6 0 0 0) (cons (rangeGate 0 6 1 1)
+    (cons (rangeGate 2 3 4294967296 0) (cons (rangeGate 2 3 0 4294967296) nil)))))
+  (cons (some none) (cons (some none) (cons (some none) (cons (some none) nil)))) := refl
+
+-- One control, then each single replacement, then their product.
+-- Historical support is tied. Break ties by site and token bytes.
+def canonicalOps : List CmpOp :=
+  cons cmpNe (cons cmpLt (cons cmpLe (cons cmpEq (cons cmpGt (cons cmpGe nil)))))
+def withInitial : CmpOp -> List CmpOp -> List Guards :=
+  fun a bs => map (fun b => pair a b) bs
+def withFurther : CmpOp -> List CmpOp -> List Guards :=
+  fun b xs => map (fun a => pair a b) xs
+def joinGuards : List Guards -> List Guards -> List Guards :=
+  fun xs ys => fold (fun op rest => cons op rest) ys xs
+
+def alternatives : CmpOp -> List CmpOp := fun old =>
+  fold (fun op rest =>
+    flagIf (natEq (finValue 6 (rangeTag op)) (finValue 6 (rangeTag old)))
+      rest (cons op rest)) nil canonicalOps
+
+def changedPairs : Guards -> List CmpOp -> List CmpOp -> List Guards :=
+  fun base xs ys =>
+    joinGuards (withFurther (second base) xs)
+      (joinGuards (withInitial (first base) ys)
+        (fold (fun a rest => joinGuards (withInitial a ys) rest) nil xs))
+
+def guardSchedule : Guards -> List Guards := fun base =>
+  cons base (changedPairs base (alternatives (first base)) (alternatives (second base)))
+
+def sampleInitials : List CmpOp :=
+  cons cmpNe (cons cmpLt (cons cmpLe (cons cmpGt (cons cmpGe nil))))
+def sampleFurther : List CmpOp :=
+  cons cmpNe (cons cmpLe (cons cmpEq (cons cmpGt (cons cmpGe nil))))
+
+law def rankedPairs : Path (List Guards) (guardSchedule (pair cmpEq cmpLt))
+  (cons (pair cmpEq cmpLt)
+    (joinGuards (withFurther cmpLt sampleInitials)
+    (joinGuards (withInitial cmpEq sampleFurther)
+    (joinGuards (withInitial cmpNe sampleFurther)
+    (joinGuards (withInitial cmpLt sampleFurther)
+    (joinGuards (withInitial cmpLe sampleFurther)
+    (joinGuards (withInitial cmpGt sampleFurther)
+      (withInitial cmpGe sampleFurther)))))))) := refl
+
+-- Source adapters normalize both signatures to the same u32 and bool
+-- domain types. They retain target spellings and byte ranges on the wire.
+def guardTree : (l : Language) -> CmpOp -> Syntax l := fun l op =>
+  comparisonTree l (cmpToken op) (m0Arguments l)
+
+def rangeProgram : (l : Language) -> Bytes -> Digest32 -> Guards -> Program l :=
+  fun l body key ops =>
+    programAt l (revisionAt l body (witness key))
+      (fork l (guardTree l (first ops)) (guardTree l (second ops)))
+
+law def readProgram : (l : Language) -> (body : Bytes) -> (key : Digest32) ->
+  (ops : Guards) -> Path (Prod (Revision l) (Syntax l))
+    (pair (revision (rangeProgram l body key ops))
+      (programTree (rangeProgram l body key ops)))
+    (pair (revisionAt l body (witness key))
+      (fork l (guardTree l (first ops)) (guardTree l (second ops)))) :=
+  fun l body key ops => refl
+
+def Replacement : (l : Language) -> (p : Program l) -> Context l p ->
+  CmpOp -> Type 0 := fun l p g op =>
+  Sigma (x : Expression l p g (m0Bool l))
+    (Path (Syntax l) (expressionTree x) (guardTree l op))
+
+def guardEdits : (l : Language) -> (p : Program l) -> (a b : Context l p) ->
+  (ops : Guards) -> Location l p a (m0Bool l) -> Replacement l p a (first ops) ->
+  Location l p b (m0Bool l) -> Replacement l p b (second ops) -> Coordinated l p :=
+  fun l p a b ops i x j y => atGuards l p a b (m0Bool l) i (witness x) j (witness y)
+
+def Observations : Type 0 := Prod (List Directions) (List Window)
+def runRequest : Guards -> List Bounds -> List Bounds -> Observations :=
+  fun ops calls roots => pair (map (decideRange ops) calls)
+    (map (fun point => second (observeRange ops point)) roots)
+
+def PlanInputs : (l : Language) -> (p : Program l) -> Context l p ->
+  CmpOp -> Type 0 := fun l p g op =>
+  Prod (Location l p g (m0Bool l)) (Replacement l p g op)
+
+def prepareGuards : (l : Language) -> (p : Program l) -> (a b : Context l p) ->
+  (ops : Guards) -> PlanInputs l p a (first ops) -> PlanInputs l p b (second ops) ->
+  Coordinated l p := fun l p a b ops x y =>
+  guardEdits l p a b ops (first x) (second x) (first y) (second y)
+
+law def orderedReplacements : (l : Language) -> (p : Program l) -> (a b : Context l p) ->
+  (ops : Guards) -> (x : PlanInputs l p a (first ops)) ->
+  (y : PlanInputs l p b (second ops)) -> Path (Coordinated l p)
+    (prepareGuards l p a b ops x y)
+    (pair (replace l p a (m0Bool l) (first x) (witness (second x)))
+      (replace l p b (m0Bool l) (first y) (witness (second y)))) :=
+  fun l p a b ops x y => refl

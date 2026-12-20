@@ -1,0 +1,32 @@
+-- All plans start from the original file pair and its compiled binding.
+def Origin6 : Type 0 := Prod Review6 Bytes
+def originalPacket : Bytes -> SourceFiles -> Bytes -> Bytes := fun (revision : Bytes) (files : SourceFiles) (sites : Bytes) => packetOf (cons revision (cons (first files) (cons (second files) (cons sites nil))))
+def afterPacket : Bytes -> Bytes -> SourceFiles -> Bytes -> Bytes -> Bytes -> Bytes := fun (src plan : Bytes) (files : SourceFiles) (sites claim harness : Bytes) => bytesConcat src (packetOf (cons plan (cons (first files) (cons (second files) (cons sites (cons claim (cons harness nil)))))))
+def demoOriginal : Bytes := originalPacket b"revision" (pair b"r" b"l") b"before"
+def demoAfter : Bytes := afterPacket demoOriginal b"p" (pair b"R" b"L") b"after" b"law" b"harness"
+def applyFields : Path (Prod Bytes Bytes) (pair demoOriginal demoAfter) (pair b"8:revision1:r1:l6:before" b"8:revision1:r1:l6:before1:p1:R1:L5:after3:law7:harness") := refl
+
+def Candidate6 : Type 0 := Prod Nat (Prod Bytes SourceFiles)
+def ordinal6 : Candidate6 -> Nat := first
+def plan6 : Candidate6 -> Bytes := fun (x : Candidate6) => first (second x)
+def bodies6 : Candidate6 -> SourceFiles := fun (x : Candidate6) => second (second x)
+def candidateBytes : Candidate6 -> Bytes := fun (x : Candidate6) => pack6 (first (bodies6 x)) (second (bodies6 x))
+def candidateFrame : Path Bytes (candidateBytes (pair 0 (pair b"p" (pair b"r\nM5\n" b"l")))) b"5:r\nM5\n1:l" := refl
+
+def Reporting : Type 0 := Prod Bytes (Prod Bytes Bytes)
+def located6 : Reporting -> Bytes := first
+def table6 : Reporting -> Bytes := fun (p : Reporting) => first (second p)
+def report6 : Reporting -> Bytes := fun (p : Reporting) => second (second p)
+def joined6 : Bytes -> Bytes -> Bytes -> Bytes -> Bytes := fun (guest request extracted row : Bytes) => bytesConcat guest (bytesConcat request (bytesConcat extracted row))
+def programOrder : Path Bytes (joined6 b"g" b"r" b"e" b"w") b"grew" := refl
+
+def start6 : Origin6 -> Bytes := fun (s : Origin6) => originalPacket (textToBytes (revisionOf (first s))) (brokenFiles (frozenSources (first s))) (second s)
+def rowInput : Origin6 -> Candidate6 -> Reporting -> Bytes := fun (s : Origin6) (x : Candidate6) (p : Reporting) => afterPacket (start6 s) (plan6 x) (bodies6 x) (located6 p) (textToBytes (stamp (requestLaw (first s)))) (textToBytes (harnessId (frozenSources (first s))))
+def propose6 : Origin6 -> Bytes -> Nat -> (Candidate6 -> Action) -> Action := fun (s : Origin6) (dir : Bytes) (i : Nat) (k : Candidate6 -> Action) => (fun (c : Context6) (src : Bytes) => runC c dir "plan" "plan {decimal i}" src (fun (plan : Bytes) => runC c dir "rust" "rust {decimal i}" (bytesConcat src (frameBytes6 plan)) (fun (rust : Bytes) => runC c dir "lean" "lean {decimal i}" (bytesConcat src (frameBytes6 plan)) (fun (lean : Bytes) => k (pair i (pair plan (pair rust lean))))))) (contextOf (first s)) (start6 s)
+def rowGuest : Origin6 -> Bytes -> Candidate6 -> Reporting -> (Bytes -> Action) -> Action := fun (s : Origin6) (dir : Bytes) (x : Candidate6) (p : Reporting) (k : Bytes -> Action) => (fun (c : Context6) (src : Sources) => runC c dir "extracted" "observed" (pack6 (callsOf (termsOf src)) (table6 p)) (fun (observations : Bytes) => runC c dir "binding" "row {decimal (ordinal6 x)}" (rowInput s x p) (fun (row : Bytes) => k (joined6 (guestOf src) (requestLaw (first s)) observations row)))) (contextOf (first s)) (frozenSources (first s))
+def checkLaw6 : Context6 -> Bytes -> Bytes -> (Verdict -> Text -> Action) -> Action := fun (c : Context6) (dir program : Bytes) (k : Verdict -> Text -> Action) => (fun (file : Bytes) => save file program (invoke dir "check" dir (cons (compiler6 c) (cons b"check" (cons file nil))) b"" (fun (log : Log) => resultCase Reason Verdict Action (unresolved dir "check") (fun (v : Verdict) => unchanged file program 1048576 (k v (second log))) (lawStatus (first log))))) (child dir "check.lang")
+def Compare6 : Type 0 := Bytes -> Verdict -> Text -> Action
+def judge6 : Origin6 -> Bytes -> Candidate6 -> Screen6 -> Reporting -> Compare6 -> Action := fun (s : Origin6) (dir : Bytes) (x : Candidate6) (screen : Screen6) (p : Reporting) (k : Compare6) => checkThen (requireReview (first screen) (table6 p)) tool "scalar and LLBC disagreement" (rowGuest s dir x p (fun (program : Bytes) => checkLaw6 (contextOf (first s)) dir program (fun (v : Verdict) (cmd : Text) => checkThen (consistent6 screen (nativeClaim (termsOf (frozenSources (first s)))) (report6 p) v) tool "verdict disagreement" (k program v cmd))))
+def reportPair : Review6 -> Bytes -> SourceFiles -> (Reporting -> Action) -> Action := fun (r : Review6) (dir : Bytes) (files : SourceFiles) (k : Reporting -> Action) => bothReports r dir files (fun (binding table answer : Bytes) => k (pair binding (pair table answer)))
+def order6 : Origin6 -> Action -> Action := fun (s : Origin6) (next : Action) => (fun (c : Context6) => runC c (baseDir c) "order" "order" (start6 s) (fun (schedule : Bytes) => guestCheck c (baseDir c) "schedule" (bytesConcat (guestOf (frozenSources (first s))) schedule) next)) (contextOf (first s))
+def originalOnly : Review6 -> Candidate6 -> Bool := fun (r : Review6) (x : Candidate6) => (fun (files : SourceFiles) => boolAnd (bytesEq (first files) (first (bodies6 x))) (bytesEq (second files) (second (bodies6 x)))) (brokenFiles (frozenSources r))

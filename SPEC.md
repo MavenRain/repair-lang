@@ -401,7 +401,9 @@ fragment covers Boolean and u32 operations, some local references and
 direct calls. General aggregates, loops and dynamic calls remain
 unsupported by that interpreter. Keep unknown dispatch targets explicit.
 Respect the documented 4 MiB extraction limit and smaller proof-assembly
-limits. Lean later requires native re-elaboration and kernel checking.
+limits. For Lean, [M6](docs/M6.md) binds the compiled dependency
+graph to declaration and syntax ranges, re-elaborates the edited
+source and checks the changed declarations with the Lean kernel.
 These boundaries come from the design's
 [implementation boundaries](design/DESIGN.md#implementation-boundaries).
 
@@ -529,6 +531,35 @@ Replay the plans, edits, programs and decisions. Apply each distinct
 diff at the base, check the resulting bytes, build and run independent
 tests. Keep the full Rust obligation open. A path or shape hit, a
 finite guard check and a native test each have different scope.
+
+### Coordinated guard edits (S14)
+
+Use [M6](docs/M6.md) on a pair of reviewed sources. Give the starting
+decision and the decision after a completed request separate meanings.
+A positive endpoint must be visited. Zero must never be requested.
+The checked domain includes both decisions, finite visit sequences and
+the next unvisited height when a window runs out.
+
+Start from the compiled dependencies of `route`. Require two direct
+helpers in both sources. Bind names, types, variables, expressions and
+tokens to their declarations, exact file bytes and revision. For Lean
+use the declaration ranges in the elaborated environment, canonical
+syntax ranges and a kernel term of the right type. Use the Rust parse
+tree and independently read the new LLBC. Replace only disjoint tokens.
+Rebind both sources after every edit, even when a graph is unchanged.
+
+Keep section 6's review boundary. Freeze the complete profile before
+the first trial. Enumerate all 36 distinct pairs in edit-cost order.
+An unchanged control must fail at `againstRequest`. Compare each plan
+across the applicable backends. Only an agreed concrete mismatch
+refutes this finite claim. A tool error, stale binding, unsupported
+operation, exhausted budget or disagreement leaves it open.
+
+Issue a plan and a unified diff only for a unique passing pair. Apply
+the diff to fresh originals and check both destinations again. Replay
+in a new directory. Retain evidence for every trial. Keep independent
+tests and general proofs outside search. Never count this authored
+fixture as a held-out repair.
 
 ## 7. Store, targets and execution evidence
 
@@ -722,7 +753,7 @@ tooling and adoption follow M6 at S15 and S16.
 | [M3][m3] | S11 | Mine deterministic typed rules and apply one to a new file. |
 | [M4][m4] | S12 | Freeze reviewed claims that distinguish valid repairs and expose conflicting requirements. |
 | [M5](docs/M5.md) | S13 | Compare grammars on held-out changes with history cutoffs, independent tests and separate issue reporting. |
-| [M6](design/DESIGN.md#m6-extend-the-languages-and-targets) | S14 | Re-elaborate Lean repairs, check them natively and compare supported backends. |
+| [M6](docs/M6.md) | S14 | Re-elaborate Lean repairs, check them natively and compare supported backends. |
 | [Adoption (R9)](design/ADOPTION.md) | S15 | Ship `langc fmt`, `langc check --json`, `SKILL.md`, TinyCC-built `langc mcp` and a measured token comparison with Python and Rust. |
 | [Discovery and funding (R9)](design/ADOPTION.md) | S16 | Finalize discovery entries, funding files, pricing, one paid endpoint and usage measurement. |
 

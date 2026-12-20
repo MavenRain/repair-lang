@@ -1,0 +1,10 @@
+S14 source adapters on AArch64 Darwin
+Use the S7 Errand, Rust, Charon and Wasmtime pins in the root PIN.
+Lean 4.33.1, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6
+  lean SHA-256 1b370cfcbf44e80d1b004ab1b1ab9a4c73951f9f7c242140bcff9bc577576554
+  libleanshared.dylib SHA-256 5a23395d981dbeeba03fc5247acc4a909063e0f0da9ca5a1cc93c8663ec446f8
+lean4-olean-graph f60c9986cb2735803b620c53e749f3d2fc58b596
+  tree ca33129cd3fc8b100845059f1f7e39edd00e9140
+  olean-graph SHA-256 3cdd6c4cd68c55194d980d025d08cd43418e899237b5c34cfa19fd43ee29047d
+Check all compiler and import manifests locally before approving a run.
+Absolute paths affect the profile. See docs/M6.md.

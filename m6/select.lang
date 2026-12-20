@@ -1,0 +1,31 @@
+-- The only patchable paths are the two reviewed files.
+def Side6 : Type 0 := Sum Unit Unit
+def rustSide : Side6 := inl unit
+def leanSide : Side6 := inr unit
+def fileName6 : Side6 -> Text := fun (side : Side6) => either (fun (_ : Unit) => "range.rs") (fun (_ : Unit) => "Range.lean") side
+def diffArgs6 : Side6 -> Bytes -> Bytes -> List Bytes := fun (side : Side6) (a b : Bytes) => (fun (name : Text) => listAppend (wordsOf "/usr/bin/diff -u -L a/{name} -L b/{name}") (cons (child a name) (cons (child b name) nil))) (fileName6 side)
+def patchHeader6 : Side6 -> Bytes -> Bool := fun (side : Side6) (data : Bytes) => (fun (name text : Text) => boolAnd (textStartsWith "--- a/{name}\n+++ b/{name}\n@@ -" text) (boolAnd (sizeIs Text 1 (textSplit "\n--- " text)) (sizeIs Text 2 (textSplit "\n+++ " text)))) (fileName6 side) (decode data)
+def diffPaths6 : (a b : Bytes) -> Path (Prod (List Bytes) (List Bytes)) (pair (diffArgs6 rustSide a b) (diffArgs6 leanSide a b)) (pair (listAppend (wordsOf "/usr/bin/diff -u -L a/range.rs -L b/range.rs") (cons (child a "range.rs") (cons (child b "range.rs") nil))) (listAppend (wordsOf "/usr/bin/diff -u -L a/Range.lean -L b/Range.lean") (cons (child a "Range.lean") (cons (child b "Range.lean") nil)))) := fun (a b : Bytes) => refl
+def patchA6 : Bytes := b"--- a/range.rs\n+++ b/range.rs\n@@ -1 +1 @@\n-a\n+b\n"
+def patchB6 : Bytes := b"--- a/Range.lean\n+++ b/Range.lean\n@@ -1 +1 @@\n-a\n+b\n"
+def onlyPaths6 : Path (List Bool) (cons (patchHeader6 rustSide patchA6) (cons (patchHeader6 leanSide patchB6) (cons (patchHeader6 rustSide patchB6) (cons (patchHeader6 leanSide patchA6) (cons (patchHeader6 rustSide b"") (cons (patchHeader6 leanSide (bytesConcat patchB6 patchA6)) nil)))))) (cons true (cons true (cons false (cons false (cons false (cons false nil)))))) := refl
+
+def chosenIndex6 : List Trial -> Trial -> Option Nat := fun (ts : List Trial) (t : Trial) => fold (fun (i : Nat) (rest : Option Nat) => option rest (fun (x : Trial) => boolIf (replayTrial t x) (some i) rest) (listGet ts i)) none slots6
+def exampleList6 : List Trial := cons otherTrial6 (cons testTrial6 nil)
+def locateByContent : Path (List (Option Nat)) (map (chosenIndex6 exampleList6) (cons otherTrial6 (cons testTrial6 (cons otherRecord6 nil)))) (cons (some 0) (cons (some 1) (cons none nil))) := refl
+def sameCandidate : Candidate6 -> Trial -> Bool := fun (x : Candidate6) (t : Trial) => boolAnd (bytesEq (plan6 x) (textToBytes (opText t))) (digestEqual (sha256 (candidateBytes x)) (candidateKey t))
+def pairTrial6 : Trial := trialOf "op" (pack6 b"r" b"l") observed b"readings" b"proof"
+def chosenBodies6 : Path (List Bool) (cons (sameCandidate (pair 0 (pair b"op" (pair b"r" b"l"))) pairTrial6) (cons (sameCandidate (pair 0 (pair b"op" (pair b"r" b"other"))) pairTrial6) (cons (sameCandidate (pair 0 (pair b"op" (pair b"L" b"R"))) pairTrial6) (cons (sameCandidate (pair 0 (pair b"new" (pair b"r" b"l"))) pairTrial6) nil)))) (cons true (cons false (cons false (cons false nil)))) := refl
+
+def saveFiles6 : Bytes -> SourceFiles -> Action -> Action := fun (dir : Bytes) (files : SourceFiles) (next : Action) => fresh dir (save (child dir "range.rs") (first files) (save (leanFile dir) (second files) next))
+def readFiles6 : Bytes -> (SourceFiles -> Action) -> Action := fun (dir : Bytes) (k : SourceFiles -> Action) => read (child dir "range.rs") 8192 (fun (rs : Bytes) => read (leanFile dir) 8192 (fun (ls : Bytes) => k (pair rs ls)))
+def diff6 : Bytes -> Bytes -> Side6 -> (Bytes -> Action) -> Action := fun (a b : Bytes) (side : Side6) (k : Bytes -> Action) => invoke b "diff-{fileName6 side}" b (diffArgs6 side a b) b"" (fun (log : Log) => requireExit 1 tool "diff" (fun (out : Bytes) (_ : Text) => checkThen (boolAnd (patchHeader6 side out) (bytesEq (standardError log) b"")) tool "unexpected diff" (k out)) log)
+def filesAgree6 : SourceFiles -> SourceFiles -> Bool := fun (x y : SourceFiles) => boolAnd (requireReview (first x) (first y)) (requireReview (second x) (second y))
+def readBack6 : Origin6 -> Bytes -> Candidate6 -> Trial -> Action -> Action := fun (s : Origin6) (dir : Bytes) (x : Candidate6) (t : Trial) (next : Action) => readFiles6 dir (fun (files : SourceFiles) => checkThen (filesAgree6 files (bodies6 x)) stale "patched bytes" (inspectPair s dir (pair (ordinal6 x) (pair (plan6 x) files)) (fun (actual : Trial) => checkThen (replayTrial t actual) stale "patched evidence" (readFiles6 dir (fun (after : SourceFiles) => checkThen (filesAgree6 files after) stale "changed after check" next)))))
+def applyDiff6 : Origin6 -> Bytes -> Candidate6 -> Trial -> Bytes -> Action -> Action := fun (s : Origin6) (dir : Bytes) (x : Candidate6) (t : Trial) (patch : Bytes) (next : Action) => invoke dir "patch" dir (wordsOf "/usr/bin/patch -s -f -F 0 -p1") patch (requireEmpty dir "patch" (readBack6 s dir x t next))
+def pairedDiff6 : Origin6 -> Bytes -> Bytes -> Candidate6 -> Trial -> (Bytes -> Action) -> Action := fun (s : Origin6) (a b : Bytes) (x : Candidate6) (t : Trial) (k : Bytes -> Action) => saveFiles6 a (brokenFiles (frozenSources (first s))) (saveFiles6 b (bodies6 x) (diff6 a b rustSide (fun (rs : Bytes) => diff6 a b leanSide (fun (ls : Bytes) => (fun (patch : Bytes) => applyDiff6 s a x t patch (k patch)) (bytesConcat rs ls)))))
+def AnswerFiles6 : Type 0 := Prod Bytes Bytes
+def Selection6 : Type 0 := Result (Sum Unit Unit) AnswerFiles6
+def Pick6 : Type 0 := (Selection6 -> Action) -> Action
+def confirm6 : Origin6 -> Trial -> Nat -> Pick6 := fun (s : Origin6) (t : Trial) (i : Nat) (k : Selection6 -> Action) => (fun (dir : Bytes) => fresh dir (propose6 s dir i (fun (x : Candidate6) => checkThen (sameCandidate x t) stale "selected revision" (pairedDiff6 s (child dir "patched") (child dir "edited") x t (fun (diff : Bytes) => k (resOk (Sum Unit Unit) AnswerFiles6 (pair (plan6 x) diff))))))) (child (baseDir (contextOf (first s))) "selected")
+def choose6Rows : Origin6 -> List Trial -> Pick6 := fun (s : Origin6) (ts : List Trial) (k : Selection6 -> Action) => either (fun (_ : Unit) => k (resErr (Sum Unit Unit) AnswerFiles6 (inl unit))) (fun (p : Sum Trial Unit) => either (fun (t : Trial) => option (fail stale "missing choice") (fun (i : Nat) => confirm6 s t i k) (chosenIndex6 ts t)) (fun (_ : Unit) => k (resErr (Sum Unit Unit) AnswerFiles6 (inr unit))) p) (resolve6 ts)

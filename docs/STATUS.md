@@ -14,6 +14,7 @@ S10 [locates Rust comparisons from issue text](M2.md).
 S11 [mines typed rules from earlier changes](M3.md).
 S12 [checks a repair against reviewed issue requirements](M4.md).
 S13 [compares three grammars on held-out Telcoin changes](M5.md).
+S14 [checks coordinated edits in Rust and Lean](M6.md).
 [Validation](VALIDATION.md) gives the checkers and the limits of each
 result.
 
@@ -108,6 +109,16 @@ three pairs in the supported LLBC fragment.
   and all failed the finite check and independent suite. No repair
   was established in either cohort. The 52 ungraded recent cases
   remain in the denominator. See [validation](VALIDATION.md#s13-held-out-telcoin-changes).
+- [M6](M6.md) changes two comparisons per language on a new
+  fixture. Of 36 plans, two passed all eight walks. Only one
+  passed all 15 decision pairs as well. All ten single-site plans
+  failed. The guest, scalar Wasm, LLBC, Rust and Lean checks
+  agree on their shared domains. [Independent replay](VALIDATION.md#s14-coordinated-rust-and-lean-repair)
+  matched the full table. A separate Lean proof covers both
+  decisions for every pair of unsigned 32-bit inputs. The Rust
+  check remains finite. The execution proofs cover individual
+  scalar frames. General cross-language equivalence and a Telcoin
+  repair remain open.
 - Two twisted finite monoids pass, including a noncommutative example.
   Under an explicit observation `(F, act)`, `Reversible` checks both
   inverse equations on a non-identity step and `Independent` checks a
@@ -123,6 +134,6 @@ three pairs in the supported LLBC fragment.
 
 ## Next slices
 
-S14 will add Lean and compare backends on shared fixtures.
-Support beyond the current proof profiles remains open. See the
-[remaining slices](PLAN.md#10-slices) for larger repairs, Lean and adoption.
+The [remaining slices](PLAN.md#10-slices) cover agent tooling
+and adoption. Larger repairs and support beyond the current proof
+profiles remain open.
