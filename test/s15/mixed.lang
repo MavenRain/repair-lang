@@ -1,0 +1,4 @@
+-- Two spellings of the same function.
+def s0v0 : Nat -> Nat := fun x => x
+def twin : Nat -> Nat := fun y => y
+def seen : Nat := twin 007

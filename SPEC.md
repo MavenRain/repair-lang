@@ -379,8 +379,8 @@ witness, as the design requires.
 
 Write executable laws first and confirm the intended refusal. Then
 implement and rerun the matching checker until the laws pass. Use this
-checkout's `build/langc check FILE` for repair-lang (until S15 adds
-`--json`) and the Errand checkout's `build/langc check --json` for
+checkout's `build/langc check --json FILE` for repair-lang and
+the Errand checkout's `build/langc check --json` for
 Errand scripts. Never weaken a law. Keep separate laws for distinct
 quantifiers, assumptions or independent diagnostics. Keep `Path`
 outermost for related observations.
@@ -573,7 +573,7 @@ indices. Program references use definition hashes in both forms.
 Names are metadata. A rename changes one indexed row regardless of
 caller count. All aliases of one hash move together on replacement.
 Text is input. The store reconstructs the canonical declaration
-view that `langc fmt` will print in S15. S8 and S9 each selected
+view that `langc fmt` prints. S8 and S9 each selected
 SHA-512 for commitments and proofs. A public claim
 may bind the tagged store digest directly or rehash the canonical
 bytes with the chosen proof hash. Neither changes a stored identity.
@@ -664,13 +664,95 @@ The SHA-512 proof profile leaves all SHA-256 store identities intact.
 
 ### Compiler interface and adoption (R9)
 
-Under the [adoption brief](design/ADOPTION.md), S15 provides one
-canonical form per operation with `langc fmt`, `langc check --json`
-emitting fix hints and progress counts (`parsed`, `typed`,
-`laws_discharged`), a `SKILL.md` with 3 to 5 graded examples, a
-TinyCC-built `langc mcp` server, and a measured token comparison with
-Python and Rust. S16 decides discovery entries, funding files, pricing
-and one paid endpoint with the price in the 402 response.
+Use the TinyCC-built `build/langc` from this checkout. S15 adds
+local tools under the [adoption brief](design/ADOPTION.md). The
+[skill](SKILL.md) gives four graded examples. The [token study](docs/TOKENS.md)
+measures source length for three functions and reports the cost of
+their laws separately. Discovery, funding, pricing, a paid endpoint
+and usage measurement belong to S16.
+
+#### Canonical source
+
+`langc fmt FILE` prints the [format 1 declaration view](docs/STORE.md)
+to stdout without opening a database or modifying the file. The unit
+of canonicalization is the resolved term. Each resolved node has one
+printed form: `Sigma` and `*` print as `(x : A) * B`, consecutive
+lambdas coalesce into one `fun` header, and parentheses appear only
+where precedence or associativity requires them. Prefix `meet`/`join`
+on `I` and infix `/\`/`\/` remain distinct resolved-term spellings
+(`meet a b` vs `a /\ b`, `join a b` vs `a \/ b`) to keep format 1
+encodings and hashes unchanged. Numerals use decimal without leading
+zeros. Each declaration ends in LF. Whitespace and line comments
+beginning with `--` are discarded. Empty or comment-only input prints
+zero bytes.
+
+Keep top-level names, order, aliases, binder groups and the `law`
+marker. For a reference by content, print the first earlier name for
+the hash. Choose the first fresh `sNv` prefix starting at N = 0 and
+append the binder level. Preserve the special anonymous glue binder.
+Canonicalization leaves computation to the evaluator. It does not
+identify different resolved inputs merely because they reduce to
+the same value.
+
+Check the original through the scalar target. Restore the resolved
+terms, print into a bounded buffer, then compile that buffer afresh.
+Require the same names and marks, domain, library, seal, dependency
+edges, resolved type and body, checked cores, signatures and object
+keys. Refuse before printing source on any failure. Both inputs must
+fit the [kernel limits](docs/KERNEL.md), including 1 MiB per source.
+The view also has the store's bounds, including 512 bindings and
+255 bytes per top-level name. A successful second format prints the
+same bytes. `langc fmt --check FILE` writes no source. It requires an
+exact byte match and reports `FMT_DIFF` for a valid noncanonical file.
+
+#### Checker report
+
+`langc check FILE` prints `ok` on success. `langc check --json FILE`
+uses the same checker, lowering and module validation. It prints one
+JSON object followed by LF. For example, on `examples/checked.lang`
+it prints
+
+```json
+{"schema":"repair-check-v1","ok":true,"counts":{"parsed":4,"typed":4,"laws_discharged":2},"diagnostics":[]}
+```
+
+| Count | Meaning |
+|---|---|
+| `parsed` | Complete program declarations. Whole-file lexing precedes parsing. A lexical error leaves zero. A parse error keeps the complete prefix. |
+| `typed` | Program definitions admitted by the checker. Checking starts after a complete parse. Stop before the first rejected definition. |
+| `laws_discharged` | Typed definitions whose checked type concludes in `Path` or `PathP`, including aliases and dependent parameters. Count each qualifying definition once, with or without `law`. |
+
+Exclude the embedded library from every count. A later lowering or
+target refusal can leave all three counts intact. Read `ok` and the
+exit status. A proof covers its exact statement. Concrete examples
+only cover their inputs. A returned flag, an open `Specification`
+or a pending external obligation cannot discharge a path by itself.
+The report neither changes store roles nor performs a repair run.
+
+An ordinary definition can use type aliases that span multiple
+scopes. The reporter observes the final checked type in a separate
+arena with fresh evaluation fuel. Marked laws and store admission
+retain their original scope check. If the reporter itself exhausts
+a bound, it sets `counts_complete` to false. Treat the proof count as
+a lower bound. A prior refusal retains its status and first diagnostic,
+followed by the reporting error. Otherwise reporting failure exits 2.
+When the field is absent, counts cover the full checked prefix.
+
+On refusal keep the plain diagnostic on stderr. The report gives
+`ok: false` and the first diagnostic with `code`, `def`, `line`,
+`col`, `message` and `hint`. Locations use one-based lines and byte
+columns for a token or the enclosing declaration. Zero means unknown.
+A dash stands for a missing definition. Diagnostic strings escape
+control and non-ASCII bytes as `\u00xx`. Hints are advice. They
+cannot bypass the checker. The file commands exit 0 on success, 1 on
+refusal or a formatting difference and 2 on usage or I/O error.
+
+#### Stdio
+
+`langc mcp` serves the [MCP stdio subset](docs/MCP.md). Its
+`check`, `check_json` and `fmt` tools take inline source and use the
+same checked path. Protocol errors and tool refusals are distinct.
+The server exposes no store, execution, search or network operation.
 
 ## 8. Host, validation and current evidence
 

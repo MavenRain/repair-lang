@@ -1,0 +1,4 @@
+def baseCount : Nat := 7
+def proofCount : Path Nat baseCount 7 := refl
+law def refused : Path Nat baseCount 8 := refl
+def later : Flag := flagYes

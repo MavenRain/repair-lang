@@ -11,6 +11,12 @@ six comparison operators. In the [S1 check](docs/VALIDATION.md), only
 `<` passed the unchanged law on its three input pairs. The other five
 failed at that law. An obligation with no evidence stays open.
 
+**S15 compiler tools.** Start with [when to use repair-lang](#when-to-use-repair-lang)
+and the [four examples](SKILL.md). Use `build/langc check --json`
+to see how far a guest checked and how to fix a refusal. Use
+`build/langc fmt` for canonical source. A [local MCP client](docs/MCP.md)
+can send the source directly to `build/langc mcp`.
+
 **S14 coordinated edits.** [M6](docs/M6.md) tests two decisions
 in a new Rust and Lean fixture. The initial request must include
 a positive endpoint. After visiting it, the walk must stop.
@@ -98,6 +104,8 @@ proofs must be post-quantum and zero-knowledge with no lattice assumption.
 | Task | Use | Example |
 |---|---|---|
 | Check a law or try bounded arithmetic | This checkout | Compare `priceOr` in the evaluator and Wasm. |
+| Diagnose or format one checked guest | [Agent skill](SKILL.md) | Use `check --json` for the first fix and progress, then `fmt` for canonical source. |
+| Check inline source in a local client | [TinyCC stdio server](docs/MCP.md) | Start `build/langc mcp` and call `check_json` with the source text. |
 | Check a change against stored callers and laws | [The definition store](docs/STORE.md) | Use `--db` to update a definition or query its dependents. |
 | Check a patch on the planted Rust fixture | [Run the compiled search](docs/TARGETS.md#build-and-run). | Change `n <= limit` to `n < limit` in `bounded`, then replay the search. |
 | Check a private execution against trusted pins | [Paired proofs](docs/LIGERO.md#running-a-pair) | Verify the indexed overflow call with each reader. |
@@ -106,12 +114,18 @@ proofs must be post-quantum and zero-knowledge with no lattice assumption.
 
 ## Try the sample
 
+The [four graded examples](SKILL.md) go from arithmetic to an edit
+bound to one Rust site. The [token comparison](docs/TOKENS.md) gives
+the cost of the first three functions with and without their laws.
+
 From the repository root, use the tools in [PIN](PIN). The host
 needs SQLite headers and the SQLite 3 library.
 
 ```text
 make build
 build/langc check examples/checked.lang
+build/langc check --json examples/checked.lang
+build/langc fmt examples/checked.lang
 build/langc eval examples/checked.lang priceOr 19 23 0
 build/langc build examples/checked.lang -o build/checked.wasm
 node test/run-wasm.mjs build/checked.wasm priceOr 19 23 0
@@ -121,7 +135,10 @@ build/langc eval test/s3/scalar.lang treeByte
 make check
 ```
 
-The three file checks print `ok`. The tree fold reads the first byte,
+The three plain checks print `ok`. The [JSON report](SPEC.md#checker-report)
+counts four typed definitions and two proofs. The formatter prints
+the checked file with fresh local names and no comments. Save its
+output separately for review. The tree fold reads the first byte,
 `255`, through a marked cell. The evaluator and Wasm export for `priceOr` print
 `42`. The third argument of `priceOr` is an explicit fallback. At
 `18446744073709551615 1 7` the checked sum is absent and the result

@@ -31,6 +31,9 @@ int check_incremental(Arena *arena, const DeclList *decls, Machine *m, Diag *dia
 int check_available(Machine *m, const char *name);
 int check_binder_name(Diag *diag, const char *def, const char *name);
 int check_proposition(Machine *m, const Value *type);
+/* Observation of an already checked definition only. Law and store
+   admission always use check_proposition and its original scope limit. */
+int report_checked_path(Machine *m, const Value *type);
 const Core *check_signature(Machine *m, const Term *term, uint64_t *level);
 /* Return 1 for a scalar entry. A diagnostic distinguishes an
    unsupported scalar signature from a non-entry. */

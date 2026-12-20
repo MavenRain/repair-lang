@@ -1,0 +1,2 @@
+def advance(n: int) -> int | None:
+    return n + 1 if n < 2**64 - 1 else None

@@ -4942,13 +4942,13 @@ int check_available(Machine *m, const char *name) {
   return name_free(&c, name);
 }
 
-int check_proposition(Machine *m, const Value *type) {
+static int path_conclusion(Machine *m, const Value *type, uint32_t limit) {
   uint32_t depth = 0;
-  /* One telescope node may introduce many binders. Use the scope
-     budget, and refuse an unknown conclusion instead of losing a proof. */
+  /* One telescope node may introduce many binders. Refuse an unknown
+     conclusion instead of losing a proof. */
   while (type && type->kind == VAL_PI) {
     const Value *arg;
-    if (depth >= EVAL_DEPTH_LIMIT)
+    if (depth >= limit)
       return diag_fail(m->diag, "SCOPE_LIMIT", m->def, "proof telescope exceeds the scope bound");
     arg = val_fresh(m, depth, type->dom);
     if (!arg) return 0;
@@ -4956,6 +4956,17 @@ int check_proposition(Machine *m, const Value *type) {
     depth++;
   }
   return type && type->kind == VAL_PATHP;
+}
+
+int check_proposition(Machine *m, const Value *type) {
+  return path_conclusion(m, type, EVAL_DEPTH_LIMIT);
+}
+
+int report_checked_path(Machine *m, const Value *type) {
+  /* A checked ordinary definition may cross several scopes through
+     aliases. Walk iteratively in a separate reporting arena. Bound
+     levels below the evaluator's reserved range for fresh variables. */
+  return path_conclusion(m, type, KAN_FRESH_BASE);
 }
 
 static int check_def(Checker *c, const Decl *d, const CheckReuse *reuse) {
@@ -4969,7 +4980,7 @@ static int check_def(Checker *c, const Decl *d, const CheckReuse *reuse) {
   if (d->is_law && !check_proposition(m, tv))
     return FAIL(c, "LAW_TYPE", "a law must conclude with Path or PathP");
   DefInfo *info = &m->defs[m->def_count];
-  if (body == NULL)
+  if (body == NULL || m->diag->set)
     return 0;
   info->name = d->name;
   info->origin = d->origin;
@@ -4979,6 +4990,8 @@ static int check_def(Checker *c, const Decl *d, const CheckReuse *reuse) {
   info->type = tv;
   info->value = NULL;
   info->law_only = d->is_law;
+  info->line = d->line;
+  info->col = d->col;
   m->def_count++;
   return 1;
 }
@@ -5008,6 +5021,7 @@ int check_incremental(Arena *arena, const DeclList *decls, Machine *m, Diag *dia
   m->arena = arena;
   m->diag = diag;
   m->fuel = EVAL_FUEL_STEPS;
+  if (diag->set) return 0;
   if (!presentations_valid())
     return diag_fail(diag, "REFUSE_QUOTIENT", NULL, "incomplete cell presentation");
   for (i = 0; i < decls->count; i++)
@@ -5031,7 +5045,13 @@ int check_incremental(Arena *arena, const DeclList *decls, Machine *m, Diag *dia
     c.depth = 0;
     c.self = NO_FAMILY;
     m->def = decls->items[i].name;
-    if (!check_decl(&c, &decls->items[i], reuse ? &reuse[i] : NULL) || diag->set) return 0;
+    if (!check_decl(&c, &decls->items[i], reuse ? &reuse[i] : NULL) || diag->set) {
+      if (decls->items[i].origin == ORIGIN_PROGRAM && !diag->line) {
+        diag->line = decls->items[i].line;
+        diag->col = decls->items[i].col;
+      }
+      return 0;
+    }
   }
   m->def = NULL;
   return 1;
@@ -5043,8 +5063,11 @@ int entry_of(Machine *m, const Value *type, Entry *out) {
   while (t != NULL && t->kind == VAL_PI) {
     if (!val_is(t->dom, OP_NAT) && !val_is(t->dom, OP_FLAG))
       return 0;
-    if (out->param_count >= CHECK_DEPTH_LIMIT)
+    if (out->param_count >= KAN_FRESH_BASE)
       return diag_fail(m->diag, "REFUSE_BUDGET", m->def, "entry type exceeds the binder bound");
+    if (m->fuel == 0u)
+      return diag_fail(m->diag, "EVAL_FUEL", m->def, "the evaluation takes more than %u steps", EVAL_FUEL_STEPS);
+    m->fuel--;
     if (out->param_count < ENTRY_PARAMS_MAX)
       out->param_flag[out->param_count] = val_is(t->dom, OP_FLAG);
     t = closure_apply(m, t, val_var(m, out->param_count));
@@ -5111,7 +5134,7 @@ int eval_command(Machine *m, const char *name, char *const *args, int arg_count,
   v = def_value(m, d);
   if (v == NULL)
     return 1;
-  int is_entry = entry_of(m, m->defs[d].type, &entry);
+  int is_entry = m->defs[d].law_only ? 0 : entry_of(m, m->defs[d].type, &entry);
   if (m->diag->set) return 1;
   if (!is_entry && arg_count != 0) {
     diag_fail(m->diag, "EVAL_ARGS", name, "the definition is not an entry, so it takes no arguments");

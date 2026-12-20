@@ -1,0 +1,2 @@
+def divide_or(n: int, d: int, fallback: int) -> int:
+    return n // d if d else fallback

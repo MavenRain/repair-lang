@@ -1,0 +1,3 @@
+fn divide_or(n: u64, d: u64, fallback: u64) -> u64 {
+    n.checked_div(d).unwrap_or(fallback)
+}

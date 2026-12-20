@@ -295,6 +295,14 @@ static int specialize(Machine *m, uint32_t index, const Entry *sig, IrFunc *fn) 
   return !m->diag->set;
 }
 
+static int lower_fail(Machine *m, const DefInfo *def) {
+  if (m->diag->set && !m->diag->line) {
+    m->diag->line = def->line;
+    m->diag->col = def->col;
+  }
+  return 0;
+}
+
 int lower_program(Machine *m, IrProgram *prog) {
   uint32_t i;
   size_t n = 0;
@@ -303,18 +311,20 @@ int lower_program(Machine *m, IrProgram *prog) {
     return diag_fail(m->diag, "OOM", m->def, "no space for exports");
   for (i = 0; i < m->def_count; i++) {
     Entry sig;
-    if (m->defs[i].origin != ORIGIN_PROGRAM)
+    if (m->defs[i].origin != ORIGIN_PROGRAM || m->defs[i].law_only)
       continue;
     m->def = m->defs[i].name;
     if (!entry_of(m, m->defs[i].type, &sig)) {
       if (m->diag->set)
-        return 0;
+        return lower_fail(m, &m->defs[i]);
       continue;
     }
-    if (n >= WASM_FUNCTIONS_MAX || strlen(m->def) > WASM_NAME_MAX)
-      return diag_fail(m->diag, "REFUSE_BUDGET", m->def, "export count or name exceeds the module bound");
+    if (n >= WASM_FUNCTIONS_MAX || strlen(m->def) > WASM_NAME_MAX) {
+      diag_fail(m->diag, "REFUSE_BUDGET", m->def, "export count or name exceeds the module bound");
+      return lower_fail(m, &m->defs[i]);
+    }
     if (!specialize(m, i, &sig, &funcs[n]))
-      return 0;
+      return lower_fail(m, &m->defs[i]);
     n++;
   }
   prog->funcs = funcs;

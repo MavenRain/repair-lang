@@ -1,0 +1,5 @@
+def advance : Nat -> Option Nat := fun n =>
+  option none (fun (ok : AddFits n 1) => some (natAdd n 1 ok)) (addFits n 1)
+
+law def lastStep : Path (Prod (Option Nat) (Option Nat))
+  (pair (advance 41) (advance 18446744073709551615)) (pair (some 42) none) := refl

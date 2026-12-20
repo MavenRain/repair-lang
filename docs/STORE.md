@@ -65,11 +65,17 @@ including its universe and referenced hashes. A name selects the
 type of that definition. Parenthesize a type alias to query the alias
 itself. A valid signature with no matches produces no rows.
 
-The view gives the declaration input for the later formatter. It
-does not carry the revision, role assignments or frozen pins. Use
-the snapshot for those. The source limit applies to one input file.
-Large views may need splitting at declaration boundaries. S15 owns
-the formatting command and machine-readable checker reports.
+The view uses the same canonical printer as
+[`build/langc fmt FILE`](../SPEC.md#canonical-source). It omits
+revision metadata, role assignments and frozen pins. Use a snapshot
+for those. Large store views may need splitting at declaration
+boundaries. Standalone formatting requires both the original and
+its rechecked output to fit in one source file. The [checker report](../SPEC.md#checker-report) counts path proofs by
+the same `Path`/`PathP` codomain criterion as the store, except that
+store admission and marked laws keep the 320-binder unfolded telescope
+limit (`SCOPE_LIMIT`) while the file report unfolds wider aliased
+ordinary definitions in a separate reporting arena. A file report has
+no open-role ledger.
 
 ## What an update checks
 
@@ -158,7 +164,11 @@ exactly that many bytes. The domain strings are distinct.
   group size, annotation presence, optional annotation and body.
   A system is a sequence of tagged branches terminated by zero.
   Face keys are checked outside the tube. The anonymous Glue binder
-  has a separate tag. A branch cannot capture that dimension.
+  has a separate tag. A branch cannot capture that dimension. `Sigma`
+  and `*` share one resolved tag and canonical printed form
+  `(x : A) * B`, while prefix `meet`/`join` on `I` and infix `/\`/`\/`
+  retain distinct resolved-term spellings to keep format 1 encodings
+  and hashes unchanged.
 - The checked core uses zero for an absent child and one plus
   `CoreKind` for a node. A global then carries the referenced hash.
   Other nodes carry index, word, operation byte, instance, field,

@@ -1,0 +1,6 @@
+def divideOr : Nat -> Nat -> Nat -> Nat := fun n d fallback =>
+  option fallback (fun (nz : NonZero Nat) => natDiv n nz) (nonZero d)
+
+def division : (fallback : Nat) -> Path (Prod Nat Nat)
+  (pair (divideOr 17 5 fallback) (divideOr 17 0 fallback))
+  (pair 3 fallback) := fun fallback => refl

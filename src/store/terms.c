@@ -525,44 +525,71 @@ int encode_terms(Graph *g) {
 }
 
 /* The source view is reconstructed from resolved input with fresh binders.
-   Only a restored graph can be printed, so decode has bounded the depth. */
-static int show(FILE *out, const Term *t, unsigned depth) {
+   Only a restored graph can be printed, so decode has bounded the depth.
+   Precedence matches src/front/parser.c: 0 = term (fun, Pi, Sigma),
+   1 = join (\/), 2 = meet (/\), 3 = papp (@), 4 = app, 5 = atom. */
+static int show_prec(FILE *out, const Term *t, unsigned prec, unsigned depth) {
   size_t i;
   const char *separator;
+  unsigned own;
+  int parens;
   if (!t || depth >= TERM_DEPTH) return 0;
   switch (t->kind) {
   case TERM_VAR: return fputs(t->name, out) >= 0;
   case TERM_NAT: return fprintf(out, "%llu", (unsigned long long)t->nat) > 0;
   case TERM_UNIV: return fprintf(out, "Type %llu", (unsigned long long)t->nat) > 0;
-  case TERM_LAM: case TERM_PI: case TERM_SIGMA:
-    if (fputc('(', out) == EOF) return 0;
-    if (t->kind == TERM_LAM && fputs("fun ", out) < 0) return 0;
-    if (t->kind == TERM_SIGMA && fputs("Sigma ", out) < 0) return 0;
-    if (t->name_count) {
+  case TERM_LAM:
+    parens = prec > 0u;
+    if ((parens && fputc('(', out) == EOF) || fputs("fun", out) < 0) return 0;
+    while (t && t->kind == TERM_LAM) {
+      if (depth >= TERM_DEPTH || fputc(' ', out) == EOF) return 0;
       if (t->left && fputc('(', out) == EOF) return 0;
       for (i = 0; i < t->name_count; i++)
         if (fprintf(out, "%s%s", i ? " " : "", t->names[i]) < 0) return 0;
-      if (t->left && (fputs(" : ", out) < 0 || !show(out, t->left, depth + 1) ||
+      if (t->left && (fputs(" : ", out) < 0 || !show_prec(out, t->left, 0u, depth + 1) ||
                       fputc(')', out) == EOF)) return 0;
-    } else if (!show(out, t->left, depth + 1)) return 0;
-    separator = t->kind == TERM_LAM ? " => " : t->kind == TERM_PI ? " -> " : " ";
-    return fputs(separator, out) >= 0 && show(out, t->right, depth + 1) && fputc(')', out) != EOF;
+      depth++;
+      t = t->right;
+    }
+    return fputs(" => ", out) >= 0 && show_prec(out, t, 0u, depth) &&
+           (!parens || fputc(')', out) != EOF);
+  case TERM_PI:
+  case TERM_SIGMA:
+    parens = prec > 0u;
+    if (parens && fputc('(', out) == EOF) return 0;
+    if (t->name_count) {
+      if (fputc('(', out) == EOF) return 0;
+      for (i = 0; i < t->name_count; i++)
+        if (fprintf(out, "%s%s", i ? " " : "", t->names[i]) < 0) return 0;
+      if (fputs(" : ", out) < 0 || !show_prec(out, t->left, 0u, depth + 1) ||
+          fputc(')', out) == EOF) return 0;
+    } else if (!show_prec(out, t->left, 1u, depth + 1)) return 0;
+    separator = t->kind == TERM_PI ? " -> " : " * ";
+    return fputs(separator, out) >= 0 && show_prec(out, t->right, 0u, depth + 1) &&
+           (!parens || fputc(')', out) != EOF);
   case TERM_SYSTEM:
     if (fputc('[', out) == EOF) return 0;
     for (; t && t->left; t = t->right)
-      if (!show(out, t->left, depth + 1) || (t->right && fputs(", ", out) < 0)) return 0;
+      if (!show_prec(out, t->left, 0u, depth + 1) || (t->right && fputs(", ", out) < 0)) return 0;
     return fputc(']', out) != EOF;
   case TERM_BRANCH:
-    return show(out, t->left, depth + 1) && fputs(" -> ", out) >= 0 && show(out, t->right, depth + 1);
+    return show_prec(out, t->left, 1u, depth + 1) && fputs(" -> ", out) >= 0 &&
+           show_prec(out, t->right, 0u, depth + 1);
   case TERM_APP: case TERM_PAPP: case TERM_IMEET: case TERM_IJOIN:
+    own = t->kind == TERM_APP ? 4u : t->kind == TERM_PAPP ? 3u :
+          t->kind == TERM_IMEET ? 2u : 1u;
     separator = t->kind == TERM_APP ? " " : t->kind == TERM_PAPP ? " @ " :
                 t->kind == TERM_IMEET ? " /\\ " : " \\/ ";
-    return fputc('(', out) != EOF && show(out, t->left, depth + 1) &&
-           fputs(separator, out) >= 0 && show(out, t->right, depth + 1) && fputc(')', out) != EOF;
+    parens = prec > own;
+    return (!parens || fputc('(', out) != EOF) &&
+           show_prec(out, t->left, own, depth + 1) &&
+           fputs(separator, out) >= 0 &&
+           show_prec(out, t->right, own + 1u, depth + 1) &&
+           (!parens || fputc(')', out) != EOF);
   }
   return 0;
 }
 
 int print_term(FILE *out, const Term *t) {
-  return show(out, t, 0);
+  return show_prec(out, t, 0u, 0);
 }

@@ -1,0 +1,19 @@
+-- Discard trivia. Keep aliases, use the first alias in references and skip
+-- the occupied s0v prefix when choosing fresh names.
+def s0v0 : Nat -> Nat := fun x => x
+def aliasId : Nat -> Nat := fun renamed => renamed
+def observedWord : Nat := aliasId 0007
+
+def Record : Type 0 := (a : Nat) * Fin a
+def entryPair : Record := pack 7 2
+
+def Same : Type 0 := Path Nat observedWord 7
+def aliasLaw : Same := refl
+
+def required : Specification rust := frozenSpec rust (bytes nil) (bytes nil)
+def sample : Flag := flagYes
+
+law def varying : (F : (i : I) -> Type 0) ->
+  (x : F i0) -> (y : F i1) -> PathP (fun i => F i) x y ->
+  PathP (fun i => Option (F i)) (some x) (some y) :=
+  fun F x y p i => some (p @ i)

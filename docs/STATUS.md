@@ -15,6 +15,10 @@ S11 [mines typed rules from earlier changes](M3.md).
 S12 [checks a repair against reviewed issue requirements](M4.md).
 S13 [compares three grammars on held-out Telcoin changes](M5.md).
 S14 [checks coordinated edits in Rust and Lean](M6.md).
+S15 adds [checked formatting and JSON progress](../SPEC.md#compiler-interface-and-adoption-r9),
+a [local MCP server](MCP.md), [four examples](../SKILL.md) and
+[measured source lengths](TOKENS.md). S16 covers discovery, funding,
+pricing, a paid endpoint and usage measurement.
 [Validation](VALIDATION.md) gives the checkers and the limits of each
 result.
 
@@ -34,6 +38,11 @@ matched all six edits and verdicts. This result covers only those
 three pairs in the supported LLBC fragment.
 
 ## What runs today
+
+- `build/langc fmt` verifies the format 1 view before printing it.
+  `check --json` reports the checked prefix even when a later law
+  fails. `mcp` checks and formats inline guest text over stdio.
+  None of these commands grants evidence for a pending external run.
 
 - This checkout checks `Path` and `PathP`, fills open boxes and
   computes transport. Equality has two endpoints, meet and join.
@@ -132,8 +141,8 @@ three pairs in the supported LLBC fragment.
   Query the graph and open claims with `--db`. Use `snapshot` for a
   standalone file, including committed changes still in the WAL.
 
-## Next slices
+## Next slice
 
-The [remaining slices](PLAN.md#10-slices) cover agent tooling
-and adoption. Larger repairs and support beyond the current proof
-profiles remain open.
+The [remaining slice](PLAN.md#10-slices), S16, covers discovery,
+funding, pricing, a paid endpoint and usage measurement. Larger
+repairs and support beyond the current proof profiles remain open.

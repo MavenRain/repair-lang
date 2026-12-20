@@ -1,8 +1,13 @@
-# Working on repair-lang at S14
+# Working on repair-lang at S15
 
 Start with [when to use repair-lang](README.md#when-to-use-repair-lang).
 Keep the two files in [design](design/) byte for byte. Use plain
 English and ASCII hyphens in the other files.
+
+Use the [skill](SKILL.md) for checked functions, paths and scoped
+edits with explicit requirements. Use Errand for host automation.
+An accepted guest alone cannot establish that an external edit works.
+Keep proof, checked examples, refutations and open obligations separate.
 
 ## Commands
 
@@ -14,6 +19,10 @@ versions and the [kernel guide](docs/KERNEL.md) for the syntax and limits.
 |---|---|
 | `make build` | TinyCC builds `build/langc` and `build/fronttool`. |
 | `build/langc check examples/checked.lang` | The checker prints `ok`. |
+| `build/langc check --json examples/checked.lang` | Four parsed, four typed, two paths. Read the status too. |
+| `build/langc fmt examples/skill/spare.lang` | Print the verified [store view](docs/STORE.md) to stdout. Review before saving. |
+| `build/langc mcp` | Serve [three local source tools](docs/MCP.md) on stdio. |
+| `make check-s15` | Check counts, hints, formatting, limits and protocol parity. |
 | `build/langc eval examples/checked.lang priceOr 19 23 0` | The evaluator prints `42`. |
 | `build/langc build examples/checked.lang -o build/checked.wasm` | The compiler writes a Wasm module. |
 | `node test/run-wasm.mjs build/checked.wasm priceOr 19 23 0` | The Wasm export prints `42`. |
@@ -70,10 +79,10 @@ Change only disposable copies of the planted input.
 ## Planned slices
 
 Follow the [S1 rulings](docs/PLAN.md#12-s1-rulings) and [contract](SPEC.md).
-M0 to M6 are the design milestones. S1 through S14 have
+M0 to M6 are the design milestones. S1 through S15 have
 [validation notes](docs/VALIDATION.md). Read the [formation rules](docs/FORMERS.md)
 before adding data. Read the [store format](docs/STORE.md) before
-changing a core tag or signature. The next slice is S15. Read the
+changing a core tag or signature. The next slice is S16. Read the
 [compiled targets](docs/TARGETS.md), [M1 trust boundary](docs/M1.md#trust-and-limits),
 [private trace](docs/EXECUTION.md), [STARK assumptions](docs/STARK.md)
 and [Ligero assumptions](docs/LIGERO.md).
@@ -110,7 +119,7 @@ Run the independent tests separately after synthesis.
 | S12 | M4. Compile issue requirements into frozen laws. |
 | S13 | [M5](docs/M5.md). Evaluate on held-out Telcoin changes. |
 | S14 | [M6](docs/M6.md). Check the same guard edits in Rust and Lean. |
-| S15 | Add `langc fmt`, `langc check --json`, `SKILL.md`, `langc mcp` and a token comparison with Python and Rust. |
+| S15 | See [the skill](SKILL.md), [compiler interface](SPEC.md#compiler-interface-and-adoption-r9), [MCP](docs/MCP.md) and [token comparison](docs/TOKENS.md). |
 | S16 | Prepare discovery, pricing and funding files. Offer one paid endpoint and measure usage. |
 
 Support [MavenRain on GitHub Sponsors](https://github.com/sponsors/MavenRain).

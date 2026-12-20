@@ -331,6 +331,7 @@ typedef struct {
   const Value *type;
   const Value *value; /* computed when first used */
   int law_only;
+  int line, col;
 } DefInfo;
 
 /* The checked program and the evaluation state. No global state: every

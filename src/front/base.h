@@ -27,12 +27,14 @@ typedef struct {
   const char *code;
   char def[256];
   char msg[512];
+  int line, col; /* One-based guest location, or zero if unavailable. */
 } Diag;
 
 void diag_init(Diag *diag);
 /* Records the failure and returns 0, so a caller can write
    `return diag_fail(...)`. DEF is NULL when no definition applies. */
 int diag_fail(Diag *diag, const char *code, const char *def, const char *fmt, ...);
+int diag_fail_at(Diag *diag, int line, int col, const char *code, const char *def, const char *fmt, ...);
 /* Prints `langc: CODE: DEF: message`. */
 void diag_print(const Diag *diag, FILE *out);
 

@@ -1,0 +1,3 @@
+fn spare(limit: u64, used: u64) -> u64 {
+    limit.saturating_sub(used)
+}

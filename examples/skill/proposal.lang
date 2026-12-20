@@ -1,0 +1,15 @@
+def proposal : CmpOp -> Edit rust m0Source := fun op =>
+  replace rust m0Source m0Scope (m0Bool rust) m0Location
+    (compareBound m0Left m0Right refl op)
+
+def Binding : Type 0 :=
+  Prod (Context rust m0Source) (Prod (Ty rust) (Prod Bytes (Syntax rust)))
+
+def inspect : Edit rust m0Source -> Binding := fun e =>
+  pair (editContext e) (pair (editType e)
+    (pair (siteKey (editSite e)) (expressionTree (replacement e))))
+
+law def proposedSite : (op : CmpOp) -> Path Binding (inspect (proposal op))
+  (pair m0Scope (pair (m0Bool rust)
+    (pair m0Range (comparisonTree rust (cmpToken op) (m0Arguments rust))))) :=
+  fun op => refl

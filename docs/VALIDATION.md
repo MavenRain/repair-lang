@@ -1,5 +1,96 @@
 # Validation
 
+## S15 compiler tools
+
+Use the [pinned tools](../PIN) in a fresh private checkout. Run
+`make check-s15`, `make check-s15-sanitize` and `make check-roundtrip`.
+Use the compiler at `build/langc`. Follow the [four examples](../SKILL.md)
+and the [stdio exchange](MCP.md#connect) to try the commands directly.
+
+### Source and progress
+
+The [store test](../test/storecases.c) processed 71 guests. For each
+one, `fmt` matched the format 1 view byte for byte and `fmt --check`
+accepted that output. Importing it into a second database reproduced
+the checked objects, names and dependency edges. The JSON counts
+matched the number of names and the sum of the checked proof flags.
+The [formatter](../src/format.c) also checks the resolved terms,
+typed cores, signatures and identities before writing output.
+
+The [command test](../test/s15/commands.c) reads JSON with SQLite,
+compares the plain check and exercises both formatting modes. Run
+`build/langc check --json FILE` with these files under `test/s15/`.
+
+| File | Parsed | Typed | Laws discharged | Result |
+|---|---:|---:|---:|---|
+| `forms.lang` | 10 | 10 | 2 | A path behind an alias and a dependent path |
+| `mixed.lang` | 3 | 3 | 0 | Accepted, original spelling needs formatting |
+| `lex.lang` | 0 | 0 | 0 | `LEX_CHAR` before parsing |
+| `parse.lang` | 1 | 0 | 0 | `PARSE_EXPECT` after one declaration |
+| `partial.lang` | 4 | 2 | 1 | `PATH_END` at the third declaration |
+
+The [residual option](../test/s2/refuse/residual-option.lang) gave
+3 parsed, 3 typed and 1 proof before `REFUSE_TARGET`. Path reversal
+reported `DIM_KIND` at line 2, byte column 24. For 185 refusals from
+S2, S3 and S6, we read the compiler's complete declarations and
+accepted definitions directly and counted paths with the store's
+classifier. The reports matched. Both formatting modes gave the
+plain diagnostic and printed no source. Other controls cover empty input,
+comments, alias choice, a colliding binder prefix, file and name
+limits, grouping, long alias chains, malformed arguments and an
+exhausted reporting budget. See the [counting rules](../SPEC.md#compiler-interface-and-adoption-r9)
+for incomplete reports and open obligations.
+
+All four examples passed with one proof each. The first three have
+two declarations apiece. The last has four. Its path preserves the
+binding of a proposed edit for every comparison operator. It makes
+no choice and establishes no repaired behavior. The [token counts](TOKENS.md)
+measure function text separately from laws.
+
+### Stdio and regression checks
+
+The [protocol test](../test/s15/protocol.c) checked negotiation,
+notifications, the three schemas, ping, method and argument errors,
+Unicode, invalid frames, input limits, recovery and EOF. SQLite
+decoded the replies. For each tool the returned text and error flag
+matched the compiler on both `forms.lang` and `partial.lang`.
+The documented exchange also ran against the TinyCC executable.
+
+Serial `make check` and `make check-sanitize` passed with and without
+the vendor parser. Only the vendor run includes the parser adapter
+checks. Both builds passed all 34 recorded controls including the
+expected type and role argument refusals. The 154 retained M4 and
+M5 guest results matched when checked outside search. This adds no
+new Telcoin measurement.
+
+Both [M2](M2.md) runs replayed on the planted case and ten held-out
+cases. Across 31 units the sources and graphs were byte-identical.
+Charon recorded the output path and varied the order of `short_names`.
+Every name entry matched by key. Recomputing the affected hashes and
+adding the recorded vectors reproduced each rank request exactly.
+The held-out cases had two rank refusals and seven repair refusals
+in each run. No model ran during synthesis or validation.
+
+With all six [reviewed M4 duties](M4.md), search again selected
+`<`. With one duty the partial case stayed open at (0,2).
+History, compiled search, the independent engine and reference checks
+agreed on the planted edit.
+Fresh STARK and Ligero proofs verified against separately retained
+pins for that indexed S7 execution. Both private comparisons matched
+42 frames, 21 engine calls and six candidates. Both indexes are spent.
+The two retained scalar proof pairs below verified with the original
+pins. Private replay required the original recorder. The S15 recorder
+reproduced both readings in fresh recordings without issuing scalar
+proofs. No execution proof covers the full M6 case.
+
+The [M6 replay](M6.md#reproduce) reproduced the two edits and the
+checked guest. In each run we checked the baseline, all 36 plans and
+the selected pair again outside search. Only ordinal 35 met all the
+decisions and walks. Ordinal 31 met all the walks and missed four
+decisions. The separate Lean proof covers both decision bits for
+all `UInt32` inputs. The Rust and walk checks are finite. General
+equivalence and Telcoin resolution remain open.
+
 ## S14 coordinated Rust and Lean repair
 
 Run the [M6 commands](M6.md#reproduce) on a fresh private checkout.

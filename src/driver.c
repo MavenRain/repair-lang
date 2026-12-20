@@ -3,17 +3,16 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "front/check.h"
-#include "front/front.h"
-#include "front/lower.h"
-#include "target.h"
+#include "guest.h"
 #include "driver.h"
+#include "mcp.h"
 #include "store.h"
-
-#define ARENA_LIMIT_BYTES ((size_t)1 << 30)
 
 typedef enum {
   CMD_CHECK,
+  CMD_JSON,
+  CMD_FMT,
+  CMD_FMT_CHECK,
   CMD_EVAL,
   CMD_IR,
   CMD_ABI,
@@ -35,6 +34,7 @@ static const struct {
   Command command;
 } COMMANDS[] = {
   {"check", CMD_CHECK},
+  {"fmt", CMD_FMT},
   {"eval", CMD_EVAL},
   {"ir", CMD_IR},
   {"abi", CMD_ABI},
@@ -42,7 +42,9 @@ static const struct {
 };
 
 static int usage(FILE *err) {
-  fputs("usage: langc check PROG\n"
+  fputs("usage: langc check [--json] PROG\n"
+        "       langc fmt [--check] PROG\n"
+        "       langc mcp\n"
         "       langc eval PROG NAME [ARGS...]\n"
         "       langc ir PROG\n"
         "       langc abi PROG\n"
@@ -83,12 +85,28 @@ static int parse_build_options(int argc, char **argv, Options *opt, Diag *diag) 
 
 static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
   memset(opt, 0, sizeof *opt);
-  if (argc < 3 || !find_command(argv[1], &opt->command)) {
+  if (argc < 3 || !find_command(argv[1], &opt->command) || !argv[2][0]) {
     return diag_fail(diag, "USAGE", NULL, "expected a command and a program path");
   }
   opt->prog_path = argv[2];
   switch (opt->command) {
     case CMD_CHECK:
+    case CMD_FMT: {
+      int check = opt->command == CMD_CHECK;
+      if (!strcmp(argv[2], check ? "--json" : "--check")) {
+        if (argc != 4 || !argv[3][0] || !strncmp(argv[3], "--", 2))
+          return diag_fail(diag, "USAGE", NULL, "expected one program path after %s", argv[2]);
+        opt->command = check ? CMD_JSON : CMD_FMT_CHECK;
+        opt->prog_path = argv[3];
+        return 1;
+      }
+      if (!strncmp(argv[2], "--", 2) || argc != 3)
+        return diag_fail(diag, "USAGE", NULL, "expected an optional flag and one program path");
+      return 1;
+    }
+    case CMD_JSON:
+    case CMD_FMT_CHECK:
+      return diag_fail(diag, "USAGE", NULL, "unexpected command");
     case CMD_IR:
     case CMD_ABI:
       return argc == 3 ? 1 : diag_fail(diag, "USAGE", NULL, "too many arguments");
@@ -136,24 +154,34 @@ static int write_build(const Options *opt, const WasmModule *image, Diag *diag) 
   return 0;
 }
 
-/* A scalar entry must pass the same static checks in every command. */
-static int run_target(const Options *opt, Machine *machine, Diag *diag, FILE *out, FILE *err) {
-  IrProgram prog;
-  WasmModule image;
+/* Each successful call owns one certified module. Refusals retain the
+   parser and checker prefixes for the progress report. */
+int compile_guest(Guest *g, Arena *arena, Diag *diag, const char *source,
+                  const char *text, size_t len) {
+  memset(g, 0, sizeof *g);
+  if (len > SOURCE_MAX_BYTES)
+    return diag_fail(diag, "IO_SIZE", NULL, "source exceeds %zu bytes", SOURCE_MAX_BYTES);
+  if (text == NULL && len > 0)
+    return diag_fail(diag, "IO", NULL, "%s: null source buffer", source);
+  if (!front_load(arena, source, text, len, &g->decls, diag) ||
+      !check_program(arena, &g->decls, &g->machine, diag) ||
+      !lower_program(&g->machine, &g->program)) return 0;
+  if (!target_encode(&g->program, &g->image))
+    return diag_fail(diag, "REFUSE_WASM", NULL, "module outside the certified scalar profile");
+  return 1;
+}
+
+static int run_target(const Options *opt, Guest *g, Diag *diag,
+                      const char *text, size_t len, FILE *out, FILE *err) {
   size_t i;
   int status = 0;
-  if (!lower_program(machine, &prog)) return 1;
-  if (!target_encode(&prog, &image)) {
-    diag_fail(diag, "REFUSE_WASM", NULL, "module outside the certified scalar profile");
-    return 1;
-  }
   switch (opt->command) {
     case CMD_IR:
-      if (!ir_print(&prog, out)) status = 2;
+      if (!ir_print(&g->program, out)) status = 2;
       break;
     case CMD_ABI:
-      for (i = 0; i < prog.func_count && status == 0; i++) {
-        if (!target_abi_line(&prog.funcs[i], out)) {
+      for (i = 0; i < g->program.func_count && status == 0; i++) {
+        if (!target_abi_line(&g->program.funcs[i], out)) {
           diag_fail(diag, "IO", NULL, "cannot write ABI");
           status = 2;
         }
@@ -162,44 +190,80 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag, FILE *ou
     case CMD_CHECK:
       status = fputs("ok\n", out) == EOF ? 2 : 0;
       break;
+    case CMD_JSON:
+      break; /* Report both accepted and refused inputs in run(). */
+    case CMD_FMT:
+    case CMD_FMT_CHECK:
+      target_release(&g->image);
+      status = format_guest(g, diag, text, len, opt->command == CMD_FMT_CHECK, out);
+      break;
     case CMD_EVAL:
-      status = eval_command(machine, opt->entry, opt->args, opt->arg_count, out, err);
+      status = eval_command(&g->machine, opt->entry, opt->args, opt->arg_count, out, err);
       break;
     case CMD_BUILD:
-      status = write_build(opt, &image, diag);
+      status = write_build(opt, &g->image, diag);
       break;
   }
-  target_release(&image);
-  if (status == 0 && fflush(out) != 0) status = 2;
-  if (status == 2 && !diag->set) diag_fail(diag, "IO", NULL, "output failed");
   return status;
 }
 
-static int run(const Options *opt, Arena *arena, Diag *diag, FILE *out, FILE *err) {
-  char *text = NULL;
-  size_t len = 0;
-  if (!read_source(arena, opt->prog_path, &text, &len, diag)) return 2;
-  DeclList decls;
-  if (!front_load(arena, opt->prog_path, text, len, &decls, diag)) return 1;
-  Machine machine;
-  if (!check_program(arena, &decls, &machine, diag)) return 1;
-  return run_target(opt, &machine, diag, out, err);
+static int run(const Options *opt, const char *text, size_t len, Diag *diag, FILE *out, FILE *err) {
+  Arena arena;
+  Guest g = {0};
+  int status = 0;
+  arena_init(&arena, GUEST_ARENA_BYTES);
+  if (opt->prog_path) {
+    char *file = NULL;
+    if (!read_source(&arena, opt->prog_path, &file, &len, diag)) status = 2;
+    text = file;
+  }
+  if (!status) {
+    const char *name = opt->prog_path ? opt->prog_path : "input";
+    if (!compile_guest(&g, &arena, diag, name, text, len)) {
+      status = (len > SOURCE_MAX_BYTES ||
+                (diag->set && diag->code &&
+                 (!strcmp(diag->code, "IO") || !strcmp(diag->code, "IO_SIZE")))) ? 2 : 1;
+      if (!diag->set) diag_fail(diag, "REFUSE", NULL, "guest check failed");
+    } else {
+      status = run_target(opt, &g, diag, text, len, out, err);
+      target_release(&g.image);
+    }
+  }
+  if (opt->command == CMD_JSON) status = guest_report(&g, diag, status, out);
+  if (fflush(out) || ferror(out)) status = 2;
+  if (status == 2 && !diag->set) diag_fail(diag, "IO", NULL, "output failed");
+  arena_release(&arena);
+  return status;
+}
+
+int langc_source(SourceOperation op, const char *text, size_t len, FILE *out, Diag *diag) {
+  Options opt = {0};
+  diag_init(diag);
+  switch (op) {
+    case SOURCE_CHECK: opt.command = CMD_CHECK; break;
+    case SOURCE_JSON: opt.command = CMD_JSON; break;
+    case SOURCE_FORMAT: opt.command = CMD_FMT; break;
+  }
+  return run(&opt, text, len, diag, out, NULL);
 }
 
 int langc_run(int argc, char **argv, FILE *out, FILE *err) {
+  if (argc == 2 && !strcmp(argv[1], "mcp")) return mcp_serve(stdin, out);
   if (argc >= 2 && strcmp(argv[1], "--db") == 0)
     return store_command(argc - 2, argv + 2, out, err);
   Diag diag;
   diag_init(&diag);
   Options opt;
   if (!parse_options(argc, argv, &opt, &diag)) {
+    if (argc >= 3 && !strcmp(argv[1], "check") && !strcmp(argv[2], "--json")) {
+      Guest empty = {0};
+      guest_report(&empty, &diag, 2, out);
+      (void)fflush(out);
+    }
     diag_print(&diag, err);
     return usage(err);
   }
-  Arena arena;
-  arena_init(&arena, ARENA_LIMIT_BYTES);
-  int status = run(&opt, &arena, &diag, out, err);
-  arena_release(&arena);
+  int status = run(&opt, NULL, 0, &diag, out, err);
   if (status != 0 && diag.set) diag_print(&diag, err);
   return status;
 }

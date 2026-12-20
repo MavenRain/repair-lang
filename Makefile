@@ -6,13 +6,13 @@ CLANG_FLAGS = -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only -Isrc
 FRONT = src/front/base.c src/front/lexer.c src/front/parser.c src/front/front.c src/front/eval.c src/front/check.c src/front/lower.c
 TARGET = src/wasm.c src/notrap.c
 STORE = src/store/hash.c src/store/terms.c src/store/check.c src/store/database.c src/store/snapshot.c src/store/query.c src/store.c
-DRIVER = src/driver.c $(FRONT) $(TARGET) $(STORE)
+DRIVER = src/driver.c src/format.c src/report.c src/mcp.c src/mcp_json.c $(FRONT) $(TARGET) $(STORE)
 SQLITE_LIBS ?= -lsqlite3
 SRC = src/main.c $(DRIVER) $(ROLE_SOURCE)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
 HEADERS = $(wildcard src/*.h src/front/*.h src/front/*.inc src/store/*.h)
 GUEST_GOOD = examples/checked.lang examples/universes.lang examples/bounded.lang examples/search.lang build/verified-repair.lang build/execution.lang test/s8/scalar.lang $(wildcard test/s2/*.lang test/s3/*.lang test/s5/*.lang)
-STORE_GUESTS = $(GUEST_GOOD) $(wildcard test/s4/*.lang)
+STORE_GUESTS = $(GUEST_GOOD) $(wildcard test/s4/*.lang examples/skill/*.lang) test/s15/forms.lang
 GUEST_FILES = $(GUEST_GOOD) \
               -- $(wildcard test/s2/refuse/*.lang) -- $(wildcard test/s3/refuse/*.lang) \
               -- $(wildcard test/s6/refuse/*.lang)
@@ -229,6 +229,25 @@ check-store: build/storetool
 check-roundtrip: build/storecases build/verified-repair.lang build/execution.lang
 	@build/storecases $(STORE_GUESTS)
 
+.PHONY: check-s15 check-s15-sanitize
+check: check-s15
+check-sanitize: check-s15-sanitize
+
+S15_TEST = test/s15/commands.c test/s15/protocol.c
+S15_REFUSALS = $(wildcard test/s2/refuse/*.lang test/s3/refuse/*.lang test/s6/refuse/*.lang)
+build/s15-test: $(S15_TEST) $(DRIVER) $(HEADERS) build/domain.c
+	$(TCC) $(CFLAGS) -o $@ $(S15_TEST) $(DRIVER) build/domain.c $(SQLITE_LIBS)
+
+check-s15: build/s15-test build/langc
+	$(if $(strip $(S15_REFUSALS)),,$(error S15_REFUSALS is empty))
+	@build/s15-test $(S15_REFUSALS)
+
+check-s15-sanitize: build/domain.c $(ROLE_INPUTS)
+	$(if $(strip $(S15_REFUSALS)),,$(error S15_REFUSALS is empty))
+	$(CC) $(SANITIZE) -Ibuild -o build/langc-sanitize $(SRC) build/domain.c $(SQLITE_LIBS)
+	$(CC) $(SANITIZE) -DLANGC_BIN='"build/langc-sanitize"' -o build/s15-sanitize $(S15_TEST) $(DRIVER) build/domain.c $(SQLITE_LIBS)
+	@build/s15-sanitize $(S15_REFUSALS)
+
 build/vectors: test/vectors.c $(FRONT) $(TARGET) $(HEADERS) build/domain.c
 	$(TCC) $(CFLAGS) -o $@ test/vectors.c $(FRONT) $(TARGET) build/domain.c
 
@@ -252,7 +271,7 @@ check-dashes: build/dashtool
 check-clang: build/domain.c $(ROLE_INPUTS)
 	$(CC) $(CLANG_FLAGS) -Ibuild $(SRC) build/domain.c src/roles/host.c test/s7/roles.c test/s7/programs.c
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
-	$(CC) $(CLANG_FLAGS) test/guesttool.c test/notraptool.c test/vectors.c test/resourcetool.c test/dashtool.c test/storetool.c test/storecases.c test/s5/source.c
+	$(CC) $(CLANG_FLAGS) test/guesttool.c test/notraptool.c test/vectors.c test/resourcetool.c test/dashtool.c test/storetool.c test/storecases.c test/s5/source.c $(S15_TEST)
 
 check-guests: build/guesttool build/verified-repair.lang build/execution.lang
 	@build/guesttool $(GUEST_FILES)

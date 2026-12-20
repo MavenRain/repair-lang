@@ -62,13 +62,17 @@ static int eat(Parser *p, TokKind kind) {
   return 1;
 }
 
+static int oom_at(Parser *p, const Token *tok) {
+  return diag_fail_at(p->diag, tok->line, tok->col, "OOM", p->def, "%s: the arena limit is reached", p->source);
+}
+
 static int oom(Parser *p) {
-  return diag_fail(p->diag, "OOM", p->def, "%s: the arena limit is reached", p->source);
+  return oom_at(p, cur(p));
 }
 
 static int fail_at(Parser *p, const Token *tok, const char *what) {
-  return diag_fail(p->diag, "PARSE_EXPECT", p->def, "%s:%d:%d: expected %s, found %s",
-                   p->source, tok->line, tok->col, what, tok_kind_name(tok->kind));
+  return diag_fail_at(p->diag, tok->line, tok->col, "PARSE_EXPECT", p->def, "%s:%d:%d: expected %s, found %s",
+                      p->source, tok->line, tok->col, what, tok_kind_name(tok->kind));
 }
 
 static int expect(Parser *p, TokKind kind, const char *what) {
@@ -78,13 +82,14 @@ static int expect(Parser *p, TokKind kind, const char *what) {
 static int enter(Parser *p) {
   p->depth++;
   if (p->depth <= PARSE_MAX_DEPTH) return 1;
-  return diag_fail(p->diag, "PARSE_DEPTH", p->def, "%s:%d:%d: terms nest deeper than %d levels",
-                   p->source, cur(p)->line, cur(p)->col, PARSE_MAX_DEPTH);
+  return diag_fail_at(p->diag, cur(p)->line, cur(p)->col, "PARSE_DEPTH", p->def,
+                      "%s:%d:%d: terms nest deeper than %d levels",
+                      p->source, cur(p)->line, cur(p)->col, PARSE_MAX_DEPTH);
 }
 
 static const char *token_text(Parser *p, const Token *tok) {
   char *text = arena_strndup(p->arena, tok->text, tok->len);
-  if (text == NULL) oom(p);
+  if (text == NULL) oom_at(p, tok);
   return text;
 }
 
@@ -356,9 +361,14 @@ static const Term *parse_leaf(Parser *p, TermKind kind) {
   Term *term = make_term(p, kind, tok->line, tok->col);
   if (term == NULL) return NULL;
   term->nat = tok->nat;
-  term->name = kind == TERM_VAR ? token_text(p, tok) : NULL;
+  if (kind == TERM_VAR) {
+    term->name = token_text(p, tok);
+    if (term->name == NULL) return NULL;
+  } else {
+    term->name = NULL;
+  }
   bump(p);
-  return kind == TERM_VAR && term->name == NULL ? NULL : term;
+  return term;
 }
 
 static const Term *parse_atom(Parser *p) {
@@ -596,6 +606,7 @@ const Term *parse_expression(Arena *arena, const TokenList *toks, Diag *diag) {
 }
 
 int parse_source(Arena *arena, const char *source, Origin origin, const TokenList *toks, DeclList *list, Diag *diag) {
+  if (diag->set) return 0;
   Parser p = {
     .toks = toks->items, .count = toks->count, .pos = 0, .arena = arena, .diag = diag,
     .source = source, .def = NULL, .origin = origin, .depth = 0,
@@ -604,12 +615,20 @@ int parse_source(Arena *arena, const char *source, Origin origin, const TokenLis
   size_t count = list->count;
   size_t cap = list->cap;
   while (!at(&p, TOK_EOF)) {
+    p.def = NULL;
     items = grow(&p, items, count, &cap, sizeof *items);
-    if (items == NULL || !parse_decl(&p, &items[count])) return 0;
+    if (items == NULL || !parse_decl(&p, &items[count])) {
+      if (!diag->line) {
+        diag->line = cur(&p)->line;
+        diag->col = cur(&p)->col;
+      }
+      return 0;
+    }
     count++;
+    /* Publish only complete declarations, even on a later refusal. */
+    list->items = items;
+    list->count = count;
+    list->cap = cap;
   }
-  list->items = items;
-  list->count = count;
-  list->cap = cap;
   return 1;
 }

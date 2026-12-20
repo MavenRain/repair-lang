@@ -1,0 +1,4 @@
+def spare : Nat -> Nat -> Nat := fun limit used => natSub limit used
+
+law def withinBudget : Path (Prod Nat Nat)
+  (pair (spare 10 4) (spare 4 10)) (pair 6 0) := refl
