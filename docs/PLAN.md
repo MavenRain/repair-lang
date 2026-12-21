@@ -303,10 +303,14 @@ From the adoption brief: one canonical form per operation,
 typed, laws discharged), `SKILL.md` with name and description front
 matter and 3 to 5 graded examples, `langc mcp` built with TinyCC,
 `AGENTS.md`, the README table, and a measured token comparison with
-Python and Rust. Then discovery: an MCP registry entry, an OpenAPI
-description, `llms.txt`, a funding manifest, and one paid endpoint
-with the price in the 402 response. The proposed range of USD 0.01
-to 0.20 per use is provisional. Measure use before larger work.
+Python and Rust. S16 adds an [MCP record](../server.json), an
+[OpenAPI description](../openapi.json), [llms.txt](../llms.txt),
+[GitHub funding](../.github/FUNDING.yml) and a [manifest](../funding.json).
+
+S16 resolves ruling 14 at USD 0.01 per complete `check_json` report.
+The [local service](HTTP.md) includes the offer in HTTP 402 and
+counts outcomes and receipt uses separately. The [measurements](VALIDATION.md#s16-discovery-and-usage)
+cover local checks. Live traffic and payment data are unavailable.
 
 ## 10. Slices
 

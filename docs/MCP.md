@@ -6,6 +6,18 @@ into the compiler. It reads one request at a time. It accepts source
 text only. No tool takes a path, runs a guest, writes to the store,
 starts a search or issues evidence.
 
+The [registry record](../server.json) describes manual installation
+from source. Its version `1` matches `initialize`. The
+[registry schema](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json)
+and [manual installation rules](https://github.com/modelcontextprotocol/registry/blob/main/docs/reference/server-json/official-registry-requirements.md)
+allow a setup page in `websiteUrl`. The publisher metadata describes
+the root-relative command, source limit and tool list. No package,
+release tag, remote transport or registration is claimed. Publishing
+would require the owner's authorization and proof of namespace control.
+
+All three tools are free. The separate [HTTP service](HTTP.md) offers
+one compiler operation over loopback. It cannot accept MCP requests.
+
 ## Connect
 
 This is a local subset of the

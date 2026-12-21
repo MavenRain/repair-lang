@@ -235,16 +235,22 @@ static int module(Sink *s, const IrProgram *p) {
          section(s, 7, exports, p) && section(s, 10, code, p);
 }
 
-int target_encode(const IrProgram *prog, WasmModule *out) {
-  Sink s = {0};
+int target_encode_checked(const IrProgram *prog, WasmModule *out, int *oom) {
+  Sink size = {0}, s = {0};
   WasmBounds bounds;
+  if (oom != NULL) *oom = 0;
   if (prog == NULL || out == NULL || prog->func_count > WASM_FUNCTIONS_MAX ||
       (prog->func_count != 0 && prog->funcs == NULL))
     return 0;
-  s.bytes = malloc(WASM_BYTES_MAX);
-  if (s.bytes == NULL)
+  if (!module(&size, prog))
     return 0;
-  if (!module(&s, prog) || !wasm_certify(s.bytes, s.count, &bounds) || bounds.functions != prog->func_count) {
+  s.bytes = malloc(size.count);
+  if (s.bytes == NULL) {
+    if (oom != NULL) *oom = 1;
+    return 0;
+  }
+  if (!module(&s, prog) || s.count != size.count ||
+      !wasm_certify(s.bytes, s.count, &bounds) || bounds.functions != prog->func_count) {
     free(s.bytes);
     return 0;
   }
@@ -252,6 +258,10 @@ int target_encode(const IrProgram *prog, WasmModule *out) {
   out->size = s.count;
   out->bounds = bounds;
   return 1;
+}
+
+int target_encode(const IrProgram *prog, WasmModule *out) {
+  return target_encode_checked(prog, out, NULL);
 }
 
 void target_release(WasmModule *image) {

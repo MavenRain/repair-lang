@@ -11,6 +11,12 @@ six comparison operators. In the [S1 check](docs/VALIDATION.md), only
 `<` passed the unchanged law on its three input pairs. The other five
 failed at that law. An obligation with no evidence stays open.
 
+**S16 discovery.** [Start here](llms.txt) for the [MCP record](server.json),
+[OpenAPI description](openapi.json) and [optional funding](funding.json).
+Local commands and stdio are free. A separate [loopback service](docs/HTTP.md)
+quotes USD 0.01 for a complete check report, including a refusal.
+There is no public service or live payment destination.
+
 **S15 compiler tools.** Start with [when to use repair-lang](#when-to-use-repair-lang)
 and the [four examples](SKILL.md). Use `build/langc check --json`
 to see how far a guest checked and how to fix a refusal. Use
@@ -106,6 +112,7 @@ proofs must be post-quantum and zero-knowledge with no lattice assumption.
 | Check a law or try bounded arithmetic | This checkout | Compare `priceOr` in the evaluator and Wasm. |
 | Diagnose or format one checked guest | [Agent skill](SKILL.md) | Use `check --json` for the first fix and progress, then `fmt` for canonical source. |
 | Check inline source in a local client | [TinyCC stdio server](docs/MCP.md) | Start `build/langc mcp` and call `check_json` with the source text. |
+| Test an HTTP client locally | [Check service](docs/HTTP.md) | Send `POST /v1/check` in preview to see the 402 offer. |
 | Check a change against stored callers and laws | [The definition store](docs/STORE.md) | Use `--db` to update a definition or query its dependents. |
 | Check a patch on the planted Rust fixture | [Run the compiled search](docs/TARGETS.md#build-and-run). | Change `n <= limit` to `n < limit` in `bounded`, then replay the search. |
 | Check a private execution against trusted pins | [Paired proofs](docs/LIGERO.md#running-a-pair) | Verify the indexed overflow call with each reader. |

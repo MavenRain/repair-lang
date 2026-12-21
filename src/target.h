@@ -21,6 +21,7 @@ typedef struct {
 
 /* Construct and certify the bytes before opening an output file. */
 int target_encode(const IrProgram *prog, WasmModule *out);
+int target_encode_checked(const IrProgram *prog, WasmModule *out, int *oom);
 void target_release(WasmModule *module);
 
 /* Write a certified Wasm module. Return 0 after a message on ERR. */

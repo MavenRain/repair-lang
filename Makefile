@@ -233,6 +233,34 @@ check-roundtrip: build/storecases build/verified-repair.lang build/execution.lan
 check: check-s15
 check-sanitize: check-s15-sanitize
 
+.PHONY: check-s16 check-s16-sanitize
+GUEST_GOOD += test/s16/use.lang
+HTTP = src/http/main.c src/http/ledger.c src/http/service.c
+HTTP_HEADERS = src/http/ledger.h src/http/service.h
+check: check-s16
+check-sanitize: check-s16-sanitize
+
+build/repair-http: $(HTTP) $(HTTP_HEADERS) $(DRIVER) $(HEADERS) build/domain.c
+	$(TCC) $(CFLAGS) -o $@ $(HTTP) $(DRIVER) build/domain.c $(SQLITE_LIBS)
+
+check-s16: build/langc build/repair-http build/http-test build/discovery-test
+	build/langc check --json test/s16/use.lang
+	build/discovery-test
+	build/http-test
+
+build/discovery-test: test/s16/discovery.c $(DRIVER) $(HEADERS) build/domain.c
+	$(TCC) $(CFLAGS) -o $@ test/s16/discovery.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
+
+build/http-test: test/s16/http.c $(DRIVER) $(HEADERS) build/domain.c
+	$(TCC) $(CFLAGS) -o $@ test/s16/http.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
+
+check-s16-sanitize: build/domain.c
+	$(CC) $(SANITIZE) -o build/discovery-sanitize test/s16/discovery.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
+	build/discovery-sanitize
+	$(CC) $(SANITIZE) -o build/http-sanitize $(HTTP) $(DRIVER) build/domain.c $(SQLITE_LIBS)
+	$(CC) $(SANITIZE) -DHTTP_BIN='"build/http-sanitize"' -o build/http-test-sanitize test/s16/http.c $(DRIVER) build/domain.c $(SQLITE_LIBS)
+	build/http-test-sanitize
+
 S15_TEST = test/s15/commands.c test/s15/protocol.c
 S15_REFUSALS = $(wildcard test/s2/refuse/*.lang test/s3/refuse/*.lang test/s6/refuse/*.lang)
 build/s15-test: $(S15_TEST) $(DRIVER) $(HEADERS) build/domain.c
@@ -269,6 +297,7 @@ check-dashes: build/dashtool
 	build/dashtool
 
 check-clang: build/domain.c $(ROLE_INPUTS)
+	$(CC) $(CLANG_FLAGS) $(HTTP) test/s16/http.c test/s16/discovery.c
 	$(CC) $(CLANG_FLAGS) -Ibuild $(SRC) build/domain.c src/roles/host.c test/s7/roles.c test/s7/programs.c
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
 	$(CC) $(CLANG_FLAGS) test/guesttool.c test/notraptool.c test/vectors.c test/resourcetool.c test/dashtool.c test/storetool.c test/storecases.c test/s5/source.c $(S15_TEST)

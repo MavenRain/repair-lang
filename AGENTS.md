@@ -1,4 +1,4 @@
-# Working on repair-lang at S15
+# Working on repair-lang at S16
 
 Start with [when to use repair-lang](README.md#when-to-use-repair-lang).
 Keep the two files in [design](design/) byte for byte. Use plain
@@ -23,6 +23,8 @@ versions and the [kernel guide](docs/KERNEL.md) for the syntax and limits.
 | `build/langc fmt examples/skill/spare.lang` | Print the verified [store view](docs/STORE.md) to stdout. Review before saving. |
 | `build/langc mcp` | Serve [three local source tools](docs/MCP.md) on stdio. |
 | `make check-s15` | Check counts, hints, formatting, limits and protocol parity. |
+| `make check-s16` | Compare discovery with stdio and exercise the loopback service with synthetic receipts. |
+| `make check-s16-sanitize` | Repeat the C checks under UBSan. |
 | `build/langc eval examples/checked.lang priceOr 19 23 0` | The evaluator prints `42`. |
 | `build/langc build examples/checked.lang -o build/checked.wasm` | The compiler writes a Wasm module. |
 | `node test/run-wasm.mjs build/checked.wasm priceOr 19 23 0` | The Wasm export prints `42`. |
@@ -76,13 +78,13 @@ Change only disposable copies of the planted input.
   type. Do not replace them with text or numbers.
 - Give a result proof status only when the matching checker backs it.
 
-## Planned slices
+## Slices
 
 Follow the [S1 rulings](docs/PLAN.md#12-s1-rulings) and [contract](SPEC.md).
-M0 to M6 are the design milestones. S1 through S15 have
+M0 to M6 are the design milestones. S1 through S16 have
 [validation notes](docs/VALIDATION.md). Read the [formation rules](docs/FORMERS.md)
 before adding data. Read the [store format](docs/STORE.md) before
-changing a core tag or signature. The next slice is S16. Read the
+changing a core tag or signature. Read the
 [compiled targets](docs/TARGETS.md), [M1 trust boundary](docs/M1.md#trust-and-limits),
 [private trace](docs/EXECUTION.md), [STARK assumptions](docs/STARK.md)
 and [Ligero assumptions](docs/LIGERO.md).
@@ -120,6 +122,9 @@ Run the independent tests separately after synthesis.
 | S13 | [M5](docs/M5.md). Evaluate on held-out Telcoin changes. |
 | S14 | [M6](docs/M6.md). Check the same guard edits in Rust and Lean. |
 | S15 | See [the skill](SKILL.md), [compiler interface](SPEC.md#compiler-interface-and-adoption-r9), [MCP](docs/MCP.md) and [token comparison](docs/TOKENS.md). |
-| S16 | Prepare discovery, pricing and funding files. Offer one paid endpoint and measure usage. |
+| S16 | See [discovery](llms.txt), the [local offer and usage limits](docs/HTTP.md) and [funding](funding.json). |
 
 Support [MavenRain on GitHub Sponsors](https://github.com/sponsors/MavenRain).
+Sponsorship is optional and buys no receipts. Keep private source,
+ledgers and credentials out of public records. Use the free CLI or
+stdio tools for local checks. No payment destination is configured.

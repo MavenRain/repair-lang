@@ -13,6 +13,7 @@ typedef struct {
   ArenaChunk *head;
   size_t used_bytes;
   size_t limit_bytes;
+  int host_oom;
 } Arena;
 
 void arena_init(Arena *arena, size_t limit_bytes);
@@ -24,6 +25,7 @@ void arena_release(Arena *arena);
 /* The first failure wins. Later failures do not overwrite it. */
 typedef struct {
   int set;
+  int host_oom;
   const char *code;
   char def[256];
   char msg[512];

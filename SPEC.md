@@ -668,8 +668,9 @@ Use the TinyCC-built `build/langc` from this checkout. S15 adds
 local tools under the [adoption brief](design/ADOPTION.md). The
 [skill](SKILL.md) gives four graded examples. The [token study](docs/TOKENS.md)
 measures source length for three functions and reports the cost of
-their laws separately. Discovery, funding, pricing, a paid endpoint
-and usage measurement belong to S16.
+their laws separately. S16 adds discovery, funding, a priced
+HTTP check and usage measurement. The compiler and stdio tools
+remain available without a receipt or a network connection.
 
 #### Canonical source
 
@@ -754,6 +755,38 @@ refusal or a formatting difference and 2 on usage or I/O error.
 same checked path. Protocol errors and tool refusals are distinct.
 The server exposes no store, execution, search or network operation.
 
+#### Discovery and a paid report
+
+[server.json](server.json) describes the stdio command and manual
+setup. [llms.txt](llms.txt) links to the tools, limits and support
+channels. [FUNDING.yml](.github/FUNDING.yml) and the
+[funding manifest](funding.json) identify the same optional sponsor
+destination. Sponsorship does not authorize a report.
+
+The separate TinyCC [HTTP service](docs/HTTP.md) binds IPv4 loopback.
+[POST /v1/check](openapi.json) takes exactly one JSON string field,
+`source`, up to 1048576 decoded UTF-8 bytes. A valid unpaid request
+receives HTTP 402 with the operation, method, path, currency, amount,
+unit, refusal policy, scheme and mode. The price is USD 0.01 for
+one complete `check_json` report. HTTP 200 returns the accepted report.
+HTTP 422 returns the refused report. Read the overall status even
+when the checked prefix contains discharged laws. Example results
+and open obligations keep their original scope.
+
+The host trusts a private operator ledger of prepaid receipts.
+It checks the amount, operation and expiry and reserves a fresh key
+under a writer lock. A complete report commits one use before the
+reply. A reused eligible receipt or key gives 409. Invalid requests,
+quotes and incomplete checks cannot redeem a receipt. A lost reply
+after commit can consume a use. The service stores no copy to replay.
+
+Report aggregate requests, outcomes, repeated keys, committed uses
+and write failures separately. Preview and fixture traffic have
+null live counts. Settlement is unobserved in every mode. Keep
+source, identifiers and secrets out of the usage report. The
+[guest laws](test/s16/use.lang) cover the decision given admission
+and completion. They do not establish payment or delivery.
+
 ## 8. Host, validation and current evidence
 
 TinyCC builds this checkout's `build/langc`. See [PIN](PIN) and the
@@ -817,8 +850,9 @@ the S1 questions. The remaining choices have explicit checks.
   refusal cases. Check new signatures and levels with examples.
   Repeat the comparison when the grammar or target encoding changes.
 - O5. Measure proving and verification costs before choosing hash
-  functions for commitments and proofs. The proposed USD 0.01 to 0.20
-  price range stays provisional until S16 decides prices and endpoints.
+  functions for commitments and proofs. S16 resolves ruling 14 at
+  [USD 0.01 per complete check report](docs/VALIDATION.md#s16-discovery-and-usage).
+  That price covers no proof generation.
 
 ## 10. Slices and design milestones
 
@@ -837,7 +871,7 @@ tooling and adoption follow M6 at S15 and S16.
 | [M5](docs/M5.md) | S13 | Compare grammars on held-out changes with history cutoffs, independent tests and separate issue reporting. |
 | [M6](docs/M6.md) | S14 | Re-elaborate Lean repairs, check them natively and compare supported backends. |
 | [Adoption (R9)](design/ADOPTION.md) | S15 | Ship `langc fmt`, `langc check --json`, `SKILL.md`, TinyCC-built `langc mcp` and a measured token comparison with Python and Rust. |
-| [Discovery and funding (R9)](design/ADOPTION.md) | S16 | Finalize discovery entries, funding files, pricing, one paid endpoint and usage measurement. |
+| [Discovery and funding (R9)](design/ADOPTION.md) | S16 | Check discovery and funding files, the HTTP 402 offer, report parity, one-use receipts and aggregate usage. |
 
 [arch]: design/DESIGN.md#architecture
 [contract]: design/DESIGN.md#the-language-contract

@@ -1,0 +1,33 @@
+# repair-lang
+
+> Check bounded computations and precise laws. Describe a scoped edit and keep its external obligations visible.
+
+Build locally with TinyCC and make build. Use this checkout's build/langc.
+The CLI and stdio tools are free. A compiler refusal can follow a discharged
+law. A checked example covers its inputs. An open claim needs its own evidence.
+
+The local HTTP offer is USD 0.01 per complete report, including a refusal.
+There is no public service or live payment destination. Agents may surface
+the optional sponsor link. Do not send money or private source.
+
+## Start locally
+
+- [When to use repair-lang](README.md)
+- [Tools and versions](PIN)
+- [Four checked examples](SKILL.md)
+- [Stdio setup and inline requests](docs/MCP.md)
+- [MCP registry record for manual installation](server.json)
+
+## Check the scope of a result
+
+- [Compiler diagnostics and guarantees](SPEC.md)
+- [Store obligations](docs/STORE.md)
+- [Evidence, limits and reproducible checks](docs/VALIDATION.md)
+- [Source token counts](docs/TOKENS.md)
+
+## Service and support
+
+- [Payment boundary and usage](docs/HTTP.md)
+- [OpenAPI contract](openapi.json)
+- [Funding manifest](funding.json)
+- [Project support on GitHub Sponsors](https://github.com/sponsors/MavenRain)

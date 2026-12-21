@@ -166,8 +166,14 @@ int compile_guest(Guest *g, Arena *arena, Diag *diag, const char *source,
   if (!front_load(arena, source, text, len, &g->decls, diag) ||
       !check_program(arena, &g->decls, &g->machine, diag) ||
       !lower_program(&g->machine, &g->program)) return 0;
-  if (!target_encode(&g->program, &g->image))
+  int oom = 0;
+  if (!target_encode_checked(&g->program, &g->image, &oom)) {
+    if (oom) {
+      diag->host_oom = 1;
+      return diag_fail(diag, "OOM", NULL, "no memory for Wasm module");
+    }
     return diag_fail(diag, "REFUSE_WASM", NULL, "module outside the certified scalar profile");
+  }
   return 1;
 }
 
@@ -214,13 +220,17 @@ static int run(const Options *opt, const char *text, size_t len, Diag *diag, FIL
   arena_init(&arena, GUEST_ARENA_BYTES);
   if (opt->prog_path) {
     char *file = NULL;
-    if (!read_source(&arena, opt->prog_path, &file, &len, diag)) status = 2;
+    if (!read_source(&arena, opt->prog_path, &file, &len, diag)) {
+      if (arena.host_oom) diag->host_oom = 1;
+      status = 2;
+    }
     text = file;
   }
   if (!status) {
     const char *name = opt->prog_path ? opt->prog_path : "input";
     if (!compile_guest(&g, &arena, diag, name, text, len)) {
-      status = (len > SOURCE_MAX_BYTES ||
+      if (arena.host_oom) diag->host_oom = 1;
+      status = (diag->host_oom || len > SOURCE_MAX_BYTES ||
                 (diag->set && diag->code &&
                  (!strcmp(diag->code, "IO") || !strcmp(diag->code, "IO_SIZE")))) ? 2 : 1;
       if (!diag->set) diag_fail(diag, "REFUSE", NULL, "guest check failed");

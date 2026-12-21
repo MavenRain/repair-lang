@@ -1,0 +1,227 @@
+{
+  "openapi": "3.2.1",
+  "info": {
+    "title": "repair-lang check report",
+    "version": "1",
+    "description": "Local HTTP/1.1 only. One scoped prepaid receipt buys one complete report, including a refusal. No public deployment, payment processor or live settlement. Preview has no ledger. The free CLI and MCP server are separate."
+  },
+  "servers": [{
+    "url": "http://127.0.0.1:{port}",
+    "description": "Use the port printed by the local process.",
+    "variables": { "port": { "default": "8080" } }
+  }],
+  "paths": {
+    "/v1/check": {
+      "post": {
+        "operationId": "check_json",
+        "summary": "Check one inline guest for USD 0.01 per complete report",
+        "description": "Send a single UTF-8 JSON object using HTTP/1.1 with numeric Host, Content-Length and application/json. Omit Origin, Expect, Upgrade and transfer or content encodings. ASCII headers including the request line are limited to 8192 bytes. The body limit is 8388608 bytes. The server closes the connection after one response. Read ok and diagnostics even when some laws passed. No definition store access, execution, search or external evidence.",
+        "security": [{ "Receipt": [] }, {}],
+        "parameters": [{
+          "name": "Idempotency-Key",
+          "in": "header",
+          "description": "Required with a receipt. Generate 16 random bytes per intended use and reuse their lowercase hex encoding on retries. With an eligible unexpired receipt, a used key or receipt returns 409 with no second report.",
+          "schema": { "type": "string", "pattern": "^[0-9a-f]{32}$" }
+        }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["source"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "maxLength": 1048576,
+                    "description": "Inline repair-lang source. The limit applies to decoded UTF-8 bytes, including newlines.",
+                    "x-maxBytes": 1048576
+                  }
+                }
+              },
+              "example": { "source": "def word : Nat := 7\n" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted. One receipt redeemed.",
+            "content": { "application/json": {
+              "schema": { "allOf": [
+                { "$ref": "#/components/schemas/Report" },
+                { "properties": { "ok": { "const": true }, "diagnostics": { "maxItems": 0 } } }
+              ] },
+              "example": {
+                "schema": "repair-check-v1",
+                "ok": true,
+                "counts": { "parsed": 1, "typed": 1, "laws_discharged": 0 },
+                "diagnostics": []
+              }
+            } }
+          },
+          "400": {
+            "description": "Invalid request syntax, body, authority or key.",
+            "content": { "application/json": { "schema": { "allOf": [
+              { "$ref": "#/components/schemas/Error" },
+              { "properties": { "error": { "const": "bad_request" } } }
+            ] } } }
+          },
+          "402": {
+            "description": "Missing, invalid or expired receipt. No compiler call. A preview accepts no receipt.",
+            "content": { "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["error", "offer"],
+                "additionalProperties": false,
+                "properties": {
+                  "error": { "enum": ["payment_required", "invalid_receipt"] },
+                  "offer": { "$ref": "#/components/schemas/Offer" }
+                }
+              },
+              "example": {
+                "error": "payment_required",
+                "offer": {
+                  "operation": "check_json", "method": "POST", "path": "/v1/check",
+                  "currency": "USD", "amount": "0.01", "unit": "report",
+                  "includes_refusals": true, "scheme": "prepaid-receipt-v1", "mode": "preview"
+                }
+              }
+            } }
+          },
+          "404": {
+            "description": "Unknown request target.",
+            "content": { "application/json": { "schema": { "allOf": [
+              { "$ref": "#/components/schemas/Error" },
+              { "properties": { "error": { "const": "not_found" } } }
+            ] } } }
+          },
+          "405": {
+            "description": "Only POST is supported.",
+            "headers": { "Allow": { "required": true, "schema": { "const": "POST" } } },
+            "content": { "application/json": { "schema": { "allOf": [
+              { "$ref": "#/components/schemas/Error" },
+              { "properties": { "error": { "const": "method_not_allowed" } } }
+            ] } } }
+          },
+          "408": {
+            "description": "Request read deadline reached.",
+            "content": { "application/json": { "schema": { "allOf": [
+              { "$ref": "#/components/schemas/Error" },
+              { "properties": { "error": { "const": "timeout" } } }
+            ] } } }
+          },
+          "409": {
+            "description": "Receipt or key already redeemed. No new charge or replayed report.",
+            "content": { "application/json": { "schema": { "allOf": [
+              { "$ref": "#/components/schemas/Error" },
+              { "properties": { "error": { "const": "already_redeemed" } } }
+            ] } } }
+          },
+          "413": {
+            "description": "Header, body or decoded source exceeds the byte limit.",
+            "content": { "application/json": { "schema": { "allOf": [
+              { "$ref": "#/components/schemas/Error" },
+              { "properties": { "error": { "const": "too_large" } } }
+            ] } } }
+          },
+          "415": {
+            "description": "Use application/json with no parameters.",
+            "content": { "application/json": { "schema": { "allOf": [
+              { "$ref": "#/components/schemas/Error" },
+              { "properties": { "error": { "const": "unsupported_media_type" } } }
+            ] } } }
+          },
+          "422": {
+            "description": "The compiler refused the guest. One receipt redeemed. Inspect the checked prefix and diagnostic.",
+            "content": { "application/json": { "schema": { "allOf": [
+              { "$ref": "#/components/schemas/Report" },
+              { "properties": { "ok": { "const": false }, "diagnostics": { "minItems": 1 } } }
+            ] } } }
+          },
+          "503": {
+            "description": "Ledger or complete compiler report unavailable. Retry with the same key and receipt.",
+            "content": { "application/json": { "schema": { "allOf": [
+              { "$ref": "#/components/schemas/Error" },
+              { "properties": { "error": { "const": "unavailable" } } }
+            ] } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "Receipt": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Repair-Receipt",
+        "description": "One-use bearer receipt from a trusted upstream issuer. Exactly 64 lowercase hex digits. Use only in a private local session. Omit for a quote."
+      }
+    },
+    "schemas": {
+      "Offer": {
+        "type": "object",
+        "required": ["operation", "method", "path", "currency", "amount", "unit", "includes_refusals", "scheme", "mode"],
+        "additionalProperties": false,
+        "properties": {
+          "operation": { "const": "check_json" },
+          "method": { "const": "POST" },
+          "path": { "const": "/v1/check" },
+          "currency": { "const": "USD" },
+          "amount": { "const": "0.01" },
+          "unit": { "const": "report" },
+          "includes_refusals": { "const": true },
+          "scheme": { "const": "prepaid-receipt-v1" },
+          "mode": { "enum": ["preview", "fixture", "prepaid"] }
+        }
+      },
+      "Report": {
+        "type": "object",
+        "required": ["schema", "ok", "counts", "diagnostics"],
+        "additionalProperties": false,
+        "properties": {
+          "schema": { "const": "repair-check-v1" },
+          "ok": { "type": "boolean" },
+          "counts": {
+            "type": "object",
+            "required": ["parsed", "typed", "laws_discharged"],
+            "additionalProperties": false,
+            "properties": {
+              "parsed": { "type": "integer", "minimum": 0 },
+              "typed": { "type": "integer", "minimum": 0 },
+              "laws_discharged": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "diagnostics": {
+            "type": "array",
+            "maxItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["code", "def", "line", "col", "message", "hint"],
+              "additionalProperties": false,
+              "properties": {
+                "code": { "type": "string" },
+                "def": { "type": "string" },
+                "line": { "type": "integer", "minimum": 0 },
+                "col": { "type": "integer", "minimum": 0 },
+                "message": { "type": "string" },
+                "hint": { "type": "string" }
+              }
+            }
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "enum": ["bad_request", "not_found", "method_not_allowed", "timeout", "already_redeemed", "too_large", "unsupported_media_type", "unavailable"]
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.MavenRain/repair-lang",
+  "title": "repair-lang",
+  "description": "Check inline repair-lang source, read proof counts and fix hints, or format checked code.",
+  "version": "1",
+  "repository": {
+    "source": "github",
+    "url": "https://github.com/MavenRain/repair-lang"
+  },
+  "websiteUrl": "https://github.com/MavenRain/repair-lang/blob/main/docs/MCP.md#connect",
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "installation": "Run make build at the repository root with the tools in PIN.",
+      "transport": "stdio",
+      "command": "build/langc",
+      "args": ["mcp"],
+      "protocolVersion": "2025-11-25",
+      "tools": ["check", "check_json", "fmt"],
+      "sourceLimitBytes": 1048576,
+      "releaseTag": null,
+      "registered": false
+    }
+  }
+}

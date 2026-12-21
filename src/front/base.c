@@ -19,6 +19,7 @@ void arena_init(Arena *arena, size_t limit_bytes) {
   arena->head = NULL;
   arena->used_bytes = 0;
   arena->limit_bytes = limit_bytes;
+  arena->host_oom = 0;
 }
 
 static int arena_grow(Arena *arena, size_t need) {
@@ -26,7 +27,10 @@ static int arena_grow(Arena *arena, size_t need) {
   if (size > SIZE_MAX - sizeof(ArenaChunk) || arena->used_bytes > arena->limit_bytes ||
       size > arena->limit_bytes - arena->used_bytes) return 0;
   ArenaChunk *chunk = calloc(1, sizeof(ArenaChunk) + size);
-  if (chunk == NULL) return 0;
+  if (chunk == NULL) {
+    arena->host_oom = 1;
+    return 0;
+  }
   chunk->next = arena->head;
   chunk->size = size;
   arena->head = chunk;

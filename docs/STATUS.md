@@ -17,8 +17,9 @@ S13 [compares three grammars on held-out Telcoin changes](M5.md).
 S14 [checks coordinated edits in Rust and Lean](M6.md).
 S15 adds [checked formatting and JSON progress](../SPEC.md#compiler-interface-and-adoption-r9),
 a [local MCP server](MCP.md), [four examples](../SKILL.md) and
-[measured source lengths](TOKENS.md). S16 covers discovery, funding,
-pricing, a paid endpoint and usage measurement.
+[measured source lengths](TOKENS.md). S16 adds a [discovery guide](../llms.txt),
+[MCP registry record](../server.json), [OpenAPI description](../openapi.json),
+[funding manifest](../funding.json) and [local HTTP service](HTTP.md).
 [Validation](VALIDATION.md) gives the checkers and the limits of each
 result.
 
@@ -141,8 +142,14 @@ three pairs in the supported LLBC fragment.
   Query the graph and open claims with `--db`. Use `snapshot` for a
   standalone file, including committed changes still in the WAL.
 
-## Next slice
+## Service status
 
-The [remaining slice](PLAN.md#10-slices), S16, covers discovery,
-funding, pricing, a paid endpoint and usage measurement. Larger
-repairs and support beyond the current proof profiles remain open.
+The CLI and stdio tools remain free. The loopback service quotes
+USD 0.01 per complete `check_json` report, including a refusal.
+It measures outcomes, retries and redemptions with separate modes
+for preview, synthetic fixtures and operator-issued prepaid receipts.
+The [local tests](VALIDATION.md#s16-discovery-and-usage) use no funds.
+
+Live traffic, settlements and revenue are unknown. There is no
+registration, public service, issuer, payment destination or campaign.
+Larger repairs and support beyond the current proof profiles remain open.

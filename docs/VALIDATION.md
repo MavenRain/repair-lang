@@ -1,5 +1,89 @@
 # Validation
 
+## S16 discovery and usage
+
+Use the [pinned tools](../PIN) in a fresh private checkout. Run
+`make check-s16` with TinyCC, then `make check-s16-sanitize` with
+Clang and UBSan. Both tests use loopback. No account, purchase,
+model call or network service is needed.
+
+### Discovery checks
+
+The [discovery test](../test/s16/discovery.c) reads the JSON records
+with SQLite, rejects duplicate keys and compares the [MCP record](../server.json)
+to `initialize` and `tools/list`. It checks the HTTP operation and
+prices, sponsor destination, missing release and payment values,
+and [llms.txt](../llms.txt) sections and links. The owner repository
+and [sponsor link](../AGENTS.md) identify the same account. Both the
+manual setup page and sponsor URL returned HTTP 200 during review.
+The [funding file](../.github/FUNDING.yml) follows
+[GitHub's sponsor button format](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/displaying-a-sponsor-button-in-your-repository).
+There is no separate content site or donation address in this checkout.
+
+For the independent schema check, save the three linked documents.
+Use `check-jsonschema --no-cache --schemafile SCHEMA FILE` once
+per row. Version 0.37.4 passed each check. Resolving the published
+schema references can require network access.
+
+| File | Schema |
+|---|---|
+| `server.json` | [MCP registry 2025-12-11](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) |
+| `openapi.json` | [OpenAPI 3.2 structure](https://spec.openapis.org/oas/3.2/schema/2026-11-12) |
+| `openapi.json` | [OpenAPI 3.2 with the base dialect](https://spec.openapis.org/oas/3.2/schema-base/2026-11-12) |
+
+The description targets [OpenAPI 3.2.1](https://spec.openapis.org/oas/v3.2.1.html).
+The [llms.txt proposal](https://llmstxt.org/) allows relative links.
+These checks say nothing about registry acceptance or deployment.
+
+### Price measurement
+
+Ruling 14 left USD 0.01 to 0.20 open. The service quotes USD 0.01
+for one complete report. A refusal supplies the checked prefix and
+the first diagnostic, so it has the same price as acceptance.
+Checking one bounded input needs no candidate search or execution
+proof. The local observations below support starting at the low end.
+
+Run `/usr/bin/time -l build/langc check --json FILE` for each row.
+These are single local runs including process startup. The first
+four exited 0. The last exited 1 with `PATH_END`.
+
+| File | Elapsed seconds | User seconds | System seconds | Peak RSS in bytes |
+|---|---:|---:|---:|---:|
+| `examples/checked.lang` | 0.07 | 0.03 | 0.02 | 88670208 |
+| `test/s15/forms.lang` | 0.08 | 0.03 | 0.02 | 87851008 |
+| `examples/skill/proposal.lang` | 0.06 | 0.04 | 0.01 | 89047040 |
+| `examples/bounded.lang` | 0.38 | 0.16 | 0.13 | 386072576 |
+| `test/s15/partial.lang` | 0.05 | 0.03 | 0.01 | 87638016 |
+
+These samples exclude delivery, payment processing and hosting.
+They establish neither a cost floor nor a latency bound.
+[Source lengths](TOKENS.md) measure a separate property.
+
+### Receipt and usage checks
+
+The [guest](../test/s16/use.lang) discharges three paths over
+admission, report completion and ledger commit outcomes, with
+positive USD cents refined at the type level. The
+[C test](../test/s16/http.c) starts the actual service and compares
+complete HTTP reports with the file driver, including a refused guest
+with a checked prefix. For each build it checks startup refusals
+(occupied port and incomplete ledger), schema digest checks and 47
+requests with the exact usage records.
+
+| Mode | Requests | Bad | Unpaid | Invalid receipt | Conflict | Accepted | Refused | Unavailable | Uses |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Preview | 27 | 24 | 2 | 1 | 0 | 0 | 0 | 0 | 0 |
+| Fixture | 18 | 1 | 1 | 6 | 4 | 3 | 1 | 2 | 4 |
+| Fixture restart | 2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 0 |
+
+The fixture saw four new keys and thirteen repeated keys before
+restart on the same port. Its four uses agree with four distinct
+committed rows. The test checks expiry, price, currency, operation,
+a busy writer, a reader blocking commit, rollback, retry and conflict
+after restart. Read the [delivery and trust limits](HTTP.md) before
+interpreting a use. All credentials were synthetic. Live traffic,
+payments, unique agents and revenue remain unknown.
+
 ## S15 compiler tools
 
 Use the [pinned tools](../PIN) in a fresh private checkout. Run

@@ -1,0 +1,24 @@
+{
+  "schema": "repair-funding-v1",
+  "project": "repair-lang",
+  "repository": "https://github.com/MavenRain/repair-lang",
+  "sponsorship": [
+    {
+      "platform": "GitHub Sponsors",
+      "url": "https://github.com/sponsors/MavenRain",
+      "purpose": "Optional support for the project. Sponsorship grants no service credit."
+    }
+  ],
+  "service": {
+    "operation": "check_json",
+    "currency": "USD",
+    "amount": "0.01",
+    "unit": "report",
+    "includes_refusals": true,
+    "contract": "openapi.json",
+    "live": false,
+    "publicUrl": null,
+    "payee": null,
+    "paymentProvider": null
+  }
+}

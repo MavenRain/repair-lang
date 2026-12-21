@@ -1,0 +1,44 @@
+-- The host attests admission, report completion and ledger commit.
+def ReportKind : Type 0 := Sum Unit Unit
+def acceptedReport : ReportKind := inl unit
+def refusedReport : ReportKind := inr unit
+def CommitOutcome : Type 0 := Option Unit
+def committed : CommitOutcome := some unit
+def commitFailed : CommitOutcome := none
+def Admission : Type 0 := Sum (Sum Unit Unit) (Sum Unit Unit)
+def invalidOrUnpaid : Admission := inl (inl unit)
+def alreadyUsed : Admission := inl (inr unit)
+def ledgerError : Admission := inr (inl unit)
+def reserved : Admission := inr (inr unit)
+def NoUse : Type 0 := Sum Unit (Sum Unit Unit)
+def offerOnly : NoUse := inl unit
+def duplicateUse : NoUse := inr (inl unit)
+def unavailable : NoUse := inr (inr unit)
+def UsdCents : Type 0 := Sigma (c : Fin 21) (Path Flag (natEq (finValue 21 c) 0) flagNo)
+def oneCent : UsdCents := pack 1 refl
+def Decision : Type 0 := Sum NoUse (Prod UsdCents ReportKind)
+
+def decideUse : Admission -> Option ReportKind -> CommitOutcome -> Decision :=
+  fun admission report commit =>
+    either
+      (either (fun _ => inl offerOnly) (fun _ => inl duplicateUse))
+      (either (fun _ => inl unavailable)
+        (fun _ => option (inl unavailable)
+          (fun kind => option (inl unavailable) (fun _ => inr (pair oneCent kind)) commit)
+          report))
+      admission
+
+law def denyUse : (r : Option ReportKind) -> (c : CommitOutcome) ->
+  Path (Prod Decision (Prod Decision Decision))
+    (pair (decideUse invalidOrUnpaid r c)
+      (pair (decideUse alreadyUsed r c) (decideUse ledgerError r c)))
+    (pair (inl offerOnly) (pair (inl duplicateUse) (inl unavailable))) :=
+  fun r c => refl
+
+law def completeUse : (r : ReportKind) -> Path Decision
+  (decideUse reserved (some r) committed) (inr (pair oneCent r)) := fun r => refl
+
+law def failedUse : (r : ReportKind) -> (c : CommitOutcome) ->
+  Path (Prod Decision Decision)
+    (pair (decideUse reserved none c) (decideUse reserved (some r) commitFailed))
+    (pair (inl unavailable) (inl unavailable)) := fun r c => refl
