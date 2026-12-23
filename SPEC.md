@@ -705,6 +705,9 @@ The view also has the store's bounds, including 512 bindings and
 255 bytes per top-level name. A successful second format prints the
 same bytes. `langc fmt --check FILE` writes no source. It requires an
 exact byte match and reports `FMT_DIFF` for a valid noncanonical file.
+Canonical source has no comments. A commented example such as
+`examples/bounded.lang` checks and still reports `FMT_DIFF`. Run
+`langc fmt` on such a file only when its comments can go.
 
 #### Checker report
 
