@@ -1,0 +1,5 @@
+page_count loses the last partial page
+
+With 9 items and a page size of 4, `page_count` in `src/lib.rs` returns 2.
+There are two full pages and one page with a single item, so the result must be 3.
+Full pages are counted correctly: 8 items and a page size of 4 give 2.

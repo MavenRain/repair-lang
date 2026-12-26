@@ -1,0 +1,9 @@
+The division rounds down, so the last partial page is lost.
+
+EDIT src/lib.rs
+<<<<<<< SEARCH
+    items / size.0
+=======
+    items.div_ceil(size.0.get())
+>>>>>>> REPLACE
+WHY The count must round up to hold the last partial page.

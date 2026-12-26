@@ -1,0 +1,1306 @@
+-- The fix command: a repository, a revision and an issue text in, a unified diff out.
+-- langc run fix/run.lang start TOOLS REPO REV ISSUE OUT GATES LIMIT
+-- langc run fix/run.lang ask OUT K MODEL [ARG...]
+-- langc run fix/run.lang take OUT K
+-- langc run fix/run.lang solve TOOLS REPO REV ISSUE OUT GATES LIMIT MODEL [ARG...]
+-- langc run fix/run.lang replay OUT NEW
+-- Exit 0: OUT/patch.diff is written. For ask, the answer is saved. For replay, the two runs are equal.
+-- Exit 1: the rounds are used up and there is no patch. For replay, the two runs differ.
+-- Exit 2: bad use or a tool failure. Exit 3: the next request is written and waits for an answer.
+-- Exit 4: only OUT/unverified.diff is written. All paths are absolute. A model proposes text only.
+def onInt : Interrupt -> Script ExitCode := fun (_ : Interrupt) => exit ExitCode (exitCodeOf 130)
+
+def Action : Type 0 := Script ExitCode
+
+def missing : (A : Type 0) -> Option A := fun (A : Type 0) => none
+
+def caseOf : (A B C : Type 0) -> (A -> C) -> (B -> C) -> Sum A B -> C := fun (A B C : Type 0) (f : A -> C) (g : B -> C) (s : Sum A B) => either f g s
+
+def toNat : Int -> Nat := fun (n : Int) => option 0 (fun (k : Nat) => k) (intToNat n)
+
+def isZero : Nat -> Bool := fun (n : Nat) => intEq (natToInt n) 0
+
+def number : Nat -> Text := fun (n : Nat) => intToText (natToInt n)
+
+def has : Text -> Text -> Bool := fun (needle t : Text) => option false (fun (_ : Nat) => true) (textFind needle t)
+
+def isBlank : Text -> Bool := fun (t : Text) => textEq (textTrim t) ""
+
+def wordsOf : Text -> List Text := fun (t : Text) => textSplit " " t
+
+def noText : List Text := nil
+
+-- What fix-bind check said: apply the plan, add the granted reads, report the refusals, or stop on a tool fault.
+def BindStep : Type 0 := Sum Unit (Sum Unit (Sum Unit Unit))
+
+def applyStep : BindStep := inl unit
+
+def readStep : BindStep := inr (inl unit)
+
+def refuseStep : BindStep := inr (inr (inl unit))
+
+def faultStep : BindStep := inr (inr (inr unit))
+
+def bindTable : List BindStep := cons applyStep (cons refuseStep (cons faultStep (cons faultStep (cons readStep nil))))
+
+def bindStep : Nat -> BindStep := fun (code : Nat) => option faultStep (fun (s : BindStep) => s) (listGet bindTable code)
+
+def lawBindStep : Path (List BindStep) (map bindStep (cons 0 (cons 1 (cons 2 (cons 3 (cons 4 (cons 5 nil))))))) (cons applyStep (cons refuseStep (cons faultStep (cons faultStep (cons readStep (cons faultStep nil)))))) := refl
+
+def onBind : BindStep -> Action -> Action -> Action -> Action -> Action := fun (s : BindStep) (apply reads refused broke : Action) => caseOf Unit (Sum Unit (Sum Unit Unit)) Action (fun (_ : Unit) => apply) (fun (a : Sum Unit (Sum Unit Unit)) => caseOf Unit (Sum Unit Unit) Action (fun (_ : Unit) => reads) (fun (b : Sum Unit Unit) => caseOf Unit Unit Action (fun (_ : Unit) => refused) (fun (_ : Unit) => broke) b) a) s
+
+-- One run of one gate on one tree. The last form is a time-out, a signal, a start failure or too much output.
+def GateResult : Type 0 := Sum Unit (Sum Unit Unit)
+
+def gatePass : GateResult := inl unit
+
+def gateFail : GateResult := inr (inl unit)
+
+def gateNone : GateResult := inr (inr unit)
+
+def onGate : (A : Type 0) -> GateResult -> A -> A -> A -> A := fun (A : Type 0) (g : GateResult) (p f n : A) => caseOf Unit (Sum Unit Unit) A (fun (_ : Unit) => p) (fun (r : Sum Unit Unit) => caseOf Unit Unit A (fun (_ : Unit) => f) (fun (_ : Unit) => n) r) g
+
+-- How one run of a gate ended: an exit code, a signal, no start, the time limit, or too much output.
+def GateEnd : Type 0 := Sum Nat (Sum Nat (Sum Unit (Sum Unit Unit)))
+
+def endExit : Nat -> GateEnd := fun (code : Nat) => inl code
+
+def endSignal : Nat -> GateEnd := fun (n : Nat) => inr (inl n)
+
+def endNoStart : GateEnd := inr (inr (inl unit))
+
+def endTime : GateEnd := inr (inr (inr (inl unit)))
+
+def endOutput : GateEnd := inr (inr (inr (inr unit)))
+
+def onEnd : (A : Type 0) -> GateEnd -> (Nat -> A) -> (Nat -> A) -> A -> A -> A -> A := fun (A : Type 0) (e : GateEnd) (code signal : Nat -> A) (idle late large : A) => caseOf Nat (Sum Nat (Sum Unit (Sum Unit Unit))) A code (fun (x : Sum Nat (Sum Unit (Sum Unit Unit))) => caseOf Nat (Sum Unit (Sum Unit Unit)) A signal (fun (y : Sum Unit (Sum Unit Unit)) => caseOf Unit (Sum Unit Unit) A (fun (_ : Unit) => idle) (fun (z : Sum Unit Unit) => caseOf Unit Unit A (fun (_ : Unit) => late) (fun (_ : Unit) => large) z) y) x) e
+
+def endOf : ProcResult -> GateEnd := fun (r : ProcResult) => fold (fun (code : Nat) (_ _ : Bytes) => endExit code) (fun (n : Nat) (_ _ : Bytes) => endSignal n) (fun (_ : FsErr) => endNoStart) (fun (_ _ : Bytes) => endTime) endOutput r
+
+-- The exit codes that say that the source fails. Each other end but exit 0 is a failure of the gate, and gives no result.
+-- A code is a Nat, as in GateEnd, because exitCodeOf takes only a literal.
+def FailCode : Type 0 := Nat
+
+def FailCodes : Type 0 := List FailCode
+
+def usualFails : FailCodes := cons 1 (cons 101 nil)
+
+def failsWith : FailCodes -> Nat -> Bool := fun (codes : FailCodes) (code : Nat) => fold (fun (c : FailCode) (rest : Bool) => boolOr (intEq (natToInt c) (natToInt code)) rest) false codes
+
+def resultOfEnd : FailCodes -> GateEnd -> GateResult := fun (codes : FailCodes) (e : GateEnd) => onEnd GateResult e (fun (code : Nat) => boolIf (isZero code) gatePass (boolIf (failsWith codes code) gateFail gateNone)) (fun (_ : Nat) => gateNone) gateNone gateNone gateNone
+
+def sampleEnds : List GateEnd := cons (endExit 0) (cons (endExit 1) (cons (endExit 2) (cons (endExit 97) (cons (endExit 101) (cons (endExit 255) (cons (endSignal 1) (cons endNoStart (cons endTime (cons endOutput nil)))))))))
+
+def lawFailCodes : Path (Prod (List GateResult) (List GateResult)) (pair (map (resultOfEnd usualFails) sampleEnds) (map (resultOfEnd (cons 2 (cons 97 nil))) sampleEnds)) (pair (cons gatePass (cons gateFail (cons gateNone (cons gateNone (cons gateFail (cons gateNone (cons gateNone (cons gateNone (cons gateNone (cons gateNone nil)))))))))) (cons gatePass (cons gateNone (cons gateFail (cons gateFail (cons gateNone (cons gateNone (cons gateNone (cons gateNone (cons gateNone (cons gateNone nil))))))))))) := refl
+
+def gateResult : ProcResult -> GateResult := fun (r : ProcResult) => resultOfEnd usualFails (endOf r)
+
+def lawGateResult : Path (List GateResult) (map gateResult (cons (procExited 0 b"" b"") (cons (procExited 101 b"" b"") (cons (procTimedOut b"" b"") nil)))) (cons gatePass (cons gateFail (cons gateNone nil))) := refl
+
+def endText : GateEnd -> Text := fun (e : GateEnd) => onEnd Text e (fun (code : Nat) => "exit {number code}") (fun (n : Nat) => "signal {number n}") "no start" "time limit" "output limit"
+
+def endPhrase : GateEnd -> Text := fun (e : GateEnd) => onEnd Text e (fun (code : Nat) => "fails with exit {number code}") (fun (n : Nat) => "is stopped by signal {number n}") "does not start" "reaches its time limit" "writes more than 16 MiB"
+
+def endFacts : GateEnd -> Prod GateResult (Prod Text Text) := fun (e : GateEnd) => pair (resultOfEnd usualFails e) (pair (endText e) (endPhrase e))
+
+def lawEnds : Path (List (Prod GateResult (Prod Text Text))) (map endFacts (cons (endExit 0) (cons (endExit 101) (cons (endSignal 9) (cons endNoStart (cons endTime (cons endOutput nil))))))) (cons (pair gatePass (pair "exit 0" "fails with exit 0")) (cons (pair gateFail (pair "exit 101" "fails with exit 101")) (cons (pair gateNone (pair "signal 9" "is stopped by signal 9")) (cons (pair gateNone (pair "no start" "does not start")) (cons (pair gateNone (pair "time limit" "reaches its time limit")) (cons (pair gateNone (pair "output limit" "writes more than 16 MiB")) nil)))))) := refl
+
+def resultText : GateResult -> Text := fun (r : GateResult) => onGate Text r "pass" "fail" "none"
+
+def resultOf : Text -> GateResult := fun (t : Text) => boolIf (textEq t "pass") gatePass (boolIf (textEq t "fail") gateFail gateNone)
+
+def allResults : List GateResult := cons gatePass (cons gateFail (cons gateNone nil))
+
+def lawResultText : Path (List GateResult) (map (fun (r : GateResult) => resultOf (resultText r)) allResults) allResults := refl
+
+def GateVerdict : Type 0 := Sum Unit (Sum Unit (Sum Unit Unit))
+
+def kept : GateVerdict := inl unit
+
+def broken : GateVerdict := inr (inl unit)
+
+def fixed : GateVerdict := inr (inr (inl unit))
+
+def unresolved : GateVerdict := inr (inr (inr unit))
+
+def onVerdict : (A : Type 0) -> GateVerdict -> A -> A -> A -> A -> A := fun (A : Type 0) (v : GateVerdict) (k b f u : A) => caseOf Unit (Sum Unit (Sum Unit Unit)) A (fun (_ : Unit) => k) (fun (x : Sum Unit (Sum Unit Unit)) => caseOf Unit (Sum Unit Unit) A (fun (_ : Unit) => b) (fun (y : Sum Unit Unit) => caseOf Unit Unit A (fun (_ : Unit) => f) (fun (_ : Unit) => u) y) x) v
+
+-- Only two results give a verdict: if one of the two runs has no result, the pair is unresolved.
+def gateVerdict : GateResult -> GateResult -> GateVerdict := fun (base patched : GateResult) => onGate GateVerdict base (onGate GateVerdict patched kept broken unresolved) (onGate GateVerdict patched fixed unresolved unresolved) unresolved
+
+def lawGateVerdict : Path (Prod (List GateVerdict) (Prod (List GateVerdict) (List GateVerdict))) (pair (map (gateVerdict gatePass) allResults) (pair (map (gateVerdict gateFail) allResults) (map (gateVerdict gateNone) allResults))) (pair (cons kept (cons broken (cons unresolved nil))) (pair (cons fixed (cons unresolved (cons unresolved nil))) (cons unresolved (cons unresolved (cons unresolved nil))))) := refl
+
+def verdictText : GateVerdict -> Text := fun (v : GateVerdict) => onVerdict Text v "kept" "broken" "fixed" "unresolved"
+
+-- A broken gate asks for another round. The patch is verified if there is a gate, each gate is good, and no existing test changes.
+def Outcome : Type 0 := Sum Unit (Sum Unit Unit)
+
+def anotherRound : Outcome := inl unit
+
+def verified : Outcome := inr (inl unit)
+
+def unverified : Outcome := inr (inr unit)
+
+def onOutcome : (A : Type 0) -> Outcome -> A -> A -> A -> A := fun (A : Type 0) (o : Outcome) (again good open : A) => caseOf Unit (Sum Unit Unit) A (fun (_ : Unit) => again) (fun (r : Sum Unit Unit) => caseOf Unit Unit A (fun (_ : Unit) => good) (fun (_ : Unit) => open) r) o
+
+def isBroken : GateVerdict -> Bool := fun (v : GateVerdict) => onVerdict Bool v false true false false
+
+def isGood : GateVerdict -> Bool := fun (v : GateVerdict) => onVerdict Bool v true false true false
+
+def isOpen : GateVerdict -> Bool := fun (v : GateVerdict) => onVerdict Bool v false false false true
+
+def anyVerdict : (GateVerdict -> Bool) -> List GateVerdict -> Bool := fun (p : GateVerdict -> Bool) (vs : List GateVerdict) => fold (fun (v : GateVerdict) (rest : Bool) => boolOr (p v) rest) false vs
+
+-- A file with an existing test that the answer changes or removes.
+def TestPath : Type 0 := Text
+
+def noTests : List TestPath := nil
+
+def outcomeOf : List TestPath -> List GateVerdict -> Outcome := fun (tests : List TestPath) (vs : List GateVerdict) => boolIf (anyVerdict isBroken vs) anotherRound (boolIf (boolAnd (isZero (listLen tests)) (boolAnd (anyVerdict isGood vs) (boolNot (anyVerdict isOpen vs)))) verified unverified)
+
+def exitOf : Outcome -> ExitCode := fun (o : Outcome) => onOutcome ExitCode o (exitCodeOf 3) (exitCodeOf 0) (exitCodeOf 4)
+
+def judged : List TestPath -> List GateVerdict -> Prod Outcome ExitCode := fun (tests : List TestPath) (vs : List GateVerdict) => pair (outcomeOf tests vs) (exitOf (outcomeOf tests vs))
+
+def verdictCases : List (List GateVerdict) := cons nil (cons (cons unresolved nil) (cons (cons unresolved (cons kept nil)) (cons (cons fixed nil) (cons (cons kept (cons broken (cons fixed nil))) (cons (cons kept (cons fixed nil)) (cons (cons kept (cons unresolved nil)) (cons (cons unresolved (cons broken nil)) nil)))))))
+
+def lawJudged : Path (Prod (List (Prod Outcome ExitCode)) (List (Prod Outcome ExitCode))) (pair (map (judged noTests) verdictCases) (map (judged (cons "t.rs" nil)) verdictCases)) (pair (cons (pair unverified (exitCodeOf 4)) (cons (pair unverified (exitCodeOf 4)) (cons (pair unverified (exitCodeOf 4)) (cons (pair verified (exitCodeOf 0)) (cons (pair anotherRound (exitCodeOf 3)) (cons (pair verified (exitCodeOf 0)) (cons (pair unverified (exitCodeOf 4)) (cons (pair anotherRound (exitCodeOf 3)) nil)))))))) (cons (pair unverified (exitCodeOf 4)) (cons (pair unverified (exitCodeOf 4)) (cons (pair unverified (exitCodeOf 4)) (cons (pair unverified (exitCodeOf 4)) (cons (pair anotherRound (exitCodeOf 3)) (cons (pair unverified (exitCodeOf 4)) (cons (pair unverified (exitCodeOf 4)) (cons (pair anotherRound (exitCodeOf 3)) nil))))))))) := refl
+
+-- Rounds are numbered from 1 to maxRounds.
+def Round : Type 0 := Nat
+
+def maxRounds : Round := 12
+
+def following : Round -> Round := fun (k : Round) => toNat (intAdd (natToInt k) 1)
+
+def before : Round -> Round := fun (k : Round) => toNat (intSub (natToInt k) 1)
+
+def noRounds : List Round := nil
+
+def allRounds : List Round := second (fold (fun (acc : Prod Round (List Round)) => pair (before (first acc)) (cons (first acc) (second acc))) (pair maxRounds noRounds) maxRounds)
+
+def nextRound : Round -> Option Round := fun (k : Round) => boolIf (intLt (natToInt k) (natToInt maxRounds)) (some (following k)) (missing Round)
+
+def roundOf : Text -> Option Round := fun (t : Text) => bind (textToInt t) (fun (n : Int) => boolIf (boolAnd (intLt 0 n) (intLt n (natToInt (following maxRounds)))) (intToNat n) (missing Round))
+
+def roundsTo : Round -> List Round := fun (k : Round) => filter (fun (i : Round) => intLt (natToInt i) (intAdd (natToInt k) 1)) allRounds
+
+def lawRounds : Path (Prod (List (Option Round)) (Prod (List (Option Round)) (Prod (List Round) (List Round)))) (pair (map nextRound (cons 1 (cons 11 (cons 12 nil)))) (pair (map roundOf (cons "1" (cons "12" (cons "0" (cons "13" (cons "x" nil)))))) (pair (roundsTo 3) allRounds))) (pair (cons (some 2) (cons (some 12) (cons none nil))) (pair (cons (some 1) (cons (some 12) (cons none (cons none (cons none nil))))) (pair (cons 1 (cons 2 (cons 3 nil))) (cons 1 (cons 2 (cons 3 (cons 4 (cons 5 (cons 6 (cons 7 (cons 8 (cons 9 (cons 10 (cons 11 (cons 12 nil))))))))))))))) := refl
+
+def isFirst : Round -> Bool := fun (k : Round) => intLt (natToInt k) 2
+
+def lawNeighbors : Path (List (Prod Bool (Prod Round Round))) (map (fun (k : Round) => pair (isFirst k) (pair (before k) (following k))) (cons 1 (cons 2 (cons 6 nil)))) (cons (pair true (pair 0 2)) (cons (pair false (pair 1 3)) (cons (pair false (pair 5 7)) nil))) := refl
+
+-- The texts \{tree} and \{out} in a gate argument stand for the tree under test and the directory of the run.
+def fillPlaces : Text -> Text -> Text -> Text := fun (out tree arg : Text) => textJoin tree (map (fun (part : Text) => textJoin out (textSplit "\{out}" part)) (textSplit "\{tree}" arg))
+
+def lawFillPlaces : Path (List Text) (map (fillPlaces "/o\{tree}" "/o/1/again") (cons "\{tree}" (cons "--dir=\{tree}/a" (cons "plain" (cons "\{tree}:\{out}:\{tree}" (cons "T=\{out}/target" (cons "" nil))))))) (cons "/o/1/again" (cons "--dir=/o/1/again/a" (cons "plain" (cons "/o/1/again:/o\{tree}:/o/1/again" (cons "T=/o\{tree}/target" (cons "" nil)))))) := refl
+
+-- Git sees no repository variable, no user file and no system file, and it fetches nothing.
+def gitWords : List Text := wordsOf "/usr/bin/env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_COMMON_DIR -u GIT_NAMESPACE GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_NO_LAZY_FETCH=1 /usr/bin/git -c core.hooksPath=/dev/null -c core.quotepath=off"
+
+def gitIn : Text -> List Text -> List Text := fun (dir : Text) (args : List Text) => listAppend gitWords (cons "-C" (cons dir args))
+
+def cloneArgs : Text -> Text -> List Text := fun (source dest : Text) => listAppend gitWords (listAppend (wordsOf "clone --quiet --shared --no-checkout --") (cons source (cons dest nil)))
+
+def checkoutArgs : Text -> Text -> List Text := fun (tree base : Text) => gitIn tree (listAppend (wordsOf "checkout --quiet --detach") (cons base nil))
+
+def diffArgs : Text -> Text -> List Text := fun (tree base : Text) => gitIn tree (listAppend (wordsOf "diff --cached --no-color --no-ext-diff --no-textconv --text --no-renames --full-index --src-prefix=a/ --dst-prefix=b/") (cons base (cons "--" nil)))
+
+def ApplyMode : Type 0 := Sum Unit Unit
+
+def dryRun : ApplyMode := inl unit
+
+def withIndex : ApplyMode := inr unit
+
+def applyArgs : ApplyMode -> Text -> Text -> List Text := fun (m : ApplyMode) (tree patch : Text) => gitIn tree (cons "apply" (cons (caseOf Unit Unit Text (fun (_ : Unit) => "--check") (fun (_ : Unit) => "--index") m) (cons "--whitespace=nowarn" (cons patch nil))))
+
+-- The tracked files that differ from the revision that the tree was made from, with every special name quoted.
+def changedArgs : List Text -> Text -> Text -> List Text := fun (form : List Text) (tree rev : Text) => gitIn tree (listAppend (wordsOf "-c core.quotepath=on diff --name-only --no-renames --no-ext-diff --no-textconv --ignore-submodules=all") (listAppend form (cons rev (cons "--" nil))))
+
+def restoreArgs : Text -> Text -> List Text := fun (tree rev : Text) => gitIn tree (listAppend (wordsOf "--literal-pathspecs checkout --quiet --pathspec-from-file=- --pathspec-file-nul") (cons rev nil))
+
+-- A new index from the revision, without the flags and the file times of the old one.
+def readArgs : Text -> Text -> List Text := fun (tree rev : Text) => gitIn tree (cons "read-tree" (cons rev nil))
+
+def gitLine : Text -> List Text := fun (rest : Text) => wordsOf "/usr/bin/env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_COMMON_DIR -u GIT_NAMESPACE GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_NO_LAZY_FETCH=1 /usr/bin/git -c core.hooksPath=/dev/null -c core.quotepath=off {rest}"
+
+def lawGitArgs : Path (List (List Text)) (cons (cloneArgs "/r" "/o/base") (cons (checkoutArgs "/o/base" "c0de") (cons (diffArgs "/o/1/tree" "c0de") (cons (applyArgs dryRun "/o/1/again" "/o/1/patch.diff") (cons (applyArgs withIndex "/o/1/again" "/o/1/patch.diff") (cons (changedArgs (cons "-z" nil) "/o/1/again" "c0de") (cons (restoreArgs "/o/1/again" "c0de") (cons (readArgs "/o/1/again" "c0de") nil)))))))) (map gitLine (cons "clone --quiet --shared --no-checkout -- /r /o/base" (cons "-C /o/base checkout --quiet --detach c0de" (cons "-C /o/1/tree diff --cached --no-color --no-ext-diff --no-textconv --text --no-renames --full-index --src-prefix=a/ --dst-prefix=b/ c0de --" (cons "-C /o/1/again apply --check --whitespace=nowarn /o/1/patch.diff" (cons "-C /o/1/again apply --index --whitespace=nowarn /o/1/patch.diff" (cons "-C /o/1/again -c core.quotepath=on diff --name-only --no-renames --no-ext-diff --no-textconv --ignore-submodules=all -z c0de --" (cons "-C /o/1/again --literal-pathspecs checkout --quiet --pathspec-from-file=- --pathspec-file-nul c0de" (cons "-C /o/1/again read-tree c0de" nil))))))))) := refl
+
+-- Tables of rows KEY TAB VALUE. The first row with the key gives the value.
+def rowValue : Text -> Text -> Option Text := fun (key table : Text) => (fun (head : Text) => fold (fun (line : Text) (rest : Option Text) => boolIf (textStartsWith head line) (some (textSlice line (textLen head) (textLen line))) rest) (missing Text) (textLines table)) "{key}\t"
+
+-- The stamp of the gate rows that start saved.
+def GateStamp : Type 0 := Text
+
+-- The fixed facts of a run: the tool directory, the base commit, the gates file or "-", the request limit, the common git directory of the repository, and the stamp of the gate rows.
+def Run : Type 0 := Prod Text (Prod Text (Prod Text (Prod Text (Prod Text GateStamp))))
+
+def toolsOf : Run -> Text := fun (r : Run) => first r
+
+def baseOf : Run -> Text := fun (r : Run) => first (second r)
+
+def gatesFile : Run -> Text := fun (r : Run) => first (second (second r))
+
+def limitOf : Run -> Text := fun (r : Run) => first (second (second (second r)))
+
+def storeOf : Run -> Text := fun (r : Run) => first (second (second (second (second r))))
+
+def gateStampOf : Run -> GateStamp := fun (r : Run) => second (second (second (second (second r))))
+
+def runOf : Text -> Text -> Text -> Text -> Text -> GateStamp -> Run := fun (tools base gates limit store : Text) (rows : GateStamp) => pair tools (pair base (pair gates (pair limit (pair store rows))))
+
+def runText : Run -> Text := fun (r : Run) => "tools\t{toolsOf r}\nbase\t{baseOf r}\ngates\t{gatesFile r}\nlimit\t{limitOf r}\nstore\t{storeOf r}\ngatestamp\t{gateStampOf r}\nmax\t{number maxRounds}\n"
+
+def parseRun : Text -> Option Run := fun (t : Text) => bind (rowValue "tools" t) (fun (tools : Text) => bind (rowValue "base" t) (fun (base : Text) => bind (rowValue "gates" t) (fun (gates : Text) => bind (rowValue "limit" t) (fun (limit : Text) => bind (rowValue "store" t) (fun (store : Text) => bind (rowValue "gatestamp" t) (fun (rows : Text) => some (runOf tools base gates limit store rows)))))))
+
+def sampleRun : Run := runOf "/t" "c0de" "-" "60000" "/r/.git" "sha256:00"
+
+def lawRunText : Path (List (Option Run)) (map parseRun (cons (runText sampleRun) (cons "tools\t/t\nbase\tc0de\n" (cons "tools\t/t\nbase\tc0de\ngates\t-\nlimit\t60000\nstore\t/r/.git\n" nil)))) (cons (some sampleRun) (cons none (cons none nil))) := refl
+
+-- A gate row is NAME SECONDS [fail=CODES] ARG..., split at each tab, or at spaces if the row has no tab.
+def Gate : Type 0 := Prod Text (Prod Nat (Prod FailCodes (List Text)))
+
+def gateName : Gate -> Text := fun (g : Gate) => first g
+
+def gateSeconds : Gate -> Nat := fun (g : Gate) => first (second g)
+
+def gateFails : Gate -> FailCodes := fun (g : Gate) => first (second (second g))
+
+def gateWords : Gate -> List Text := fun (g : Gate) => second (second (second g))
+
+def Halves : Type 0 := Prod (List Text) (List Text)
+
+def noHalves : Halves := pair nil nil
+
+def tailStep : Text -> Halves -> Halves := fun (x : Text) (acc : Halves) => pair (cons x (first acc)) (first acc)
+
+def tailOf : List Text -> List Text := fun (xs : List Text) => second (fold tailStep noHalves xs)
+
+def dropText : Nat -> List Text -> List Text := fun (n : Nat) (xs : List Text) => fold tailOf xs n
+
+def gateFields : Text -> List Text := fun (line : Text) => boolIf (has "\t" line) (textSplit "\t" line) (filter (fun (w : Text) => boolNot (isBlank w)) (wordsOf line))
+
+def goodName : Text -> Bool := fun (t : Text) => boolNot (boolOr (boolOr (isBlank t) (has "/" t)) (textStartsWith "." t))
+
+def secondsOf : Text -> Option Nat := fun (t : Text) => bind (textToInt t) (fun (n : Int) => boolIf (boolAnd (intLt 0 n) (intLt n 14401)) (intToNat n) (missing Nat))
+
+def lawGateFields : Path (Prod (List Bool) (List (Option Nat))) (pair (map goodName (cons "check" (cons "a/b" (cons ".x" (cons "" (cons " " nil)))))) (map secondsOf (cons "1" (cons "14400" (cons "0" (cons "14401" (cons "x" nil))))))) (pair (cons true (cons false (cons false (cons false (cons false nil))))) (cons (some 1) (cons (some 14400) (cons none (cons none (cons none nil)))))) := refl
+
+-- One code of a field fail=CODES. Exit 0 is not a failure, and 01 is not a code.
+def failCodeOf : Text -> Option FailCode := fun (t : Text) => bind (textToInt t) (fun (n : Int) => boolIf (boolAnd (textEq (intToText n) t) (boolAnd (intLt 0 n) (intLt n 256))) (intToNat n) (missing FailCode))
+
+def addFailCode : Text -> Option FailCodes -> Option FailCodes := fun (t : Text) (acc : Option FailCodes) => bind acc (fun (codes : FailCodes) => bind (failCodeOf t) (fun (code : FailCode) => some (cons code codes)))
+
+def noFails : FailCodes := nil
+
+def failCodesOf : Text -> Option FailCodes := fun (field : Text) => fold addFailCode (some noFails) (textSplit "," (textSlice field 5 (textLen field)))
+
+-- The words of a gate begin with its command. An empty text and a second field fail= are no command.
+def goodCommand : List Text -> Bool := fun (words : List Text) => option false (fun (c : Text) => boolNot (boolOr (isBlank c) (textStartsWith "fail=" c))) (listGet words 0)
+
+def gateOf : Text -> Option Gate := fun (line : Text) => (fun (f : List Text) => bind (listGet f 0) (fun (name : Text) => bind (bind (listGet f 1) secondsOf) (fun (seconds : Nat) => bind (listGet f 2) (fun (third : Text) => (fun (own : Bool) => bind (boolIf own (failCodesOf third) (some usualFails)) (fun (codes : FailCodes) => (fun (words : List Text) => boolIf (boolAnd (goodName name) (goodCommand words)) (some (pair name (pair seconds (pair codes words)))) (missing Gate)) (dropText (boolIf own 3 2) f))) (textStartsWith "fail=" third))))) (gateFields line)
+
+def noGates : List Gate := nil
+
+def someNoGates : Option (List Gate) := some noGates
+
+def namedIn : Text -> List Gate -> Bool := fun (name : Text) (gs : List Gate) => fold (fun (g : Gate) (rest : Bool) => boolOr (textEq (gateName g) name) rest) false gs
+
+def addGate : Text -> Option (List Gate) -> Option (List Gate) := fun (line : Text) (acc : Option (List Gate)) => bind acc (fun (gs : List Gate) => bind (gateOf line) (fun (g : Gate) => boolIf (namedIn (gateName g) gs) (missing (List Gate)) (some (cons g gs))))
+
+def atMostEight : List Gate -> Option (List Gate) := fun (gs : List Gate) => boolIf (intLt (natToInt (listLen gs)) 9) (some gs) (missing (List Gate))
+
+-- All gates, or nothing if one row is bad, two gates have one name, or there are more than 8.
+def gatesOf : Text -> Option (List Gate) := fun (t : Text) => bind (fold addGate someNoGates (filter (fun (l : Text) => boolNot (boolOr (isBlank l) (textStartsWith "#" l))) (textLines t))) atMostEight
+
+def lawGates : Path (List (Option (List Gate))) (map gatesOf (cons "# two gates\ncheck 60 /bin/a  -x\nt\t5\t/bin/b\ta b\n" (cons "check 0 /bin/a\n" (cons "check 60\n" (cons "../x 60 /bin/a\n" (cons "a 1 /b\na 1 /c\n" (cons "" nil))))))) (cons (some (cons (pair "check" (pair 60 (pair usualFails (cons "/bin/a" (cons "-x" nil))))) (cons (pair "t" (pair 5 (pair usualFails (cons "/bin/b" (cons "a b" nil))))) nil))) (cons none (cons none (cons none (cons none (cons (some nil) nil)))))) := refl
+
+-- The command is the first word after the codes. A field that begins with fail= at this place is a mistake in the row.
+def badCommands : List Text := cons "a\t1\t\t/b\n" (cons "a\t1\t \t/b\n" (cons "a\t1\tfail=2\t\t/b\n" (cons "a 1 fail=2 fail=3 /b\n" (cons "a 1 fail=2 fail=\n" nil))))
+
+def lawGateCommand : Path (Prod (List (Option (List Gate))) (Option (List Gate))) (pair (map gatesOf badCommands) (gatesOf "a 1 fail /b\n")) (pair (map (fun (_ : Text) => missing (List Gate)) badCommands) (some (cons (pair "a" (pair 1 (pair usualFails (cons "fail" (cons "/b" nil))))) nil))) := refl
+
+def badFails : List Text := wordsOf "fail= fail=0 fail=256 fail=1,,2 fail=1,x fail=x,1 fail=01 fail=-1"
+
+def lawGateFails : Path (Prod (List (Option (List Gate))) (List (Option (List Gate)))) (pair (map gatesOf (cons "a 1 fail=2 /b\n" (cons "a\t1\tfail=1,97,255\t/b c\n" (cons "a 1 fail=2\n" nil)))) (map (fun (field : Text) => gatesOf "a 1 {field} /b\n") badFails)) (pair (cons (some (cons (pair "a" (pair 1 (pair (cons 2 nil) (cons "/b" nil)))) nil)) (cons (some (cons (pair "a" (pair 1 (pair (cons 1 (cons 97 (cons 255 nil))) (cons "/b c" nil)))) nil)) (cons none nil))) (map (fun (_ : Text) => missing (List Gate)) badFails)) := refl
+
+def gateCount : Text -> Option Nat := fun (t : Text) => bind (gatesOf t) (fun (gs : List Gate) => some (listLen gs))
+
+def eightGates : Text := "a 1 /b\nb 1 /b\nc 1 /b\nd 1 /b\ne 1 /b\nf 1 /b\ng 1 /b\nh 1 /b\n"
+
+def lawGateCount : Path (List (Option Nat)) (map gateCount (cons eightGates (cons "{eightGates}i 1 /b\n" nil))) (cons (some 8) (cons none nil)) := refl
+
+-- Plan rows by their first field, and the text for the model about a refusal.
+def rowsOf : Text -> Text -> List Text := fun (kind plan : Text) => filter (textStartsWith "{kind}\t") (textLines plan)
+
+def Advice : Type 0 := Prod Text Text
+
+def advices : List Advice := cons (pair "absent" "the SEARCH lines are not in the file. Copy whole lines exactly, with their spaces.") (cons (pair "ambiguous" "the SEARCH lines occur more than once. Add more lines before or after them.") (cons (pair "overlap" "two edits change the same lines. Join them in one block.") (cons (pair "path" "the path is not valid. Use a path of the repository, relative to its top directory.") (cons (pair "forbidden" "this file must not be changed.") (cons (pair "exists" "CREATE names a file that exists. Use EDIT.") (cons (pair "missing" "EDIT or READ names a file that is not in the repository.") (cons (pair "empty" "the SEARCH part is empty.") (cons (pair "same" "the new lines are equal to the old lines.") (cons (pair "syntax" "the block does not have the required form.") (cons (pair "parse" "the changed file does not parse.") (cons (pair "limit" "the answer is over a size or count limit.") (cons (pair "symlink" "the path is a symbolic link or goes through one.") (cons (pair "secret" "the checkout does not have this file, because a file with such a name can hold a secret. Do not ask for it.") nil)))))))))))))
+
+def explain : Text -> Text := fun (reason : Text) => fold (fun (a : Advice) (rest : Text) => boolIf (textEq (first a) reason) (second a) rest) "the block was refused." advices
+
+def fieldAt : List Text -> Nat -> Text := fun (f : List Text) (n : Nat) => option "" (fun (t : Text) => t) (listGet f n)
+
+def refusalLine : Text -> Text := fun (row : Text) => (fun (f : List Text) => "- {fieldAt f 1}, answer line {fieldAt f 2}, {fieldAt f 3}: {explain (fieldAt f 1)}\n") (textSplit "\t" row)
+
+def lawSecretLine : Path Text (refusalLine "refuse\tsecret\t1\t.env") "- secret, answer line 1, .env: the checkout does not have this file, because a file with such a name can hold a secret. Do not ask for it.\n" := refl
+
+def refusalText : Round -> Text -> Text := fun (k : Round) (plan : Text) => (fun (rows : List Text) => boolIf (isZero (listLen rows)) "Round {number k}: the answer had no READ, EDIT or CREATE block that can be used. Nothing was changed.\n" "Round {number k}: the answer was refused. Nothing was changed. Give all edits again.\n{textJoin "" (map refusalLine rows)}") (rowsOf "refuse" plan)
+
+def lawRefusalText : Path (List Text) (map (refusalText 2) (cons "file\ta.rs\tsha256:0\t9\nrefuse\tempty\t4\ta.rs\ntotal\t0\t0\t0\t1\n" (cons "total\t0\t0\t0\t0\n" nil))) (cons "Round 2: the answer was refused. Nothing was changed. Give all edits again.\n- empty, answer line 4, a.rs: the SEARCH part is empty.\n" (cons "Round 2: the answer had no READ, EDIT or CREATE block that can be used. Nothing was changed.\n" nil)) := refl
+
+def member : Text -> List Text -> Bool := fun (t : Text) (xs : List Text) => fold (fun (x : Text) (rest : Bool) => boolOr (textEq x t) rest) false xs
+
+-- A row of GRANTS: lines of a file (read), or a text to search (find).
+def GrantRow : Type 0 := Text
+
+-- What an answer asked to see, in its own order.
+def askedRows : Text -> List GrantRow := fun (plan : Text) => filter (fun (row : GrantRow) => boolOr (textStartsWith "read\t" row) (textStartsWith "find\t" row)) (textLines plan)
+
+-- The asked rows of the plan that the grants do not have yet.
+def newGrants : Text -> Text -> List GrantRow := fun (grants plan : Text) => filter (fun (row : GrantRow) => boolNot (member row (textLines grants))) (askedRows plan)
+
+def lawNewGrants : Path (List GrantRow) (newGrants "read\ta.rs\t1\t9\nfind\tfn a(\n" "read\ta.rs\t1\t9\nfind\tfn a(\nfind\tlet x\nread\tb.rs\t2\t3\nplan\tfind y\ntotal\t0\t0\t2\t0\n") (cons "find\tlet x" (cons "read\tb.rs\t2\t3" nil)) := refl
+
+-- Each row one time, at its first place.
+def uniqueRows : List Text -> List Text := fun (rows : List Text) => fold (fun (row : Text) (rest : List Text) => cons row (filter (fun (x : Text) => boolNot (textEq x row)) rest)) noText rows
+
+def linesText : List Text -> Text := fun (rows : List Text) => textJoin "" (map (fun (r : Text) => "{r}\n") rows)
+
+-- The grants of the next round: the asked rows of the newest plan, then the older rows.
+def mergeGrants : Text -> Text -> Text := fun (grants plan : Text) => linesText (uniqueRows (listAppend (askedRows plan) (textLines grants)))
+
+def lawMergeGrants : Path (List Text) (map (mergeGrants "read\ta.rs\t1\t9\nfind\tfn a(\nread\tb.rs\t2\t3\n") (cons "read\tc.rs\t1\t1\nfind\tlet x\nread\tb.rs\t2\t3\nfind\tfn a(\nread\tc.rs\t1\t1\nplan\tfind y\ntotal\t0\t0\t3\t0\n" (cons "" nil))) (cons "read\tc.rs\t1\t1\nfind\tlet x\nread\tb.rs\t2\t3\nfind\tfn a(\nread\ta.rs\t1\t9\n" (cons "read\ta.rs\t1\t9\nfind\tfn a(\nread\tb.rs\t2\t3\n" nil)) := refl
+
+-- What the driver says about an answer. A text about edits stays until a newer answer has edits. Any other text is for the next request only.
+def Remark : Type 0 := Sum Bytes Bytes
+
+def stays : Bytes -> Remark := fun (b : Bytes) => inl b
+
+def onceOnly : Bytes -> Remark := fun (b : Bytes) => inr b
+
+-- The kept text of a round: the refusals or the gate results of the newest answer that had edits.
+def Kept : Type 0 := Bytes
+
+-- The feedback lines with the plan of the newest answer that has one.
+def Notes : Type 0 := Text
+
+def Memory : Type 0 := Prod Kept Notes
+
+def noMemory : Memory := pair b"" ""
+
+def lossy : Bytes -> Text := fun (b : Bytes) => option "" (fun (t : Text) => t) (bytesToText b)
+
+-- 20 cuts are enough for the 1 MiB that fix-bind reads.
+def cuts : Nat := 20
+
+def half : Nat -> Nat := fun (n : Nat) => toNat (option 0 (fun (d : NonZero Int) => first (intDivMod (natToInt n) d)) (nonZero 2))
+
+def cutAt : Bytes -> Nat := fun (b : Bytes) => half (bytesLen b)
+
+-- The bytes as text with the same lines, also if they are not UTF-8. Bytes that are not text are cut in two parts, and one such byte becomes a question mark.
+def readable : Bytes -> Text := fold (fun (rest : Bytes -> Text) (b : Bytes) => option (fun (_ : Unit) => "{rest (bytesSlice b 0 (cutAt b))}{rest (bytesSlice b (cutAt b) (bytesLen b))}") (fun (t : Text) (_ : Unit) => t) (bytesToText b) unit) (fun (b : Bytes) => option "?" (fun (t : Text) => t) (bytesToText b)) cuts
+
+def lawReadable : Path (List Text) (map readable (cons b"READ a\xff.rs\nPLAN x\n" (cons b"\xc3(\n" (cons b"\xff" (cons b"\xc3\xa9 b\n" (cons b"" nil)))))) (cons "READ a?.rs\nPLAN x\n" (cons "?(\n" (cons "?" (cons "é b\n" (cons "" nil))))) := refl
+
+-- A place in the hex digits of an answer: how many digits there are from it to the end. A byte starts where this is even.
+def Left : Type 0 := Int
+
+def startsByte : Left -> Bool := fun (d : Left) => option false (fun (two : NonZero Int) => intEq (second (intDivMod d two)) 0) (nonZero 2)
+
+-- The start of the piece that was read last, and the starts of the lines from there on.
+def Starts : Type 0 := Prod Left (List Left)
+
+def noStarts : List Left := nil
+
+-- A piece starts a line only if it starts a byte. If not, the digits 0a before it are from two bytes.
+def addPiece : Text -> Starts -> Starts := fun (piece : Text) (s : Starts) => (fun (here : Left) => pair here (boolIf (startsByte here) (cons here (second s)) (second s))) (intAdd (first s) (intAdd (natToInt (textLen piece)) 2))
+
+def lineStarts : Bytes -> List Left := fun (b : Bytes) => second (fold addPiece (pair (intSub 0 2) noStarts) (textSplit "0a" (hexEncode b)))
+
+-- So many bytes of a line tell what it asks for.
+def lineHead : Nat := 128
+
+def headAt : Bytes -> Left -> Text := fun (b : Bytes) (start : Left) => (fun (from : Nat) => (fun (to : Nat) => fieldAt (textSplit "\n" (readable (bytesSlice b from (boolIf (intLt (natToInt to) (natToInt (bytesLen b))) to (bytesLen b))))) 0) (toNat (intAdd (natToInt from) (natToInt lineHead)))) (toNat (intSub (natToInt (bytesLen b)) (natToInt (half (toNat start)))))
+
+-- The text of a line of an answer by its place in the answer, from 0.
+def LineAt : Type 0 := Nat -> Text
+
+-- The answer can be 1 MiB, and a text of all its bytes needs too much memory if many are not UTF-8. Then only the start of a line that is asked for becomes text.
+def answerLine : Bytes -> LineAt := fun (b : Bytes) => option (fun (_ : Unit) => (fun (starts : List Left) (n : Nat) => option "" (headAt b) (listGet starts n)) (lineStarts b)) (fun (t : Text) (_ : Unit) => fieldAt (textSplit "\n" t)) (bytesToText b) unit
+
+-- The bytes p and a1 have the hex digits 70a1, and that is not the end of a line.
+def lawAnswerLine : Path (Prod (List Text) (List Text)) (pair (map (answerLine b"p\xa1\nREAD a\xff.rs\n\nEDIT b.rs") (cons 0 (cons 1 (cons 2 (cons 3 (cons 4 nil)))))) (map (answerLine b"p\n\nREAD \xc3\xa9.rs\n") (cons 0 (cons 1 (cons 2 (cons 3 (cons 4 nil))))))) (pair (cons "p?" (cons "READ a?.rs" (cons "" (cons "EDIT b.rs" (cons "" nil))))) (cons "p" (cons "" (cons "READ é.rs" (cons "" (cons "" nil)))))) := refl
+
+-- A line of 256 bad bytes gives its first 128, and the line after it is still found.
+def lawLongLine : Path (Prod Nat Text) ((fun (lines : LineAt) => pair (textLen (lines 0)) (lines 1)) (answerLine (bytesConcat (fold (fun (b : Bytes) => bytesConcat b b) b"\xff" 8) b"\nPLAN x\n"))) (pair 128 "PLAN x") := refl
+
+-- A line of an answer that changes nothing: it asks to see something, or it is a note.
+def asks : Text -> Bool := fun (line : Text) => (fun (t : Text) => boolOr (textStartsWith "READ " t) (boolOr (textStartsWith "FIND " t) (textStartsWith "PLAN " t))) "{textTrim line} "
+
+-- The answer line that a refuse row names. Lines are numbered from 1.
+def refusedLine : LineAt -> Text -> Text := fun (lines : LineAt) (row : Text) => option "" (fun (n : Int) => lines (toNat (intSub n 1))) (textToInt (fieldAt (textSplit "\t" row) 2))
+
+def aboutEdit : LineAt -> Text -> Bool := fun (lines : LineAt) (row : Text) => boolOr (boolOr (textStartsWith "edit\t" row) (textStartsWith "create\t" row)) (boolAnd (textStartsWith "refuse\t" row) (boolNot (asks (refusedLine lines row))))
+
+def hadEdits : Bytes -> Text -> Bool := fun (answer : Bytes) (plan : Text) => (fun (lines : LineAt) => fold (fun (row : Text) (rest : Bool) => boolOr (aboutEdit lines row) rest) false (textLines plan)) (answerLine answer)
+
+def readRemark : Round -> Text -> Text -> Remark := fun (k : Round) (grants plan : Text) => onceOnly (boolIf (isZero (listLen (newGrants grants plan))) (textToBytes "Round {number k}: You already asked for these lines or matches. If any are missing, narrow the range or search. Otherwise, give the edits now.\n") b"")
+
+def refusalRemark : Round -> Bytes -> Text -> Remark := fun (k : Round) (answer : Bytes) (plan : Text) => boolIf (hadEdits answer plan) (stays (textToBytes (refusalText k plan))) (onceOnly (textToBytes (refusalText k plan)))
+
+def notesOf : Round -> Text -> Notes -> Notes := fun (k : Round) (plan : Text) (old : Notes) => (fun (rows : List Text) => boolIf (isZero (listLen rows)) old (linesText (map (fun (row : Text) => "your plan in round {number k}: {textSlice row 5 (textLen row)}") rows))) (rowsOf "plan" plan)
+
+def nextMemory : Round -> Text -> Remark -> Memory -> Memory := fun (k : Round) (plan : Text) (remark : Remark) (old : Memory) => pair (caseOf Bytes Bytes Kept (fun (b : Bytes) => b) (fun (_ : Bytes) => first old) remark) (notesOf k plan (second old))
+
+-- A count of bytes in the feedback part of a request.
+def Room : Type 0 := Nat
+
+def less : Room -> Room -> Room := fun (a b : Room) => toNat (intSub (natToInt a) (natToInt b))
+
+-- An equal part of a room for each of some texts.
+def partOf : Room -> Nat -> Room := fun (room : Room) (texts : Nat) => toNat (option 0 (fun (d : NonZero Int) => first (intDivMod (natToInt room) d)) (nonZero (natToInt texts)))
+
+def limitBytes : Text -> Room := fun (limit : Text) => option 0 toNat (textToInt limit)
+
+-- fix-request gives a quarter of the limit to the feedback, and its borders use less than 64 bytes of that.
+def feedbackRoom : Text -> Room := fun (limit : Text) => less (partOf (limitBytes limit) 4) 64
+
+-- The text about broken gates has at most half of the feedback part. With the spaces that fix-request can add, that is still less than three quarters.
+def gateRoom : Text -> Room := fun (limit : Text) => partOf (limitBytes limit) 8
+
+-- fix-request puts a space before a line that looks like the border of a part. CR also ends a line there.
+def feedbackCost : Bytes -> Room := fun (b : Bytes) => toNat (intAdd (natToInt (bytesLen b)) (natToInt (listLen (filter (fun (line : Text) => boolOr (textStartsWith "BEGIN" line) (textStartsWith "END" line)) (fold (fun (line : Text) (rest : List Text) => listAppend (textSplit "\r" line) rest) noText (textSplit "\n" (readable b)))))))
+
+-- The room that is left, and the rows that have a place.
+def Fit : Type 0 := Prod Room (List Text)
+
+-- A row that does not fit leaves no room, so no older row can come before a missing one.
+def fitRow : Text -> Fit -> Fit := fun (row : Text) (fit : Fit) => (fun (cost : Room) => boolIf (intLt (natToInt (first fit)) (natToInt cost)) (pair 0 (second fit)) (pair (less (first fit) cost) (cons row (second fit)))) (bytesLen (textToBytes "{row}\n"))
+
+def missingNotes : Nat -> Text := fun (n : Nat) => "Missing older plan lines: {number n}\n"
+
+-- Notes that are too long keep their last rows, after a row with the count of the rows that are missing.
+def newestNotes : Room -> Notes -> Text := fun (room : Room) (notes : Notes) => boolIf (intLt (natToInt room) (natToInt (bytesLen (textToBytes notes)))) ((fun (rows : List Text) => (fun (cost : Room) => boolIf (intLt (natToInt room) (natToInt cost)) "" ((fun (kept : List Text) => "{missingNotes (less (listLen rows) (listLen kept))}{linesText kept}") (second (fold fitRow (pair (less room cost) noText) rows)))) (bytesLen (textToBytes (missingNotes (listLen rows))))) (textLines notes)) notes
+
+-- The refusal or the gate results come first and are never cut here. The notes have the space that is left.
+def feedbackOf : Room -> Remark -> Memory -> Bytes := fun (room : Room) (remark : Remark) (memory : Memory) => (fun (results : Bytes) => bytesConcat results (textToBytes (newestNotes (less room (feedbackCost results)) (second memory)))) (bytesConcat (first memory) (caseOf Bytes Bytes Bytes (fun (_ : Bytes) => b"") (fun (b : Bytes) => b) remark))
+
+def noFeedback : List Bytes := nil
+
+-- The feedback after each answer of a list, from round 1 on.
+def feedbacks : Room -> List (Prod Text Remark) -> List Bytes := fun (room : Room) (answers : List (Prod Text Remark)) => fold (fun (a : Prod Text Remark) (rest : Round -> Memory -> List Bytes) (k : Round) (old : Memory) => (fun (newest : Memory) => cons (feedbackOf room (second a) newest) (rest (following k) newest)) (nextMemory k (first a) (second a) old)) (fun (_ : Round) (_ : Memory) => noFeedback) answers 1 noMemory
+
+-- An answer that changes a file, an answer with a wrong edit,two answers that only ask, an answer with a wrong and a good request, and an answer without a block.
+def lawHadEdits : Path (List Bool) (map (fun (a : Prod Bytes Text) => hadEdits (first a) (second a)) (cons (pair b"EDIT a.rs\n" "edit\ta.rs\t0\t9\tsha256:0\tsha256:1\t9\nrefuse\tmissing\t9\tb.rs\n") (cons (pair b"READ a.rs\nEDIT b.rs\n" "read\ta.rs\t1\t9\nrefuse\tabsent\t2\tb.rs\n") (cons (pair b"WHY x\n  READ b.rs\n" "refuse\tmissing\t2\tb.rs\n") (cons (pair b"\nFIND x\n" "refuse\tsyntax\t2\t\n") (cons (pair b"READ a.rs\nCREATE c.rs\n" "create\tc.rs\tsha256:1\t9\nrefuse\tmissing\t1\ta.rs\n") (cons (pair b"hello\n" "total\t0\t0\t0\t0\n") nil))))))) (cons true (cons true (cons false (cons false (cons true (cons false nil)))))) := refl
+
+-- The same with a byte that is not UTF-8: a wrong READ, a wrong FIND before a PLAN line, a PLAN line, and a wrong edit after a WHY line.
+def lawHadEditsBytes : Path (List Bool) (map (fun (a : Prod Bytes Text) => hadEdits (first a) (second a)) (cons (pair b"READ a\xff.rs\n" "refuse\tmissing\t1\ta.rs\n") (cons (pair b"FIND x\nPLAN \xc3(\n" "refuse\tsyntax\t1\t\n") (cons (pair b"PLAN \xff\nREAD a.rs\n" "refuse\tsyntax\t1\t\n") (cons (pair b"WHY \xff\nEDIT a.rs\n" "refuse\tmissing\t2\ta.rs\n") nil))))) (cons false (cons false (cons false (cons true nil)))) := refl
+
+def lawReadRemark : Path (List Remark) (map (readRemark 3 "read\ta.rs\t1\t9\nfind\tlet x\n") (cons "find\tlet x\nread\ta.rs\t1\t9\n" (cons "read\ta.rs\t1\t9\nfind\tlet y\n" nil))) (cons (onceOnly b"Round 3: You already asked for these lines or matches. If any are missing, narrow the range or search. Otherwise, give the edits now.\n") (cons (onceOnly b"") nil)) := refl
+
+def lawRefusalRemark : Path (List Remark) (map (fun (a : Prod Bytes Text) => refusalRemark 2 (first a) (second a)) (cons (pair b"EDIT a.rs\n" "refuse\tempty\t1\ta.rs\n") (cons (pair b"READ b.rs\n" "refuse\tmissing\t1\tb.rs\n") nil))) (cons (stays b"Round 2: the answer was refused. Nothing was changed. Give all edits again.\n- empty, answer line 1, a.rs: the SEARCH part is empty.\n") (cons (onceOnly b"Round 2: the answer was refused. Nothing was changed. Give all edits again.\n- missing, answer line 1, b.rs: EDIT or READ names a file that is not in the repository.\n") nil)) := refl
+
+-- Round 1 has a refused edit, round 2 asks only for old lines, round 3 asks for new lines, and round 4 breaks a gate. The line about round 2 is in one request only, and the refusal stays until round 4.
+def lawFeedbacks : Path (List Bytes) (feedbacks 1000 (cons (pair "refuse\tempty\t1\ta.rs\nplan\tfirst idea\n" (stays b"refused 1\n")) (cons (pair "read\ta.rs\t1\t9\n" (onceOnly b"shown 2\n")) (cons (pair "find\tlet y\nplan\tsecond idea\nplan\t  then test\n" (onceOnly b"")) (cons (pair "edit\ta.rs\n" (stays b"gate 4\n")) nil))))) (cons b"refused 1\nyour plan in round 1: first idea\n" (cons b"refused 1\nshown 2\nyour plan in round 1: first idea\n" (cons b"refused 1\nyour plan in round 3: second idea\nyour plan in round 3:   then test\n" (cons b"gate 4\nyour plan in round 3: second idea\nyour plan in round 3:   then test\n" nil)))) := refl
+
+def lawFeedbackRoom : Path (List (Prod Room Room)) (map (fun (limit : Text) => pair (feedbackRoom limit) (gateRoom limit)) (wordsOf "36000 60000 100")) (cons (pair 8936 4500) (cons (pair 14936 7500) (cons (pair 0 12) nil))) := refl
+
+def lawFeedbackCost : Path (List Room) (map feedbackCost (cons b"BEGIN a\nx END\rEND" (cons b"\xff\nEND\n" (cons b"" nil)))) (cons 19 (cons 7 (cons 0 nil))) := refl
+
+def sampleNotes : Notes := "first idea of three\nsecond idea of four\nthird ideas of many\nfourth idea of five\nthe last idea is it\n"
+
+def lawNewestNotes : Path (List Text) (map (fun (room : Room) => newestNotes room sampleNotes) (cons 100 (cons 99 (cons 28 (cons 27 nil))))) (cons sampleNotes (cons "Missing older plan lines: 2\nthird ideas of many\nfourth idea of five\nthe last idea is it\n" (cons "Missing older plan lines: 5\n" (cons "" nil)))) := refl
+
+-- Long notes never hide the kept text, and a kept text that is longer than the room stays whole.
+def lawLongFeedback : Path (List Bytes) (map (fun (room : Room) => feedbackOf room (onceOnly b"") (pair b"gate x: the reason\n" sampleNotes)) (cons 90 (cons 10 nil))) (cons b"gate x: the reason\nMissing older plan lines: 3\nfourth idea of five\nthe last idea is it\n" (cons b"gate x: the reason\n" nil)) := refl
+
+def testsOf : Text -> List TestPath := fun (plan : Text) => map (fun (row : Text) => fieldAt (textSplit "\t" row) 1) (rowsOf "testchange" plan)
+
+def compareText : List TestPath -> Text := fun (tests : List TestPath) => boolIf (isZero (listLen tests)) "" "the answer changes existing tests, so a person must compare these tests: {textJoin ", " tests}\n"
+
+def lawTests : Path (List (Prod (List TestPath) Text)) (map (fun (plan : Text) => pair (testsOf plan) (compareText (testsOf plan))) (cons "file\ta.rs\tsha256:0\t9\ntestchange\ta.rs\ntestchange\tt/b.rs\ntotal\t1\t0\t0\t0\n" (cons "total\t1\t0\t0\t0\n" nil))) (cons (pair (cons "a.rs" (cons "t/b.rs" nil)) "the answer changes existing tests, so a person must compare these tests: a.rs, t/b.rs\n") (cons (pair nil "") nil)) := refl
+
+-- A gate whose own script the patch changes is not evidence. A path of the source tree is relative to its top directory.
+def SourcePath : Type 0 := Text
+
+def noSources : List SourcePath := nil
+
+-- A gate, and a file that it runs and that the patch changes.
+def OwnScript : Type 0 := Prod Text SourcePath
+
+def noScripts : List OwnScript := nil
+
+def scriptPath : OwnScript -> SourcePath := fun (s : OwnScript) => second s
+
+-- These programs run a file of their arguments. A name can have a version after it, as python3 and perl5.34.
+def runners : List Text := wordsOf "sh bash dash zsh ksh python perl ruby node langc"
+
+def lastOf : List Text -> Text := fun (parts : List Text) => fieldAt parts (before (listLen parts))
+
+-- In lower case, because a disk can ignore the case.
+def commandName : Text -> Text := fun (command : Text) => textLower (lastOf (textSplit "/" command))
+
+def unversioned : Text -> Text := fun (name : Text) => fold (fun (sign rest : Text) => textJoin "" (textSplit sign rest)) name (wordsOf "0 1 2 3 4 5 6 7 8 9 .")
+
+-- The names of the list have no digit and no dot, so what comes after the name is only digits and dots.
+def isRunner : Text -> Bool := fun (name : Text) => boolAnd (member (unversioned name) runners) (textStartsWith (unversioned name) name)
+
+-- These programs start the command in their arguments, as env does.
+def starters : List Text := wordsOf "env nice time nohup arch caffeinate xcrun xargs timeout gtimeout sudo doas setsid stdbuf ionice command exec"
+
+-- A number with a sign of time, as 60 or 1.5m. The program timeout has it before the command.
+def isNumber : Text -> Bool := fun (word : Text) => boolAnd (member (unversioned word) (cons "" (wordsOf "s m h d"))) (boolNot (textEq word (unversioned word)))
+
+-- These words can come between a program of STARTERS and its command.
+def isSkipped : Text -> Bool := fun (word : Text) => boolOr (has "=" word) (isNumber word)
+
+def breaks : List Text := cons "\t" (cons "\"" (cons "'" (cons "`" (wordsOf "; & | ( ) = < >"))))
+
+def breakWords : Text -> List Text := fun (t : Text) => wordsOf (fold (fun (b rest : Text) => textJoin " " (textSplit b rest)) t breaks)
+
+-- The path of the working folder goes away before the split, because OUT can have a blank in its name.
+def inTree : Text -> Text -> Text -> Text := fun (out tree word : Text) => textJoin "./" (textSplit "{tree}/" (fillPlaces out tree word))
+
+def pathParts : Text -> List Text := fun (word : Text) => filter (fun (part : Text) => boolNot (boolOr (textEq part "") (textEq part "."))) (textSplit "/" word)
+
+-- The last part of a path in lower case, because a disk can ignore the case.
+def FileName : Type 0 := Text
+
+def fileName : Text -> FileName := fun (word : Text) => textLower (lastOf (pathParts word))
+
+-- An absolute path without the parts . and .., in lower case.
+def WholePath : Type 0 := Text
+
+-- A path from its end to its start: how many parts a later .. still removes, and the parts that stay.
+def Climb : Type 0 := Prod Nat (List Text)
+
+def noClimb : Climb := pair 0 nil
+
+def climbStep : Text -> Climb -> Climb := fun (part : Text) (c : Climb) => boolIf (textEq part "..") (pair (following (first c)) (second c)) (boolIf (isZero (first c)) (pair 0 (cons part (second c))) (pair (before (first c)) (second c)))
+
+def climbed : Text -> List Text := fun (path : Text) => second (fold climbStep noClimb (pathParts path))
+
+-- An absolute path does not start in TREE, so /bin/sh is not the tracked file bin/sh.
+def wholePath : Text -> Text -> WholePath := fun (tree word : Text) => textLower (textJoin "/" (climbed (boolIf (textStartsWith "/" word) word "{tree}/{word}")))
+
+-- What some words name: a question about each file of the patch.
+def Naming : Type 0 := SourcePath -> Bool
+
+def noNames : List Naming := nil
+
+-- A command names one path.
+def commandNaming : Text -> Text -> Naming := fun (tree word : Text) (path : SourcePath) => textEq (wholePath tree word) (wholePath tree path)
+
+-- An argument names each file with its last part, because the program can change its folder first.
+def argNaming : Text -> Naming := fun (word : Text) (path : SourcePath) => textEq (fileName word) (fileName path)
+
+def isNamed : List Naming -> SourcePath -> Bool := fun (names : List Naming) (path : SourcePath) => fold (fun (n : Naming) (rest : Bool) => boolOr (n path) rest) false names
+
+-- A name with a blank or another sign of BREAKS is never one word, so the whole text of the arguments is searched for it.
+def textNaming : Text -> Naming := fun (t : Text) (path : SourcePath) => (fun (name : FileName) => boolAnd (boolNot (textEq (textJoin "" (breakWords name)) name)) (has name t)) (fileName path)
+
+-- A pattern of a shell for one part of a path. Only the text before its first sign and after its last sign is compared.
+def GlobPart : Type 0 := Text
+
+-- The text after a variable is known only from its first dot, as .py in $t.py.
+def afterName : Text -> Text := fun (piece : Text) => boolIf (has "." piece) ".{textJoin "." (dropText 1 (textSplit "." piece))}" ""
+
+def patternOf : Text -> GlobPart := fun (part : Text) => (fun (pieces : List Text) => fold (fun (sign rest : Text) => textJoin "*" (textSplit sign rest)) (textJoin "*" (cons (fieldAt pieces 0) (map afterName (dropText 1 pieces)))) (wordsOf "? [ ] \{ }")) (textSplit "$" part)
+
+def literalOf : GlobPart -> Text := fun (pattern : GlobPart) => (fun (pieces : List Text) => "{fieldAt pieces 0}{lastOf pieces}") (textSplit "*" pattern)
+
+def endsIn : Text -> Text -> Bool := fun (tail t : Text) => textEq (textSlice t (toNat (intSub (natToInt (textLen t)) (natToInt (textLen tail)))) (textLen t)) tail
+
+def partFits : GlobPart -> Text -> Bool := fun (pattern : GlobPart) (part : Text) => (fun (pieces : List Text) => boolIf (isZero (before (listLen pieces))) (textEq pattern part) (boolAnd (textStartsWith (fieldAt pieces 0) part) (endsIn (lastOf pieces) part))) (textSplit "*" pattern)
+
+def FitsRest : Type 0 := List Text -> Bool
+
+def fitsAll : FitsRest := fun (_ : List Text) => true
+
+def fitsStep : GlobPart -> FitsRest -> FitsRest := fun (pattern : GlobPart) (rest : FitsRest) (left : List Text) => boolAnd (partFits pattern (fieldAt left 0)) (rest (dropText 1 left))
+
+-- The patterns against the last parts of a path. A path with fewer parts does not fit.
+def pathFits : List GlobPart -> List Text -> Bool := fun (patterns : List GlobPart) (parts : List Text) => (fun (extra : Int) => boolIf (intLt extra 0) false (fold fitsStep fitsAll patterns (dropText (toNat extra) parts))) (intSub (natToInt (listLen parts)) (natToInt (listLen patterns)))
+
+-- A word such as $t or [ has no text of its own, so it names no file. The word * names each file.
+def saysName : Text -> List GlobPart -> Bool := fun (word : Text) (patterns : List GlobPart) => boolOr (boolNot (textEq (textJoin "" (map literalOf patterns)) "")) (boolAnd (has "*" word) (boolNot (textEq word "$*")))
+
+-- The signs of a pattern, and the sign of a variable. A word without them names a file only as argNaming says.
+def globSigns : List Text := wordsOf "* $ ? [ ] \{ }"
+
+def isGlob : Text -> Bool := fun (word : Text) => fold (fun (sign : Text) (rest : Bool) => boolOr (has sign word) rest) false globSigns
+
+def globNaming : Text -> Naming := fun (word : Text) => (fun (patterns : List GlobPart) (path : SourcePath) => boolAnd (saysName word patterns) (pathFits patterns (pathParts (textLower path)))) (map patternOf (climbed word))
+
+-- The signs that end a command in the line of a shell.
+def commandEnds : List Text := cons "`" (wordsOf "; & | ( )")
+
+def commandsIn : Text -> List Text := fun (t : Text) => textSplit "\n" (fold (fun (sign rest : Text) => textJoin "\n" (textSplit sign rest)) t commandEnds)
+
+-- These programs only read the source files in their arguments.
+def readers : List Text := wordsOf "rustc rustfmt"
+
+def lineWords : Text -> List Text := fun (line : Text) => (fun (words : List Text) => boolIf (member (commandName (fieldAt words 0)) readers) (cons (fieldAt words 0) nil) words) (filter (fun (word : Text) => boolNot (textEq word "")) (breakWords line))
+
+-- Each argument is a line of its own. The text without \ comes too, because a shell drops this sign.
+def argText : List Text -> Text := fun (words : List Text) => (fun (t : Text) => boolIf (has "\\" t) "{t}\n{textJoin "" (textSplit "\\" t)}" t) (textLower (textJoin "\n" words))
+
+def wordNames : Text -> List Naming -> List Naming := fun (word : Text) (rest : List Naming) => cons (argNaming word) (boolIf (isGlob word) (cons (globNaming word) rest) rest)
+
+def argNames : List Text -> List Naming := fun (words : List Text) => (fun (t : Text) => cons (textNaming t) (fold wordNames noNames (fold (fun (line : Text) (rest : List Text) => listAppend (lineWords line) rest) noText (commandsIn t)))) (argText words)
+
+-- Some words, what they run as a command, and what they run after a program of STARTERS.
+def Runs : Type 0 := Prod (List Text) (Prod (List Naming) (List Naming))
+
+def noRuns : Runs := pair nil (pair nil nil)
+
+def afterStarter : Runs -> List Naming := fun (r : Runs) => second (second r)
+
+-- After a program of STARTERS, the words of isSkipped go away and the rest is a command of its own. An option of this program can hold a command, so then all words of the row, ROW, count.
+def runsStep : Text -> List Naming -> Text -> Runs -> Runs := fun (tree : Text) (row : List Naming) (word : Text) (rest : Runs) => (fun (command : List Naming) => pair (cons word (first rest)) (pair command (boolIf (textStartsWith "-" word) row (boolIf (isSkipped word) (afterStarter rest) command)))) (cons (commandNaming tree word) (boolIf (member (commandName word) starters) (afterStarter rest) (boolIf (isRunner (commandName word)) (argNames (first rest)) noNames)))
+
+-- The command of a gate, and for a program of the list each argument.
+def runsFiles : Text -> Text -> Gate -> List Naming := fun (out tree : Text) (g : Gate) => (fun (words : List Text) => first (second (fold (runsStep tree (argNames words)) noRuns words))) (map (inTree out tree) (gateWords g))
+
+def ownScripts : Text -> Text -> List SourcePath -> List Gate -> List OwnScript := fun (out tree : Text) (changed : List SourcePath) (gs : List Gate) => fold (fun (g : Gate) (rest : List OwnScript) => (fun (names : List Naming) => listAppend (map (fun (path : SourcePath) => pair (gateName g) path) (filter (isNamed names) changed)) rest) (runsFiles out tree g)) noScripts gs
+
+def zeroText : Text := option "" (fun (t : Text) => t) (bytesToText b"\x00")
+
+-- The names that git diff gives with -z.
+def changedNames : Text -> List SourcePath := fun (raw : Text) => filter (fun (name : Text) => boolNot (textEq name "")) (textSplit zeroText raw)
+
+-- A broken gate still gives the next request, but no patch is verified by a gate that it changes.
+def withScripts : List OwnScript -> Outcome -> Outcome := fun (own : List OwnScript) (o : Outcome) => boolIf (isZero (listLen own)) o (onOutcome Outcome o anotherRound unverified unverified)
+
+def scriptRow : OwnScript -> Text := fun (s : OwnScript) => "gate-script\t{first s}\t{scriptPath s}"
+
+def scriptText : List OwnScript -> Text := fun (own : List OwnScript) => boolIf (isZero (listLen own)) "" "the answer changes files that the gates run, so these gates are no evidence: {textJoin ", " (map (fun (s : OwnScript) => "{first s} runs {scriptPath s}") own)}\n"
+
+def rowGate : Text -> Text -> Gate := fun (name row : Text) => pair name (pair 1 (pair usualFails (textSplit "\t" row)))
+
+def scriptFiles : List SourcePath := cons "check" (cons "src/lib.rs" (cons "my check" (cons "bin/sh" (cons "check.py" nil))))
+
+-- The files of the patch that a gate with this command runs, in the folder /o p/1/again.
+def scriptsIn : Text -> List SourcePath := fun (row : Text) => map scriptPath (ownScripts "/o p" "/o p/1/again" scriptFiles (cons (rowGate "g" row) nil))
+
+def checkRows : List Text := listAppend (cons "check" (cons "./check" (cons ".//check" (cons "\{tree}/check" (cons "\{out}/1/again/check" (cons "/o p/1/again/check\t-v" nil)))))) (listAppend (map (fun (name : Text) => "/x/{name}\t./check") (wordsOf "sh bash dash zsh ksh env python python3 perl ruby node langc")) (cons "sh\t\{tree}/check" (map (fun (word : Text) => "/bin/sh\t-c\t{word}") (cons "cd . && ./check;true" (cons "A=\{tree}/check true" (cons "true;check" (cons "true&check" (cons "true|check" (cons "(check)" (cons "'check'" (cons "\"check\"" (cons "`check`" nil))))))))))))
+
+def otherRows : List Text := cons "/usr/bin/rustc\tsrc/lib.rs" (cons "/usr/bin/rustfmt\t--check\tsrc/lib.rs" (cons "/bin/cat\tcheck" (cons "/check" (cons "/bin/sh" (cons "/bin/sh\t-c\tcheck2 check/a a-check" (cons "/x/3python\tcheck" (cons "/x/python3-config\tcheck" (cons "/x/my-sh\tcheck" nil))))))))
+
+-- These rows also run the file check. The last part of a path is enough, the case does not matter, and < and > end a word.
+def looseRows : List Text := map (fun (args : Text) => "/bin/sh\t{args}") (cons "/check" (cons "\{out}/base/check" (cons "sub/../check" (cons "../check" (cons "CHECK" (map (fun (word : Text) => "-c\t{word}") (cons "check2 a/check check/a" (cons "cd sub && ./check" (cons "cd sub;../Check" (cons "cat<check" (cons "true>check" nil)))))))))))
+
+def versionRows : List Text := map (fun (name : Text) => "/x/{name}\t./check") (wordsOf "python3.12 perl5.34 node20 python2 ruby6.789")
+
+-- These rows have the name of a changed file, but they do not run it.
+def freeRows : List Text := cons "cargo\tcheck" (cons "cargo\ttest\t--test\tcheck" (cons "make\tcheck" (cons "rustc\tsrc/lib.rs" (cons "rustfmt\t--check\tsrc/lib.rs" (cons "a/check\t-v" nil)))))
+
+-- The command env and its NAME=VALUE words change no answer.
+def wrappers : List Text := cons "" (cons "/usr/bin/env\t" (cons "env\tX=1\tY=check\t" (cons "env\t/usr/bin/env\tX=check src/lib.rs\t" nil)))
+
+def noAnswers : List (List SourcePath) := nil
+
+def forWrappers : (Text -> Text -> List SourcePath) -> List Text -> List (List SourcePath) := fun (answer : Text -> Text -> List SourcePath) (rows : List Text) => fold (fun (wrapper : Text) (rest : List (List SourcePath)) => listAppend (map (answer wrapper) rows) rest) noAnswers wrappers
+
+def wrappedScripts : List Text -> List (List SourcePath) := forWrappers (fun (wrapper row : Text) => scriptsIn "{wrapper}{row}")
+
+def onlyFiles : List SourcePath -> List Text -> List (List SourcePath) := fun (files : List SourcePath) => forWrappers (fun (_ _ : Text) => files)
+
+-- A row, and the files of the patch that it runs.
+def Sample : Type 0 := Prod Text (List SourcePath)
+
+def samples : List Sample := cons (pair "\{tree}bin/sh" noSources) (cons (pair "X=1\tcheck" noSources) (cons (pair "/bin/sh\tmy check" (cons "check" (cons "my check" nil))) (cons (pair "my check" (cons "my check" nil)) (cons (pair "/bin/sh\tbin/sh\tcheck" (cons "check" (cons "bin/sh" nil))) (cons (pair "/usr/bin/python3\tsrc/lib.rs" (cons "src/lib.rs" nil)) (cons (pair "/usr/bin/env\tX=1\tpython3\tcheck.py" (cons "check.py" nil)) (cons (pair "/usr/bin/env\trustfmt\t--check\tsrc/lib.rs" noSources) (cons (pair "/usr/bin/env\t-i\trustfmt\t--check\tsrc/lib.rs" (cons "src/lib.rs" nil)) (cons (pair "/usr/bin/env\tX=check\t-u\tY\t/bin/cat\tz" (cons "check" nil)) (cons (pair "/usr/bin/env\t/bin/cat\t-n\tcheck" noSources) (cons (pair "/usr/bin/env" noSources) (cons (pair "/bin/sh\t-c\tcd src && cat lib.rs" (cons "src/lib.rs" nil)) nil))))))))))))
+
+def lawScriptsIn : Path (Prod (List (List SourcePath)) (Prod (List (List SourcePath)) (List (List SourcePath)))) (pair (wrappedScripts (listAppend checkRows (listAppend looseRows versionRows))) (pair (wrappedScripts (listAppend otherRows freeRows)) (map (fun (s : Sample) => scriptsIn (first s)) samples))) (pair (onlyFiles (cons "check" nil) (listAppend checkRows (listAppend looseRows versionRows))) (pair (onlyFiles noSources (listAppend otherRows freeRows)) (map (fun (s : Sample) => second s) samples))) := refl
+
+-- A command is a path, so a part .. and the case of a letter do not hide the file. The folder of these gates is /o p/1/again.
+def pathRows : List Text := cons "\{tree}/tools/../check" (cons "\{tree}/CHECK" (cons "sub/../check" (cons "./Check\t-v" (cons "a/b/../../check" (cons "\{out}/base/../1/again/check" (cons "\{tree}/../again/check" (cons "/bin/SH\tcheck" nil)))))))
+
+def awayRows : List Text := cons "../check" (cons "a/../b/check" (cons "\{tree}/../check" (cons "/tools/../check" nil)))
+
+def lawCommandPath : Path (Prod (List (List SourcePath)) (List (List SourcePath))) (pair (wrappedScripts pathRows) (wrappedScripts awayRows)) (pair (onlyFiles (cons "check" nil) pathRows) (onlyFiles noSources awayRows)) := refl
+
+-- These rows start their command with another program, as env does. With an option of that program, all words of the row count.
+def startedRows : List Text := listAppend (map (fun (name : Text) => "/usr/bin/{name}\t/bin/sh\tcheck") (wordsOf "nice time nohup arch caffeinate xcrun xargs sudo command")) (cons "timeout\t60\tsh\tcheck" (cons "timeout\t1.5m\t./check" (cons "nohup\tnice\t./check" nil)))
+
+def startedFree : List Text := cons "/usr/bin/time\trustfmt\t--check\tsrc/lib.rs" (cons "timeout\t60s\tcargo\ttest\t--test\tcheck" (cons "nice\tcargo\tcheck" nil))
+
+-- In the first row the word /bin/sh also names the changed file bin/sh, because all words of the row count.
+def startedLoose : List Sample := cons (pair "/usr/bin/nice\t-n\t5\t/bin/sh\tcheck" (cons "check" (cons "bin/sh" nil))) (cons (pair "arch\t-arm64\t./check" (cons "check" nil)) (cons (pair "timeout\t-k\t5\t60\tpython3\tcheck" (cons "check" nil)) nil))
+
+def lawStarted : Path (Prod (List (List SourcePath)) (Prod (List (List SourcePath)) (List (List SourcePath)))) (pair (wrappedScripts startedRows) (pair (wrappedScripts startedFree) (map (fun (s : Sample) => scriptsIn (first s)) startedLoose))) (pair (onlyFiles (cons "check" nil) startedRows) (pair (onlyFiles noSources startedFree) (map (fun (s : Sample) => second s) startedLoose))) := refl
+
+-- A shell makes names from its line: a name with a blank in quotes, a pattern, and a part that comes from a variable.
+def lineSamples : List Sample := map (fun (s : Sample) => pair "/bin/bash\t-c\t{first s}" (second s)) (cons (pair "'./my check'" (cons "check" (cons "my check" nil))) (cons (pair "cd a; ./MY\\ check" (cons "check" (cons "my check" nil))) (cons (pair "for t in bin/*; do bash \"$t\" || exit 1; done" (cons "bin/sh" nil)) (cons (pair "for t in ci/*; do bash \"$t\"; done" noSources) (cons (pair "cd a && bash ../b[hi]n/s?" (cons "bin/sh" nil)) (cons (pair "bash *.py" (cons "check.py" nil)) (cons (pair "for t in a b; do bash bin/$t; done" (cons "bin/sh" nil)) (cons (pair "for t in a b; do bash $t.py; done" (cons "check.py" nil)) (cons (pair "for t in *; do bash $t; done" scriptFiles) (cons (pair "if [ \"$x\" = 1 ]; then \{ exit $?; }; fi" noSources) (cons (pair "cargo test | grep '[1-9] passed'" noSources) nil)))))))))))
+
+def lawShellNames : Path (List (List SourcePath)) (map (fun (s : Sample) => scriptsIn (first s)) lineSamples) (map (fun (s : Sample) => second s) lineSamples) := refl
+
+-- rustc and rustfmt only read their source files, also in the line of a shell. All other words of the line count.
+def readerSamples : List Sample := cons (pair "/bin/sh\t-c\tcargo test && rustfmt --check src/lib.rs" noSources) (cons (pair "/bin/sh\t-c\trustc --test src/lib.rs -o t && ./t" noSources) (cons (pair "/bin/bash\t-c\t(/usr/bin/rustfmt --check 'src/lib.rs')|cat" noSources) (cons (pair "/bin/sh\t-c\trustfmt --check src/lib.rs; cat src/lib.rs" (cons "src/lib.rs" nil)) (cons (pair "/bin/sh\t-c\trustfmt --check $(./check)" (cons "check" nil)) (cons (pair "/bin/sh\t-c\trustc `./check` src/lib.rs" (cons "check" (cons "src/lib.rs" nil))) (cons (pair "/bin/sh\t-c\t./check && rustfmt --check src/lib.rs" (cons "check" nil)) (cons (pair "/bin/sh\trustfmt\tsrc/lib.rs" (cons "src/lib.rs" nil)) nil)))))))
+
+def lawShellReaders : Path (List (List SourcePath)) (map (fun (s : Sample) => scriptsIn (first s)) readerSamples) (map (fun (s : Sample) => second s) readerSamples) := refl
+
+def lawOwnScripts : Path (Prod (List OwnScript) (Prod (List OwnScript) (List SourcePath))) (pair (ownScripts "/o" "/o/1/again" scriptFiles (cons (rowGate "a" "/bin/sh\tcheck") (cons (rowGate "b" "/bin/cat\tcheck") (cons (rowGate "c" "check") nil)))) (pair (ownScripts "/o" "/o/1/again" noSources (cons (rowGate "a" "/bin/sh\tcheck") nil)) (changedNames "src/a b.rs{zeroText} {zeroText}x\n{zeroText}"))) (pair (cons (pair "a" "check") (cons (pair "c" "check") nil)) (pair nil (cons "src/a b.rs" (cons " " (cons "x\n" nil))))) := refl
+
+def sampleScripts : List OwnScript := cons (pair "a" "check") (cons (pair "c" "t/x.py") nil)
+
+def allOutcomes : List Outcome := cons anotherRound (cons verified (cons unverified nil))
+
+def lawWithScripts : Path (Prod (List Outcome) (List Outcome)) (pair (map (withScripts noScripts) allOutcomes) (map (withScripts sampleScripts) allOutcomes)) (pair allOutcomes (cons anotherRound (cons unverified (cons unverified nil)))) := refl
+
+def lawScriptText : Path (Prod (List Text) (List Text)) (pair (map scriptRow sampleScripts) (map scriptText (cons noScripts (cons sampleScripts nil)))) (pair (cons "gate-script\ta\tcheck" (cons "gate-script\tc\tt/x.py" nil)) (cons "" (cons "the answer changes files that the gates run, so these gates are no evidence: a runs check, c runs t/x.py\n" nil))) := refl
+
+def tailBytes : Nat -> Bytes -> Bytes := fun (n : Nat) (b : Bytes) => bytesSlice b (toNat (intSub (natToInt (bytesLen b)) (natToInt n))) (bytesLen b)
+
+def lawTailBytes : Path (List Bytes) (map (tailBytes 3) (cons b"abcde" (cons b"abc" (cons b"ab" (cons b"" nil))))) (cons b"cde" (cons b"abc" (cons b"ab" (cons b"" nil)))) := refl
+
+-- The last 8 KiB of a gate output.
+def lastBytes : Bytes -> Bytes := tailBytes 8192
+
+def stamp : Bytes -> Text := fun (b : Bytes) => "sha256:{hexEncode (sha256ToBytes (sha256 b))}"
+
+-- Effects. Each helper stops with exit 2 on a fault and goes on with the next step if all is well.
+def say : Text -> ExitCode -> Action := fun (t : Text) (code : ExitCode) => scriptBind (Result StdioErr Unit) ExitCode (writeStdout (textToBytes t)) (fun (_ : Result StdioErr Unit) => scriptPure ExitCode code)
+
+def warn : Text -> ExitCode -> Action := fun (t : Text) (code : ExitCode) => scriptBind (Result StdioErr Unit) ExitCode (writeStderr (textToBytes "fix: {t}\n")) (fun (_ : Result StdioErr Unit) => scriptPure ExitCode code)
+
+def fault : Text -> Action := fun (why : Text) => warn why (exitCodeOf 2)
+
+def withPath : Text -> (FsPath -> Action) -> Action := fun (name : Text) (next : FsPath -> Action) => option (fault "bad path {name}") next (fsPath (textToBytes name))
+
+def load : Text -> (Bytes -> Action) -> Action := fun (name : Text) (next : Bytes -> Action) => withPath name (fun (p : FsPath) => scriptBind (Capped FsErr Bytes) ExitCode (fsRead p 33554432) (fun (c : Capped FsErr Bytes) => fold next (fault "{name} is over 32 MiB") (fun (_ : FsErr) => fault "cannot read {name}") c))
+
+def loadText : Text -> (Text -> Action) -> Action := fun (name : Text) (next : Text -> Action) => load name (fun (b : Bytes) => option (fault "{name} is not UTF-8 text") next (bytesToText b))
+
+def save : Text -> Bytes -> Action -> Action := fun (name : Text) (b : Bytes) (next : Action) => withPath name (fun (p : FsPath) => scriptBind (Result FsErr Unit) ExitCode (fsWrite p b) (fun (r : Result FsErr Unit) => resultCase FsErr Unit Action (fun (_ : FsErr) => fault "cannot write {name}") (fun (_ : Unit) => next) r))
+
+def present : Text -> (Bool -> Action) -> Action := fun (name : Text) (next : Bool -> Action) => withPath name (fun (p : FsPath) => scriptBind (Result FsErr FsStat) ExitCode (fsStat p false) (fun (r : Result FsErr FsStat) => next (resultCase FsErr FsStat Bool (fun (_ : FsErr) => false) (fun (_ : FsStat) => true) r)))
+
+def firstLine : Text -> Text := fun (t : Text) => option t (fun (i : Nat) => textSlice t 0 i) (textFind "\n" t)
+
+def runTool : Text -> List Text -> (Nat -> Bytes -> Bytes -> Action) -> Action := fun (tag : Text) (words : List Text) (next : Nat -> Bytes -> Bytes -> Action) => option (fault "bad command for {tag}") (fun (c : CmdSpec) => scriptBind ProcResult ExitCode (procRun c b"") (fun (r : ProcResult) => fold next (fun (_ : Nat) (_ _ : Bytes) => fault "{tag} was stopped by a signal") (fun (_ : FsErr) => fault "{tag} did not start") (fun (_ _ : Bytes) => fault "{tag} took more than 600 s") (fault "{tag} wrote too much") r)) (cmdSpec (map textToBytes words) (durationOf 600000000000) 33554432 1048576)
+
+def must : Text -> List Text -> (Bytes -> Action) -> Action := fun (tag : Text) (words : List Text) (next : Bytes -> Action) => runTool tag words (fun (code : Nat) (out err : Bytes) => boolIf (isZero code) (next out) (fault "{tag} failed with exit {number code}: {firstLine (lossy err)}"))
+
+def quiet : Text -> List Text -> Action -> Action := fun (tag : Text) (words : List Text) (next : Action) => must tag words (fun (_ : Bytes) => next)
+
+def makeDir : Text -> Action -> Action := fun (dir : Text) (next : Action) => quiet "mkdir {dir}" (cons "/bin/mkdir" (cons dir nil)) next
+
+def clear : List Text -> Action -> Action := fun (paths : List Text) (next : Action) => quiet "rm" (listAppend (wordsOf "/bin/rm -rf --") paths) next
+
+-- Run a command with input bytes and require exit 0.
+def feed : Text -> List Text -> Bytes -> Action -> Action := fun (tag : Text) (words : List Text) (input : Bytes) (next : Action) => option (fault "bad command for {tag}") (fun (c : CmdSpec) => scriptBind ProcResult ExitCode (procRun c input) (fun (r : ProcResult) => onGate Action (gateResult r) next (fault "{tag} failed: {endText (endOf r)}") (fault "{tag} failed: {endText (endOf r)}"))) (cmdSpec (map textToBytes words) (durationOf 600000000000) 1048576 1048576)
+
+-- A tracked file, relative to the top of its checkout.
+def TreePath : Type 0 := Text
+
+def secretNames : List Text := wordsOf ".env id_rsa id_ed25519"
+
+-- A sandbox can refuse each file or folder with such a name, so no checkout has one. The C tools have the same rule in src/fix/secret.h.
+def isSecret : TreePath -> Bool := fun (path : TreePath) => fold (fun (part : Text) (rest : Bool) => boolOr (boolOr (member part secretNames) (boolOr (textStartsWith ".env." part) (textEq (textSlice part (less (textLen part) 4) (textLen part)) ".pem"))) rest) false (textSplit "/" path)
+
+-- The checks bind.c and request.c in test/fix have the same names.
+def lawIsSecret : Path (Prod (List TreePath) (List TreePath)) ((fun (names : List TreePath) => pair (filter isSecret names) (filter (fun (n : TreePath) => boolNot (isSecret n)) names)) (wordsOf ".env .envrc .env.example env.rs a/b/.env.local a.env x.pem pem.rs id_rsa id_rsa.pub a/id_ed25519 .env.d/x .env/y k.pem/z src/lib.rs xpem")) (pair (wordsOf ".env .env.example a/b/.env.local x.pem id_rsa a/id_ed25519 .env.d/x .env/y k.pem/z") (wordsOf ".envrc env.rs a.env pem.rs id_rsa.pub src/lib.rs xpem")) := refl
+
+-- Git puts a path with a special character between quotes.
+def bareName : Text -> TreePath := fun (row : Text) => boolIf (textStartsWith "\"" row) (textSlice row 1 (less (textLen row) 1)) row
+
+-- The files that a checkout leaves out, from the names in the tree of the revision.
+def leftOutOf : Text -> List TreePath := fun (listing : Text) => filter (fun (row : Text) => isSecret (bareName row)) (textLines listing)
+
+def skippedOf : Text -> List TreePath := fun (listing : Text) => map (fun (row : Text) => textSlice row 2 (textLen row)) (filter (textStartsWith "S ") (textLines listing))
+
+def lawLeftOut : Path (Prod (List TreePath) (List TreePath)) (pair (leftOutOf ".env.example\nsrc/lib.rs\n\"b\\nc/.env\"\n") (skippedOf "S .env.example\nH src/lib.rs\nS \"b\\nc/.env\"\n")) (pair (cons ".env.example" (cons "\"b\\nc/.env\"" nil)) (cons ".env.example" (cons "\"b\\nc/.env\"" nil))) := refl
+
+def namesArgs : Text -> Text -> List Text := fun (tree rev : Text) => gitIn tree (listAppend (wordsOf "ls-tree -r --full-tree --name-only") (cons rev nil))
+
+def sparseArgs : Text -> List Text := fun (tree : Text) => gitIn tree (wordsOf "-c core.ignorecase=false sparse-checkout set --no-cone /* !.env !.env.* !*.pem !id_rsa !id_ed25519")
+
+-- Letter case has an effect in the patterns, as it has in isSecret.
+def thinArgs : Text -> Text -> List Text := fun (tree rev : Text) => gitIn tree (listAppend (wordsOf "-c core.ignorecase=false checkout --quiet --detach") (cons rev nil))
+
+def lawSparseArgs : Path (List (List Text)) (cons (namesArgs "/t" "c0de") (cons (sparseArgs "/t") (cons (thinArgs "/t" "c0de") nil))) (map gitLine (cons "-C /t ls-tree -r --full-tree --name-only c0de" (cons "-C /t -c core.ignorecase=false sparse-checkout set --no-cone /* !.env !.env.* !*.pem !id_rsa !id_ed25519" (cons "-C /t -c core.ignorecase=false checkout --quiet --detach c0de" nil)))) := refl
+
+-- Git reads the names from the input, also a name between quotes.
+def skipArgs : Text -> List Text := fun (tree : Text) => gitIn tree (wordsOf "update-index --skip-worktree --stdin")
+
+def lawSkipArgs : Path (List Text) (skipArgs "/t") (gitLine "-C /t update-index --skip-worktree --stdin") := refl
+
+-- The one list of left out files. A check for files that a gate hid may allow these and no others.
+def leftOut : Text -> Text -> (List TreePath -> Action) -> Action := fun (tree rev : Text) (next : List TreePath -> Action) => must "git ls-tree" (namesArgs tree rev) (fun (listing : Bytes) => next (leftOutOf (lossy listing)))
+
+-- Git must leave out the files of the list and no others.
+def checkOut : Text -> Text -> Action -> Action := fun (tree rev : Text) (next : Action) => leftOut tree rev (fun (gone : List TreePath) => boolIf (isZero (listLen gone)) (quiet "git checkout" (checkoutArgs tree rev) next) (quiet "git sparse-checkout" (sparseArgs tree) (quiet "git checkout" (thinArgs tree rev) (must "git ls-files" (gitIn tree (wordsOf "ls-files -t")) (fun (rows : Bytes) => boolIf (textEq (textJoin "\n" (skippedOf (lossy rows))) (textJoin "\n" gone)) next (fault "git left out other files than {textJoin ", " gone} in {tree}"))))))
+
+def makeTree : Text -> Text -> Text -> Action -> Action := fun (source dest base : Text) (next : Action) => clear (cons dest nil) (quiet "git clone" (cloneArgs source dest) (checkOut dest base next))
+
+def roundDir : Text -> Round -> Text := fun (out : Text) (k : Round) => "{out}/{number k}"
+
+def loadRun : Text -> (Run -> Action) -> Action := fun (out : Text) (next : Run -> Action) => loadText "{out}/run.txt" (fun (t : Text) => option (fault "{out}/run.txt is damaged") next (parseRun t))
+
+def requestWords : Run -> Text -> Round -> List Text := fun (r : Run) (out : Text) (k : Round) => cons "{toolsOf r}/fix-request" (cons "{out}/base" (cons "{out}/paths.txt" (cons "{out}/rank.txt" (cons "{out}/issue.txt" (cons "{roundDir out k}/grants.txt" (cons "{roundDir out k}/feedback.txt" (cons (number k) (cons (number maxRounds) (cons (limitOf r) nil)))))))))
+
+def lawRequestWords : Path (List Text) (requestWords sampleRun "/o" 2) (wordsOf "/t/fix-request /o/base /o/paths.txt /o/rank.txt /o/issue.txt /o/2/grants.txt /o/2/feedback.txt 2 12 60000") := refl
+
+-- A round has its own grants, memory and feedback, so a round that runs again adds nothing twice.
+def openRound : Run -> Text -> Round -> Text -> Memory -> Bytes -> Action -> Action := fun (r : Run) (out : Text) (k : Round) (grants : Text) (memory : Memory) (feedback : Bytes) (next : Action) => (fun (dir : Text) => makeDir dir (save "{dir}/grants.txt" (textToBytes grants) (save "{dir}/kept.txt" (first memory) (save "{dir}/notes.txt" (textToBytes (second memory)) (save "{dir}/feedback.txt" feedback (must "fix-request" (requestWords r out k) (fun (request : Bytes) => save "{dir}/request.txt" request next))))))) (roundDir out k)
+
+def showRequest : Text -> Round -> Action := fun (out : Text) (k : Round) => say "{roundDir out k}/request.txt\n" (exitCodeOf 3)
+
+def takenMark : ExitCode -> Bytes := fun (code : ExitCode) => textToBytes "exit\t{number (exitCodeNat code)}\n"
+
+def completedWith : ExitCode -> Option Bytes -> Bool := fun (code : ExitCode) (mark : Option Bytes) => option false (bytesEq (takenMark code)) mark
+
+-- The last file of a round. A round without it is not taken and can run again.
+def endRound : Text -> Round -> ExitCode -> Action -> Action := fun (out : Text) (k : Round) (code : ExitCode) (next : Action) => save "{roundDir out k}/taken.txt" (takenMark code) next
+
+def lawCompletedWith : Path (List (Prod Bool Bool)) (map (fun (mark : Option Bytes) => pair (completedWith (exitCodeOf 3) mark) (completedWith (exitCodeOf 4) mark)) (cons (some b"exit\t3\n") (cons (some b"exit\t4\n") (cons (some b"exit\t3") (cons (some b"") (cons none nil)))))) (cons (pair true false) (cons (pair false true) (cons (pair false false) (cons (pair false false) (cons (pair false false) nil))))) := refl
+
+-- The next request gets the asked rows of ASKED, the plan rows of PLAN, and the remark.
+def askAgain : Run -> Text -> Round -> Text -> Text -> Remark -> Action := fun (r : Run) (out : Text) (k : Round) (asked plan : Text) (remark : Remark) => loadText "{roundDir out k}/grants.txt" (fun (grants : Text) => load "{roundDir out k}/kept.txt" (fun (kept : Bytes) => loadText "{roundDir out k}/notes.txt" (fun (notes : Text) => option (endRound out k (exitCodeOf 1) (warn "{number maxRounds} rounds are used up and there is no patch" (exitCodeOf 1))) (fun (j : Round) => (fun (memory : Memory) => openRound r out j (mergeGrants grants asked) memory (feedbackOf (feedbackRoom (limitOf r)) remark memory) (endRound out k (exitCodeOf 3) (showRequest out j))) (nextMemory k plan remark (pair kept notes))) (nextRound k))))
+
+-- start
+def goodPath : Text -> Bool := fun (t : Text) => boolAnd (textStartsWith "/" t) (boolNot (boolOr (has "\n" t) (has "\t" t)))
+
+def goodLimit : Text -> Bool := fun (t : Text) => option false (fun (n : Int) => boolAnd (intLt 0 n) (intLt n 1048577)) (textToInt t)
+
+def goodRev : Text -> Bool := fun (t : Text) => boolNot (boolOr (isBlank t) (textStartsWith "-" t))
+
+-- The places of TOOLS, REPO, ISSUE and OUT.
+def pathPlaces : List Nat := cons 0 (cons 1 (cons 3 (cons 4 nil)))
+
+def goodStart : List Text -> Bool := fun (a : List Text) => boolAnd (boolAnd (fold (fun (n : Nat) (rest : Bool) => boolAnd (goodPath (fieldAt a n)) rest) true pathPlaces) (boolOr (textEq (fieldAt a 5) "-") (goodPath (fieldAt a 5)))) (boolAnd (goodRev (fieldAt a 2)) (goodLimit (fieldAt a 6)))
+
+def startsWell : Text -> Bool := fun (line : Text) => goodStart (wordsOf line)
+
+def goodLines : List Text := cons "/t /r HEAD /i /o - 60000" (cons "/t /r HEAD /i /o /g 60000" (cons "/t /r HEAD /i /o - 1" (cons "/t /r HEAD /i /o - 1048576" nil)))
+
+def badLines : List Text := cons "t /r HEAD /i /o - 60000" (cons "/t r HEAD /i /o - 60000" (cons "/t /r --all /i /o - 60000" (cons "/t /r  /i /o - 60000" (cons "/t /r HEAD i /o - 60000" (cons "/t /r HEAD /i o - 60000" (cons "/t /r HEAD /i /o g 60000" (cons "/t /r HEAD /i /o - 0" (cons "/t /r HEAD /i /o - 1048577" (cons "/t /r HEAD /i /o -" (cons "/t /r\tx HEAD /i /o - 60000" (cons "/t /r\nx HEAD /i /o - 60000" nil)))))))))))
+
+def lawGoodStart : Path (Prod (List Bool) (List Bool)) (pair (map startsWell goodLines) (map startsWell badLines)) (pair (map (fun (_ : Text) => true) goodLines) (map (fun (_ : Text) => false) badLines)) := refl
+
+def withGates : Text -> (Bytes -> Action) -> Action := fun (file : Text) (next : Bytes -> Action) => boolIf (textEq file "-") (next b"") (loadText file (fun (t : Text) => option (fault "{file} is not a gates file of at most 8 rows NAME SECONDS [fail=CODES] ARG...") (fun (_ : List Gate) => next (textToBytes t)) (gatesOf t)))
+
+def savedGates : Text -> Text -> Text := fun (out file : Text) => boolIf (textEq file "-") "-" "{out}/gates.txt"
+
+def initStep : Text -> Option (List Text) -> Option (List Text) := fun (x : Text) (acc : Option (List Text)) => option (some noText) (fun (rest : List Text) => some (cons x rest)) acc
+
+def initOf : List Text -> List Text := fun (xs : List Text) => option noText (fun (rest : List Text) => rest) (fold initStep (missing (List Text)) xs)
+
+def parentOf : Text -> Text := fun (path : Text) => "/{textJoin "/" (initOf (filter (fun (part : Text) => boolNot (textEq part "")) (textSplit "/" path)))}"
+
+def lawParentOf : Path (List Text) (map parentOf (cons "/a/b/c" (cons "/a/b/" (cons "/a" (cons "/" nil))))) (cons "/a/b" (cons "/a" (cons "/" (cons "/" nil)))) := refl
+
+-- Submodules. A row is submodule PATH COMMIT filled GITDIR, or submodule PATH COMMIT missing.
+def Link : Type 0 := Prod Text Text
+
+def linkRow : Text -> Link := fun (row : Text) => (fun (f : List Text) => pair (fieldAt f 1) (textSlice (fieldAt f 0) 14 (textLen (fieldAt f 0)))) (textSplit "\t" row)
+
+def linksOf : Text -> List Link := fun (listing : Text) => map linkRow (filter (textStartsWith "160000 commit ") (textLines listing))
+
+def goodModule : Text -> Bool := fun (name : Text) => boolNot (boolOr (isBlank name) (member ".." (textSplit "/" name)))
+
+def nameIn : Text -> Text -> Option Text := fun (path line : Text) => (fun (tail : Text) => (fun (cut : Nat) => (fun (name : Text) => boolIf (boolAnd (boolAnd (textStartsWith "submodule." line) (textEq (textSlice line cut (textLen line)) tail)) (goodModule name)) (some name) (missing Text)) (textSlice line 10 cut)) (toNat (intSub (natToInt (textLen line)) (natToInt (textLen tail))))) ".path {path}"
+
+def moduleName : Text -> Text -> Option Text := fun (config path : Text) => fold (fun (line : Text) (rest : Option Text) => option rest (fun (name : Text) => some name) (nameIn path line)) (missing Text) (textLines config)
+
+def lawModules : Path (Prod (List Link) (List (Option Text))) (pair (linksOf "100644 blob aa\ta.rs\n160000 commit c0de\tlib/x\n040000 tree bb\tlib\n") (map (moduleName "submodule.a.b.path lib/x\nsubmodule.../e.path lib/y\nsubmodule..path lib/v\n") (cons "lib/x" (cons "x" (cons "lib/y" (cons "lib/v" (cons "lib/z" nil))))))) (pair (cons (pair "lib/x" "c0de") nil) (cons (some "a.b") (cons none (cons none (cons none (cons none nil)))))) := refl
+
+def moduleRow : Text -> Text -> Link -> (Text -> Action) -> Text -> Action := fun (store config : Text) (link : Link) (rest : Text -> Action) (acc : Text) => (fun (head : Text) => option (rest "{acc}{head}\tmissing\n") (fun (name : Text) => runTool "git cat-file" (gitIn "{store}/modules/{name}" (cons "cat-file" (cons "-e" (cons "{second link}^\{commit}" nil)))) (fun (code : Nat) (_ _ : Bytes) => rest (boolIf (isZero code) "{acc}{head}\tfilled\t{store}/modules/{name}\n" "{acc}{head}\tmissing\n"))) (moduleName config (first link))) "submodule\t{first link}\t{second link}"
+
+-- Find the submodules of the base revision in the local store of the repository.
+def findModules : Run -> Text -> (Text -> Action) -> Action := fun (r : Run) (out : Text) (next : Text -> Action) => must "git ls-tree" (gitIn "{out}/base" (cons "ls-tree" (cons "-r" (cons "--full-tree" (cons (baseOf r) nil))))) (fun (listing : Bytes) => runTool "git config" (gitIn "{out}/base" (cons "config" (cons "--blob" (cons "{baseOf r}:.gitmodules" (cons "--get-regexp" (cons "^submodule[.].*[.]path$" nil)))))) (fun (_ : Nat) (config _ : Bytes) => fold (moduleRow (storeOf r) (lossy config)) next (linksOf (lossy listing)) ""))
+
+def isFilled : Text -> Bool := fun (row : Text) => textEq (fieldAt (textSplit "\t" row) 3) "filled"
+
+def moduleEvidence : Text -> Text := fun (row : Text) => (fun (f : List Text) => "submodule\t{fieldAt f 1}\t{fieldAt f 2}\t{fieldAt f 3}") (textSplit "\t" row)
+
+def loadModules : Text -> (List Text -> Action) -> Action := fun (out : Text) (next : List Text -> Action) => loadText "{out}/submodules.txt" (fun (t : Text) => next (rowsOf "submodule" t))
+
+def fillModule : Text -> Text -> Action -> Action := fun (tree row : Text) (next : Action) => (fun (f : List Text) => (fun (dest : Text) => boolIf (isFilled row) (quiet "git clone" (cloneArgs (fieldAt f 4) dest) (checkOut dest (fieldAt f 2) next)) next) "{tree}/{fieldAt f 1}") (textSplit "\t" row)
+
+def fillModules : Text -> List Text -> Action -> Action := fun (tree : Text) (mods : List Text) (next : Action) => fold (fillModule tree) next mods
+
+-- A checkout in a gate tree: the start of its names in the evidence, its directory, and its revision.
+def Root : Type 0 := Prod Text (Prod Text Text)
+
+def moduleRoot : Text -> Text -> Root := fun (tree row : Text) => (fun (f : List Text) => pair "{fieldAt f 1}/" (pair "{tree}/{fieldAt f 1}" (fieldAt f 2))) (textSplit "\t" row)
+
+def rootsOf : Text -> Text -> List Text -> List Root := fun (tree rev : Text) (mods : List Text) => cons (pair "" (pair tree rev)) (map (moduleRoot tree) (filter isFilled mods))
+
+def sampleModules : List Text := cons "submodule\tlib/x\tc0de\tfilled\t/r/.git/modules/x" (cons "submodule\tlib/y\tbeef\tmissing" nil)
+
+def lawRoots : Path (Prod (List Root) (List Text)) (pair (rootsOf "/o/t" "ba5e" sampleModules) (map moduleEvidence sampleModules)) (pair (cons (pair "" (pair "/o/t" "ba5e")) (cons (pair "lib/x/" (pair "/o/t/lib/x" "c0de")) nil)) (cons "submodule\tlib/x\tc0de\tfilled" (cons "submodule\tlib/y\tbeef\tmissing" nil))) := refl
+
+def fillRun : Run -> Text -> Bytes -> Bytes -> Action := fun (r : Run) (out : Text) (issue gates : Bytes) => must "git ls-files" (gitIn "{out}/base" (cons "ls-files" nil)) (fun (paths : Bytes) => save "{out}/paths.txt" paths (save "{out}/issue.txt" issue (save "{out}/gates.txt" gates (must "fix-locate" (cons "{toolsOf r}/fix-locate" (cons "{out}/base" (cons "{out}/paths.txt" (cons "{out}/issue.txt" nil)))) (fun (rank : Bytes) => save "{out}/rank.txt" rank (findModules r out (fun (mods : Text) => save "{out}/submodules.txt" (textToBytes mods) (save "{out}/run.txt" (textToBytes (runText r)) (openRound r out 1 "" noMemory b"" (showRequest out 1))))))))))
+
+def startWith : Text -> List Text -> Action := fun (store : Text) (a : List Text) => (fun (tools repo rev issueFile out gates limit : Text) => load issueFile (fun (issue : Bytes) => withGates gates (fun (gateRows : Bytes) => must "git rev-parse" (gitIn repo (cons "rev-parse" (cons "--verify" (cons "{rev}^\{commit}" nil)))) (fun (commit : Bytes) => (fun (base : Text) => quiet "mkdir -p" (cons "/bin/mkdir" (cons "-p" (cons (parentOf out) nil))) (makeDir out (makeTree repo "{out}/base" base (fillRun (runOf tools base (savedGates out gates) limit store (stamp gateRows)) out issue gateRows)))) (textTrim (lossy commit)))))) (fieldAt a 0) (fieldAt a 1) (fieldAt a 2) (fieldAt a 3) (fieldAt a 4) (fieldAt a 5) (fieldAt a 6)
+
+def startRun : List Text -> Action := fun (a : List Text) => must "git rev-parse" (gitIn (fieldAt a 1) (wordsOf "rev-parse --path-format=absolute --git-common-dir")) (fun (store : Bytes) => startWith (textTrim (lossy store)) a)
+
+def startUse : Text := "start TOOLS REPO REV ISSUE OUT GATES LIMIT, with absolute paths and a limit of 1 to 1048576 bytes"
+
+def startChecked : List Text -> Action := fun (a : List Text) => boolIf (goodStart a) (startRun a) (fault "use: {startUse}")
+
+-- Gates. The base results are computed once, in their own clone. A tree is made immediately before its gates run,
+-- because a build tool can compare file times with the records of an older run.
+def Ran : Type 0 := Prod Text (Prod (Prod GateResult GateEnd) (Prod (List Text) Bytes))
+
+def ranName : Ran -> Text := fun (r : Ran) => first r
+
+def ranResult : Ran -> GateResult := fun (r : Ran) => first (first (second r))
+
+def ranEnd : Ran -> GateEnd := fun (r : Ran) => second (first (second r))
+
+def ranChanged : Ran -> List Text := fun (r : Ran) => first (second (second r))
+
+def ranTail : Ran -> Bytes := fun (r : Ran) => second (second (second r))
+
+def gateOutput : ProcResult -> Bytes := fun (r : ProcResult) => fold (fun (_ : Nat) (out err : Bytes) => bytesConcat out err) (fun (_ : Nat) (out err : Bytes) => bytesConcat out (bytesConcat err b"\nstopped by a signal\n")) (fun (_ : FsErr) => b"the gate did not start\n") (fun (out err : Bytes) => bytesConcat out (bytesConcat err b"\nstopped at the time limit\n")) b"the gate wrote more than 16 MiB\n" r
+
+def gateSpec : Text -> Text -> Gate -> Option CmdSpec := fun (out tree : Text) (g : Gate) => bind (fsPath (textToBytes tree)) (fun (cwd : FsPath) => bind (cmdSpec (map (fun (w : Text) => textToBytes (fillPlaces out tree w)) (gateWords g)) (durationOfNanos (toNat (intMul (natToInt (gateSeconds g)) 1000000000))) 16777216 16777216) (cmdWithCwd cwd))
+
+-- The patched tree is a commit on the base commit, so a gate that resets to HEAD or needs a clean work tree
+-- gets the patched source.
+def patchCommitArgs : Text -> Text -> Text -> List Text := fun (dir base tree : Text) => gitIn dir (listAppend (wordsOf "-c user.name=repair-lang -c user.email=repair-lang@localhost commit-tree -m patch -p") (cons base (cons tree nil)))
+
+def headArgs : Text -> Text -> List Text := fun (dir rev : Text) => gitIn dir (listAppend (wordsOf "update-ref --no-deref HEAD") (cons rev nil))
+
+def withCommit : Text -> Text -> Text -> (Text -> Action) -> Action := fun (dir base tree : Text) (next : Text -> Action) => must "git commit-tree" (patchCommitArgs dir base tree) (fun (raw : Bytes) => (fun (commit : Text) => quiet "git update-ref" (headArgs dir commit) (next commit)) (textTrim (lossy raw)))
+
+-- Git clears the skip bit of a left out file when a gate makes a file with its name, so git diff gets these names too.
+def leftOutSpec : TreePath -> Text := fun (path : TreePath) => ":(top,exclude,literal){path}"
+
+def changedHere : List Text -> Text -> Text -> List TreePath -> List Text := fun (form : List Text) (dir rev : Text) (gone : List TreePath) => listAppend (changedArgs form dir rev) (map leftOutSpec gone)
+
+def nameLines : Bytes -> List Text := fun (raw : Bytes) => filter (fun (l : Text) => boolNot (isBlank l)) (textLines (lossy raw))
+
+def lawPatchCommit : Path (List (List Text)) (cons (patchCommitArgs "/o/1/again" "c0de" "7ree") (cons (headArgs "/o/1/again" "beef") nil)) (map gitLine (cons "-C /o/1/again -c user.name=repair-lang -c user.email=repair-lang@localhost commit-tree -m patch -p c0de 7ree" (cons "-C /o/1/again update-ref --no-deref HEAD beef" nil))) := refl
+
+def lawChangedHere : Path (List (List Text)) (map (changedHere (cons "-z" nil) "/o/1/again" "c0de") (cons noText (cons (wordsOf ".env a/.env.test") nil))) (map gitLine (cons "-C /o/1/again -c core.quotepath=on diff --name-only --no-renames --no-ext-diff --no-textconv --ignore-submodules=all -z c0de --" (cons "-C /o/1/again -c core.quotepath=on diff --name-only --no-renames --no-ext-diff --no-textconv --ignore-submodules=all -z c0de -- :(top,exclude,literal).env :(top,exclude,literal)a/.env.test" nil))) := refl
+
+-- A gate can set index flags that hide a changed file from git diff, or stop and leave the lock of the index.
+-- The new index has the skip bit for the left out files and for no other file.
+-- HEAD goes back to the revision too, because a gate can move it.
+def freshIndex : Text -> Text -> (List TreePath -> Action) -> Action := fun (dir rev : Text) (next : List TreePath -> Action) => clear (cons "{dir}/.git/index.lock" (cons "{dir}/.git/HEAD.lock" nil)) (quiet "git update-ref" (headArgs dir rev) (quiet "git read-tree" (readArgs dir rev) (leftOut dir rev (fun (gone : List TreePath) => boolIf (isZero (listLen gone)) (next gone) (feed "git update-index" (skipArgs dir) (textToBytes (textJoin "\n" (listAppend gone (cons "" nil)))) (next gone))))))
+
+-- Name the tracked files that the gate changed in one checkout, and put back only these files.
+def restoreRoot : Root -> (List Text -> Action) -> List Text -> Action := fun (root : Root) (rest : List Text -> Action) (acc : List Text) => (fun (head dir rev : Text) => freshIndex dir rev (fun (gone : List TreePath) => must "git diff" (changedHere noText dir rev gone) (fun (names : Bytes) => boolIf (isZero (bytesLen names)) (rest acc) (must "git diff" (changedHere (cons "-z" nil) dir rev gone) (fun (raw : Bytes) => feed "git checkout" (restoreArgs dir rev) raw (rest (listAppend acc (map (fun (name : Text) => "{head}{name}") (nameLines names))))))))) (first root) (first (second root)) (second (second root))
+
+def restoreRoots : List Root -> (List Text -> Action) -> Action := fun (roots : List Root) (next : List Text -> Action) => fold restoreRoot next roots noText
+
+def runGate : Text -> Text -> Text -> List Root -> Gate -> (Ran -> Action) -> Action := fun (out tree prefix : Text) (roots : List Root) (g : Gate) (next : Ran -> Action) => (fun (ended : GateEnd -> Bytes -> Action) => option (ended endNoStart b"the gate did not start\n") (fun (c : CmdSpec) => scriptBind ProcResult ExitCode (procRun c b"") (fun (r : ProcResult) => ended (endOf r) (gateOutput r))) (gateSpec out tree g)) (fun (e : GateEnd) (output : Bytes) => save "{prefix}{gateName g}.txt" output (restoreRoots roots (fun (changed : List Text) => next (pair (gateName g) (pair (pair (resultOfEnd (gateFails g) e) e) (pair changed (lastBytes output)))))))
+
+def gateLoop : Text -> Text -> Text -> List Root -> Gate -> (List Ran -> Action) -> List Ran -> Action := fun (out tree prefix : Text) (roots : List Root) (g : Gate) (rest : List Ran -> Action) (acc : List Ran) => runGate out tree prefix roots g (fun (r : Ran) => rest (listAppend acc (cons r nil)))
+
+def runGates : Text -> Text -> Text -> List Root -> List Gate -> (List Ran -> Action) -> Action := fun (out tree prefix : Text) (roots : List Root) (gs : List Gate) (next : List Ran -> Action) => fold (gateLoop out tree prefix roots) next gs nil
+
+-- A base row is NAME RESULT END, then each tracked file that the gate changed.
+def ranRow : Ran -> Text := fun (r : Ran) => textJoin "\t" (cons (ranName r) (cons (resultText (ranResult r)) (cons (endText (ranEnd r)) (ranChanged r))))
+
+-- A base row without a result says nothing about the source. It is not reused: the gates run again.
+def isNone : GateResult -> Bool := fun (r : GateResult) => onGate Bool r false false true
+
+def rowResult : Text -> GateResult := fun (row : Text) => resultOf (fieldAt (textSplit "\t" row) 0)
+
+def openGates : Text -> List Gate -> List Gate := fun (table : Text) (gs : List Gate) => filter (fun (g : Gate) => isNone (option gateNone rowResult (rowValue (gateName g) table))) gs
+
+-- A gate can need the output of an earlier gate, as on the patched source. So one open gate runs all the gates again, in order.
+def gatesToRun : Text -> List Gate -> List Gate := fun (table : Text) (gs : List Gate) => (fun (open : List Gate) => boolIf (isZero (listLen open)) open gs) (openGates table gs)
+
+def sampleGate : Text -> Gate := fun (name : Text) => pair name (pair 5 (pair usualFails (cons "/bin/a" nil)))
+
+def lawOpenGates : Path (List Gate) (openGates "check\tpass\texit 0\ta.rs\nslow\tnone\texit 97\ntest\tfail\texit 1\n" (map sampleGate (wordsOf "check slow new test"))) (map sampleGate (wordsOf "slow new")) := refl
+
+def lawGatesToRun : Path (List (List Gate)) (map (fun (table : Text) => gatesToRun table (map sampleGate (wordsOf "check slow"))) (cons "check\tpass\texit 0\nslow\tfail\texit 1\n" (cons "check\tpass\texit 0\nslow\tnone\texit 97\n" (cons "check\tnone\ttime limit\nslow\tpass\texit 0\n" (cons "" nil))))) (cons nil (cons (map sampleGate (wordsOf "check slow")) (cons (map sampleGate (wordsOf "check slow")) (cons (map sampleGate (wordsOf "check slow")) nil)))) := refl
+
+def baseTable : Run -> Text -> List Text -> List Gate -> (Text -> Action) -> Action := fun (r : Run) (out : Text) (mods : List Text) (gs : List Gate) (next : Text -> Action) => (fun (go : Text -> Action) => present "{out}/gates-base.txt" (fun (saved : Bool) => boolIf saved (loadText "{out}/gates-base.txt" go) (go ""))) (fun (old : Text) => (fun (tree : Text) (todo : List Gate) => boolIf (isZero (listLen todo)) (next old) (makeTree "{out}/base" tree (baseOf r) (fillModules tree mods (runGates out tree "{out}/gate-base-" (rootsOf tree (baseOf r) mods) todo (fun (rs : List Ran) => (fun (table : Text) => save "{out}/gates-base.txt" (textToBytes table) (next table)) (linesText (map ranRow rs))))))) "{out}/gate-base" (gatesToRun old gs))
+
+def baseFields : Text -> Text -> List Text := fun (table name : Text) => textSplit "\t" (option "none\tno result" (fun (t : Text) => t) (rowValue name table))
+
+def ranVerdict : Text -> Ran -> GateVerdict := fun (table : Text) (r : Ran) => gateVerdict (resultOf (fieldAt (baseFields table (ranName r)) 0)) (ranResult r)
+
+def verdictRow : Text -> Ran -> Text := fun (table : Text) (r : Ran) => "{ranName r}\t{verdictText (ranVerdict table r)}"
+
+-- An evidence row: the verdict, how the base and the patched run ended, and the saved output of each run.
+def gateRow : Text -> Round -> Ran -> Text := fun (table : Text) (k : Round) (r : Ran) => "gate\t{verdictRow table r}\t{fieldAt (baseFields table (ranName r)) 1}\t{endText (ranEnd r)}\tgate-base-{ranName r}.txt\t{number k}/gate-{ranName r}.txt"
+
+def changedRows : Text -> Ran -> List Text := fun (table : Text) (r : Ran) => map (fun (path : Text) => "gate-changed\t{ranName r}\t{path}") (uniqueRows (listAppend (dropText 2 (baseFields table (ranName r))) (ranChanged r)))
+
+-- A file that only the base run changed has a row too.
+def lawChangedRows : Path (List (List Text)) (map (fun (table : Text) => changedRows table (pair "check" (pair (pair gatePass (endExit 0)) (pair (cons "a.rs" nil) b"")))) (cons "check\tpass\texit 0\tc.rs\n" (cons "check\tpass\texit 0\ta.rs\n" (cons "" nil)))) (cons (cons "gate-changed\tcheck\tc.rs" (cons "gate-changed\tcheck\ta.rs" nil)) (cons (cons "gate-changed\tcheck\ta.rs" nil) (cons (cons "gate-changed\tcheck\ta.rs" nil) nil))) := refl
+
+def gateRows : Text -> Round -> List Ran -> List Text := fun (table : Text) (k : Round) (rs : List Ran) => listAppend (map (gateRow table k) rs) (fold (fun (r : Ran) (rest : List Text) => listAppend (changedRows table r) rest) noText rs)
+
+def sampleRan : List Ran := cons (pair "check" (pair (pair gatePass (endExit 0)) (pair (cons "a.rs" (cons "b.rs" nil)) b""))) (cons (pair "test" (pair (pair gateFail (endExit 1)) (pair nil b""))) (cons (pair "slow" (pair (pair gateNone endTime) (pair nil b""))) (cons (pair "new" (pair (pair gatePass (endExit 0)) (pair nil b""))) nil)))
+
+def sampleTable : Text := "check\tpass\texit 0\ta.rs\ntest\tpass\texit 0\nslow\tpass\texit 0\n"
+
+def lawGateRows : Path (Prod (List Text) (List Text)) (pair (gateRows sampleTable 2 sampleRan) (map ranRow sampleRan)) (pair (cons "gate\tcheck\tkept\texit 0\texit 0\tgate-base-check.txt\t2/gate-check.txt" (cons "gate\ttest\tbroken\texit 0\texit 1\tgate-base-test.txt\t2/gate-test.txt" (cons "gate\tslow\tunresolved\texit 0\ttime limit\tgate-base-slow.txt\t2/gate-slow.txt" (cons "gate\tnew\tunresolved\tno result\texit 0\tgate-base-new.txt\t2/gate-new.txt" (cons "gate-changed\tcheck\ta.rs" (cons "gate-changed\tcheck\tb.rs" nil)))))) (cons "check\tpass\texit 0\ta.rs\tb.rs" (cons "test\tfail\texit 1" (cons "slow\tnone\ttime limit" (cons "new\tpass\texit 0" nil))))) := refl
+
+-- A gate that passes after it changed a file of the patch did not test the patch, so its result says nothing.
+-- The names have the form of ranChanged.
+def meets : List Text -> List Text -> Bool := fun (xs ys : List Text) => boolNot (isZero (listLen (filter (fun (x : Text) => boolNot (isZero (listLen (filter (textEq x) ys)))) xs)))
+
+def offPatch : List Text -> Ran -> Ran := fun (names : List Text) (r : Ran) => boolIf (meets (ranChanged r) names) (pair (ranName r) (pair (pair (onGate GateResult (ranResult r) gateNone gateFail gateNone) (ranEnd r)) (pair (ranChanged r) (ranTail r)))) r
+
+def lawOffPatch : Path (List (List GateResult)) (map (fun (names : List Text) => map (fun (r : Ran) => ranResult (offPatch names r)) (cons (pair "fmt" (pair (pair gateFail (endExit 1)) (pair (cons "b.rs" nil) b""))) sampleRan)) (cons (cons "b.rs" nil) (cons (cons "c.rs" nil) nil))) (cons (cons gateFail (cons gateNone (cons gateFail (cons gateNone (cons gatePass nil))))) (cons (cons gateFail (cons gatePass (cons gateFail (cons gateNone (cons gatePass nil))))) nil)) := refl
+
+-- The name of a broken gate, and as much of the end of its output as the room has.
+def brokenText : Room -> Ran -> Bytes -> Bytes := fun (room : Room) (r : Ran) (rest : Bytes) => (fun (head : Bytes) => bytesConcat head (bytesConcat (tailBytes (less (less room (bytesLen head)) 1) (ranTail r)) (bytesConcat b"\n" rest))) (textToBytes "The gate {ranName r} passed before the edits, but it {endPhrase (ranEnd r)} with them. The last part of its output:\n")
+
+def brokenTexts : Text -> Room -> List Ran -> Bytes := fun (table : Text) (room : Room) (rs : List Ran) => (fun (broken : List Ran) => fold (brokenText (partOf room (listLen broken))) b"" broken) (filter (fun (r : Ran) => isBroken (ranVerdict table r)) rs)
+
+def brokenRound : Round -> Text -> Room -> List Ran -> Bytes := fun (k : Round) (table : Text) (room : Room) (rs : List Ran) => (fun (head : Bytes) => bytesConcat head (brokenTexts table (less room (bytesLen head)) rs)) (textToBytes "Round {number k}: the edits were applied, but they break a gate. They are not kept. Give all edits again.\n")
+
+def lawBrokenText : Path Bytes (brokenTexts sampleTable 900 sampleRan) b"The gate test passed before the edits, but it fails with exit 1 with them. The last part of its output:\n\n" := refl
+
+def failedRan : Text -> Ran := fun (name : Text) => pair name (pair (pair gateFail (endExit 1)) (pair nil b"a log with the failure"))
+
+-- One broken gate has all the room. Two broken gates share it, and each one keeps its name and the end of its log.
+def lawBrokenTexts : Path (List Bytes) (map (fun (names : Text) => brokenTexts "one\tpass\texit 0\ntwo\tpass\texit 0\n" 222 (map failedRan (wordsOf names))) (cons "one" (cons "one two" nil))) (cons b"The gate one passed before the edits, but it fails with exit 1 with them. The last part of its output:\na log with the failure\n" (cons b"The gate one passed before the edits, but it fails with exit 1 with them. The last part of its output:\nfailure\nThe gate two passed before the edits, but it fails with exit 1 with them. The last part of its output:\nfailure\n" nil)) := refl
+
+-- Gates run code of the model. The files of the run must be the same after them.
+def Seen : Type 0 := Prod Text (Option Bytes)
+
+def sameState : Option Bytes -> Option Bytes -> Bool := fun (a b : Option Bytes) => option (option true (fun (_ : Bytes) => false) b) (fun (x : Bytes) => option false (bytesEq x) b) a
+
+def lawSameState : Path (List Bool) (map (sameState (some b"a")) (cons (some b"a") (cons (some b"b") (cons none nil)))) (cons true (cons false (cons false nil))) := refl
+
+def lawSameAbsent : Path (List Bool) (map (sameState (missing Bytes)) (cons (some b"a") (cons none nil))) (cons false (cons true nil)) := refl
+
+def runFiles : List Text := wordsOf "run.txt gates.txt gates-base.txt issue.txt paths.txt rank.txt submodules.txt patch.diff unverified.diff evidence.txt"
+
+def roundFiles : List Text := wordsOf "grants.txt kept.txt notes.txt feedback.txt request.txt answer.txt plan.txt patch.diff verdicts.txt taken.txt"
+
+def guarded : Text -> Round -> List Text := fun (out : Text) (k : Round) => fold (fun (i : Round) (rest : List Text) => listAppend (map (fun (name : Text) => "{roundDir out i}/{name}") roundFiles) rest) (map (fun (name : Text) => "{out}/{name}") runFiles) (roundsTo k)
+
+def lawGuarded : Path (List Text) (guarded "/o" 2) (wordsOf "/o/1/grants.txt /o/1/kept.txt /o/1/notes.txt /o/1/feedback.txt /o/1/request.txt /o/1/answer.txt /o/1/plan.txt /o/1/patch.diff /o/1/verdicts.txt /o/1/taken.txt /o/2/grants.txt /o/2/kept.txt /o/2/notes.txt /o/2/feedback.txt /o/2/request.txt /o/2/answer.txt /o/2/plan.txt /o/2/patch.diff /o/2/verdicts.txt /o/2/taken.txt /o/run.txt /o/gates.txt /o/gates-base.txt /o/issue.txt /o/paths.txt /o/rank.txt /o/submodules.txt /o/patch.diff /o/unverified.diff /o/evidence.txt") := refl
+
+-- A file of OUT that a gate must not change.
+def GuardedFile : Type 0 := Text
+
+-- The driver itself writes gates-base.txt when the base gates have ended, so that file is not compared after them.
+def guardedBase : Text -> Round -> List GuardedFile := fun (out : Text) (k : Round) => filter (fun (name : GuardedFile) => boolNot (textEq name "{out}/gates-base.txt")) (guarded out k)
+
+def lawGuardedBase : Path (List GuardedFile) (guardedBase "/o" 1) (wordsOf "/o/1/grants.txt /o/1/kept.txt /o/1/notes.txt /o/1/feedback.txt /o/1/request.txt /o/1/answer.txt /o/1/plan.txt /o/1/patch.diff /o/1/verdicts.txt /o/1/taken.txt /o/run.txt /o/gates.txt /o/issue.txt /o/paths.txt /o/rank.txt /o/submodules.txt /o/patch.diff /o/unverified.diff /o/evidence.txt") := refl
+
+def peek : Text -> (Option Bytes -> Action) -> Action := fun (name : Text) (next : Option Bytes -> Action) => withPath name (fun (p : FsPath) => scriptBind (Capped FsErr Bytes) ExitCode (fsRead p 33554432) (fun (c : Capped FsErr Bytes) => fold (fun (b : Bytes) => next (some b)) (fault "{name} is over 32 MiB") (fun (_ : FsErr) => next (missing Bytes)) c))
+
+def seeFile : Text -> (List Seen -> Action) -> List Seen -> Action := fun (name : Text) (rest : List Seen -> Action) (acc : List Seen) => peek name (fun (found : Option Bytes) => rest (cons (pair name found) acc))
+
+def seeFiles : List Text -> (List Seen -> Action) -> Action := fun (names : List Text) (next : List Seen -> Action) => fold seeFile next names nil
+
+def putBack : Seen -> Action -> Action := fun (s : Seen) (next : Action) => option (clear (cons (first s) nil) next) (fun (b : Bytes) => save (first s) b next) (second s)
+
+-- Put back each file that is not the same, then name all of them.
+def unchangedFile : Seen -> (List Text -> Action) -> List Text -> Action := fun (s : Seen) (rest : List Text -> Action) (acc : List Text) => peek (first s) (fun (found : Option Bytes) => boolIf (sameState (second s) found) (rest acc) (putBack s (rest (cons (first s) acc))))
+
+-- onChange runs before the message, for what must also go when a file was not the same.
+def putAllBack : (Action -> Action) -> List Seen -> Action -> Action := fun (onChange : Action -> Action) (seen : List Seen) (next : Action) => fold unchangedFile (fun (names : List Text) => boolIf (isZero (listLen names)) next (onChange (fault "a gate changed {textJoin ", " names}. The old content is back, and the round is not taken"))) seen noText
+
+def unchangedFiles : List Seen -> Action -> Action := putAllBack (fun (a : Action) => a)
+
+def cleanBase : Run -> Text -> Bool := fun (r : Run) (status : Text) => textEq status "# branch.oid {baseOf r}\n# branch.head (detached)\n"
+
+def lawCleanBase : Path (List Bool) (map (cleanBase sampleRun) (cons "# branch.oid c0de\n# branch.head (detached)\n" (cons "# branch.oid beef\n# branch.head (detached)\n" (cons "# branch.oid c0de\n# branch.head (detached)\n? a\n" (cons "" nil))))) (cons true (cons false (cons false (cons false nil)))) := refl
+
+-- A file that git status names in the base.
+def ChangedPath : Type 0 := Text
+
+-- The start of a status row, and the number of fields before its path.
+def RowKind : Type 0 := Prod Text Nat
+
+def rowKinds : List RowKind := cons (pair "1 " 8) (cons (pair "2 " 9) (cons (pair "u " 10) (cons (pair "? " 1) nil)))
+
+def afterSpace : Text -> Text := fun (t : Text) => option "" (fun (n : Nat) => textSlice t (toNat (intAdd (natToInt n) 1)) (textLen t)) (textFind " " t)
+
+def rowPath : Text -> Option ChangedPath := fun (row : Text) => fold (fun (k : RowKind) (rest : Option ChangedPath) => boolIf (textStartsWith (first k) row) (some (fieldAt (textSplit "\t" (fold afterSpace row (second k))) 0)) rest) (missing ChangedPath) rowKinds
+
+def dirtyPaths : Text -> List ChangedPath := fun (status : Text) => fold (fun (row : Text) (rest : List ChangedPath) => option rest (fun (p : ChangedPath) => cons p rest) (rowPath row)) noText (textLines status)
+
+def dirtyText : Text -> Text := fun (status : Text) => (fun (names : List ChangedPath) => boolIf (isZero (listLen names)) "moved HEAD" "changed {textJoin ", " names}") (dirtyPaths status)
+
+def lawRowPath : Path (List (Option ChangedPath)) (map rowPath (cons "1 .M N... 100644 100644 100644 aa bb src/a b.rs" (cons "2 R. N... 100644 100644 100644 aa bb R100 new.rs\told.rs" (cons "u UU N... 100644 100644 100644 100644 aa bb cc u.rs" (cons "? d/" (cons "# branch.oid c0de" nil)))))) (cons (some "src/a b.rs") (cons (some "new.rs") (cons (some "u.rs") (cons (some "d/") (cons none nil))))) := refl
+
+def lawDirtyText : Path (List Text) (map dirtyText (cons "# branch.oid c0de\n# branch.head (detached)\n1 .M N... 100644 100644 100644 aa bb src/lib.rs\n? a\n" (cons "# branch.oid beef\n# branch.head (detached)\n" nil))) (cons "changed src/lib.rs, a" (cons "moved HEAD" nil)) := refl
+
+def atBase : Run -> Text -> Action -> Action := fun (r : Run) (out : Text) (next : Action) => must "git status" (gitIn "{out}/base" (wordsOf "status --porcelain=v2 --branch --untracked-files=normal")) (fun (status : Bytes) => boolIf (cleanBase r (lossy status)) next (fault "{out}/base is not a clean checkout of {baseOf r}: a gate or a person {dirtyText (lossy status)}"))
+
+-- take
+def takenWords : Run -> Text -> Text -> Text -> Text -> List Text := fun (r : Run) (out verb tree answer : Text) => cons "{toolsOf r}/fix-bind" (cons verb (cons tree (cons "{out}/paths.txt" (cons answer nil))))
+
+-- Requests that are all granted already get a line of their own in the next request only.
+def grantReads : Run -> Text -> Round -> Text -> Action := fun (r : Run) (out : Text) (k : Round) (plan : Text) => loadText "{roundDir out k}/grants.txt" (fun (grants : Text) => askAgain r out k plan plan (readRemark k grants plan))
+
+def reportRefusal : Run -> Text -> Round -> Text -> Action := fun (r : Run) (out : Text) (k : Round) (plan : Text) => load "{roundDir out k}/answer.txt" (fun (answer : Bytes) => askAgain r out k "" plan (refusalRemark k answer plan))
+
+def roundRows : Text -> Round -> (Text -> Action) -> Text -> Action := fun (out : Text) (i : Round) (rest : Text -> Action) (acc : Text) => load "{roundDir out i}/request.txt" (fun (q : Bytes) => load "{roundDir out i}/answer.txt" (fun (a : Bytes) => rest "{acc}request\t{number i}\t{stamp q}\nanswer\t{number i}\t{stamp a}\n"))
+
+def withRounds : Text -> Round -> (Text -> Action) -> Action := fun (out : Text) (k : Round) (next : Text -> Action) => fold (roundRows out) next (roundsTo k) ""
+
+-- The facts of an accepted patch: plan text, patch bytes and tree name.
+def Built : Type 0 := Prod Bytes (Prod Bytes Text)
+
+def builtPlan : Built -> Bytes := fun (b : Built) => first b
+
+def builtPatch : Built -> Bytes := fun (b : Built) => first (second b)
+
+def builtTree : Built -> Text := fun (b : Built) => second (second b)
+
+-- A check shows only what it ran, so the requirement always stays unresolved here.
+def evidenceText : Run -> Bytes -> Text -> Built -> List Text -> Text := fun (r : Run) (issue : Bytes) (rounds : Text) (b : Built) (gates : List Text) => "base\t{baseOf r}\nissue\t{stamp issue}\n{rounds}plan\t{stamp (builtPlan b)}\npatch\t{stamp (builtPatch b)}\ntree\t{builtTree b}\n{linesText gates}origin\tmodel\nrequirement\tunresolved\n"
+
+def leftOutRow : TreePath -> Text := fun (path : TreePath) => "leftout\t{path}"
+
+def leftOutText : List TreePath -> Text := fun (gone : List TreePath) => boolIf (isZero (listLen gone)) "" "The gates ran without these files: {textJoin ", " gone}\n"
+
+def lawLeftOutText : Path (Prod (List Text) (List Text)) (pair (map leftOutText (cons noText (cons (wordsOf ".env a/.env.test") nil))) (map leftOutRow (wordsOf ".env a/.env.test"))) (pair (cons "" (cons "The gates ran without these files: .env, a/.env.test\n" nil)) (cons "leftout\t.env" (cons "leftout\ta/.env.test" nil))) := refl
+
+def leftOutRoot : Root -> (List TreePath -> Action) -> List TreePath -> Action := fun (root : Root) (rest : List TreePath -> Action) (acc : List TreePath) => leftOut (first (second root)) (second (second root)) (fun (gone : List TreePath) => rest (listAppend acc (map (fun (path : TreePath) => "{first root}{path}") gone)))
+
+-- The files that the gate trees of a round do not have, also in the submodules.
+def withLeftOut : Run -> Text -> Round -> (List TreePath -> Action) -> Action := fun (r : Run) (out : Text) (k : Round) (next : List TreePath -> Action) => loadModules out (fun (mods : List Text) => fold leftOutRoot next (rootsOf "{roundDir out k}/again" (baseOf r) mods) noText)
+
+def finish : Run -> Text -> Round -> Built -> List OwnScript -> List Text -> Text -> ExitCode -> Action := fun (r : Run) (out : Text) (k : Round) (b : Built) (own : List OwnScript) (rows : List Text) (name : Text) (code : ExitCode) => load "{out}/issue.txt" (fun (issue : Bytes) => withRounds out k (fun (rounds : Text) => withLeftOut r out k (fun (gone : List TreePath) => save "{out}/evidence.txt" (textToBytes (evidenceText r issue rounds b (listAppend (map leftOutRow gone) rows))) (save "{out}/{name}" (builtPatch b) (endRound out k code (say "{out}/{name}\n{leftOutText gone}{compareText (testsOf (lossy (builtPlan b)))}{scriptText own}" code))))))
+
+def settle : Run -> Text -> Round -> Built -> List OwnScript -> Text -> List Text -> List Ran -> Action := fun (r : Run) (out : Text) (k : Round) (b : Built) (own : List OwnScript) (table : Text) (mods : List Text) (rs : List Ran) => (fun (tests : List TestPath) => (fun (o : Outcome) (rows : List Text) => save "{roundDir out k}/verdicts.txt" (textToBytes (linesText (map (verdictRow table) rs))) (onOutcome Action o (askAgain r out k "" (lossy (builtPlan b)) (stays (brokenRound k table (gateRoom (limitOf r)) rs))) (finish r out k b own rows "patch.diff" (exitOf o)) (finish r out k b own rows "unverified.diff" (exitOf o)))) (withScripts own (outcomeOf tests (map (ranVerdict table) rs))) (listAppend (map (fun (path : TestPath) => "testchange\t{path}") tests) (listAppend (map moduleEvidence mods) (listAppend (gateRows table k rs) (map scriptRow own))))) (testsOf (lossy (builtPlan b)))
+
+-- The base rows are for the gates of start, so an edit of the saved gate rows is refused.
+def sameGates : GateStamp -> Bytes -> Bool := fun (saved : GateStamp) (rows : Bytes) => textEq saved (stamp rows)
+
+def lawSameGates : Path (List Bool) (map (sameGates (stamp b"a 5 fail=2 /bin/a\n")) (cons b"a 5 fail=2 /bin/a\n" (cons b"a 5 /bin/a\n" (cons b"" nil)))) (cons true (cons false (cons false nil))) := refl
+
+def withGateList : Run -> (List Gate -> Action) -> Action := fun (r : Run) (next : List Gate -> Action) => withGates (gatesFile r) (fun (rows : Bytes) => boolIf (sameGates (gateStampOf r) rows) (option (fault "{gatesFile r} is damaged") next (gatesOf (lossy rows))) (fault "{gatesFile r} is not the file that start saved. Put the old content back, or start a new run"))
+
+-- The patch must give the same tree in a second clone, so it holds every change and nothing else.
+def proveTree : Run -> Text -> Round -> Bytes -> Bytes -> (Built -> Action) -> Action := fun (r : Run) (out : Text) (k : Round) (plan patch : Bytes) (next : Built -> Action) => (fun (tree again file : Text) => makeTree "{out}/base" again (baseOf r) (quiet "git apply --check" (applyArgs dryRun again file) (quiet "git apply --index" (applyArgs withIndex again file) (must "git write-tree" (gitIn tree (cons "write-tree" nil)) (fun (one : Bytes) => must "git write-tree" (gitIn again (cons "write-tree" nil)) (fun (two : Bytes) => boolIf (bytesEq one two) (next (pair plan (pair patch (textTrim (lossy one))))) (fault "{file} does not give the same tree in a second clone"))))))) "{roundDir out k}/tree" "{roundDir out k}/again" "{roundDir out k}/patch.diff"
+
+-- The files that the patch changes, adds or deletes, from the index of the patched tree. A gate must not run before this.
+def patchedFiles : Text -> Text -> (List SourcePath -> Action) -> Action := fun (tree rev : Text) (next : List SourcePath -> Action) => must "git diff" (changedArgs (wordsOf "--cached -z") tree rev) (fun (raw : Bytes) => option (fault "a changed file name is not UTF-8") (fun (names : Text) => next (changedNames names)) (bytesToText raw))
+
+-- The same files, with the names in the form of ranChanged.
+def patchedNames : Text -> Text -> (List Text -> Action) -> Action := fun (tree rev : Text) (next : List Text -> Action) => must "git diff" (changedArgs (cons "--cached" nil) tree rev) (fun (raw : Bytes) => next (nameLines raw))
+
+-- The base gates end first. Then the patched tree is made, and its gates run.
+def judge : Run -> Text -> Round -> Bytes -> Bytes -> Action := fun (r : Run) (out : Text) (k : Round) (plan patch : Bytes) => (fun (tree : Text) => withGateList r (fun (gs : List Gate) => loadModules out (fun (mods : List Text) => seeFiles (guardedBase out k) (fun (before : List Seen) => baseTable r out mods gs (fun (table : Text) => putAllBack (clear (cons "{out}/gates-base.txt" nil)) before (proveTree r out k plan patch (fun (b : Built) => patchedFiles tree (baseOf r) (fun (changed : List SourcePath) => patchedNames tree (baseOf r) (fun (names : List Text) => withCommit tree (baseOf r) (builtTree b) (fun (commit : Text) => fillModules tree mods (seeFiles (guarded out k) (fun (seen : List Seen) => runGates out tree "{roundDir out k}/gate-" (rootsOf tree commit mods) gs (fun (rs : List Ran) => unchangedFiles seen (atBase r out (settle r out k b (ownScripts out tree changed gs) table mods (map (offPatch names) rs)))))))))))))))) "{roundDir out k}/again"
+
+def makePatch : Run -> Text -> Round -> Bytes -> Action := fun (r : Run) (out : Text) (k : Round) (plan : Bytes) => (fun (tree : Text) => quiet "git add" (gitIn tree (wordsOf "add -A -f")) (must "git diff" (diffArgs tree (baseOf r)) (fun (patch : Bytes) => boolIf (isZero (bytesLen patch)) (fault "round {number k} gives an empty patch") (save "{roundDir out k}/patch.diff" patch (judge r out k plan patch))))) "{roundDir out k}/tree"
+
+def applyPlan : Run -> Text -> Round -> Bytes -> Action := fun (r : Run) (out : Text) (k : Round) (plan : Bytes) => (fun (tree : Text) => makeTree "{out}/base" tree (baseOf r) (must "fix-bind apply" (takenWords r out "apply" tree "{roundDir out k}/answer.txt") (fun (applied : Bytes) => boolIf (bytesEq applied plan) (makePatch r out k plan) (fault "fix-bind apply and fix-bind check do not agree in round {number k}")))) "{roundDir out k}/tree"
+
+def bindAnswer : Run -> Text -> Round -> Action := fun (r : Run) (out : Text) (k : Round) => runTool "fix-bind check" (takenWords r out "check" "{out}/base" "{roundDir out k}/answer.txt") (fun (code : Nat) (plan err : Bytes) => (fun (keep : Action -> Action) => onBind (bindStep code) (keep (applyPlan r out k plan)) (keep (grantReads r out k (lossy plan))) (keep (reportRefusal r out k (lossy plan))) (fault "fix-bind check failed with exit {number code}: {firstLine (lossy err)}")) (save "{roundDir out k}/plan.txt" plan))
+
+-- The row of a gate that is itself an errand-lang program: 96 is its code for a failed check.
+def gatePlan : Gate -> Text := fun (g : Gate) => textJoin " " (cons (gateName g) (cons (number (gateSeconds g)) (cons "fail={textJoin "," (map number (first (second (second g))))}" (gateWords g))))
+
+def lawTreeGate : Path (List Text) (option noText (map gatePlan) (gatesOf "check 10800 fail=96 /x/langc run /x/treegate.lang gate A 4096 9000\n")) (cons "check 10800 fail=96 /x/langc run /x/treegate.lang gate A 4096 9000" nil) := refl
+
+-- A round is taken when taken.txt is there. Without it, the round first removes what its last run left.
+-- If patched gates may have run, the base results go too, because a gate that was stopped can have changed them.
+def leftovers : Text -> Round -> Bool -> List Text -> List Text := fun (out : Text) (k : Round) (gated : Bool) (names : List Text) => listAppend (map (fun (name : Text) => "{roundDir out k}/{name}") (listAppend (wordsOf "plan.txt patch.diff verdicts.txt tree") (map (fun (name : Text) => "gate-{name}.txt") names))) (listAppend (map (fun (name : Text) => "{out}/{name}") (cons (number (following k)) (wordsOf "evidence.txt patch.diff unverified.diff"))) (listAppend (boolIf gated (cons "{out}/gates-base.txt" nil) noText) (cons "{roundDir out k}/again" nil)))
+
+def lawLeftovers : Path (List (List Text)) (map (fun (gated : Bool) => leftovers "/o" 1 gated (cons "check" nil)) (cons false (cons true nil))) (map wordsOf (cons "/o/1/plan.txt /o/1/patch.diff /o/1/verdicts.txt /o/1/tree /o/1/gate-check.txt /o/2 /o/evidence.txt /o/patch.diff /o/unverified.diff /o/1/again" (cons "/o/1/plan.txt /o/1/patch.diff /o/1/verdicts.txt /o/1/tree /o/1/gate-check.txt /o/2 /o/evidence.txt /o/patch.diff /o/unverified.diff /o/gates-base.txt /o/1/again" nil))) := refl
+
+-- What the user sees when a round starts again after a stop in its gates. Code of the patch has the rights of the user and can write any file of OUT. Only a sandbox protects against that.
+def stoppedText : Round -> List Gate -> Text := fun (k : Round) (gs : List Gate) => textJoin "\n" (cons "A gate of round {number k} was stopped. These gates run now:" (listAppend (map gatePlan gs) (cons "" nil)))
+
+def lawStoppedText : Path Text (option "" (stoppedText 2) (gatesOf "check 10800 fail=96 /x/langc run A\ntest 60 /x/test\n")) "A gate of round 2 was stopped. These gates run now:\ncheck 10800 fail=96 /x/langc run A\ntest 60 fail=1,101 /x/test\n" := refl
+
+def tell : Text -> Action -> Action := fun (t : Text) (next : Action) => scriptBind (Result StdioErr Unit) ExitCode (writeStdout (textToBytes t)) (fun (_ : Result StdioErr Unit) => next)
+
+def clearRound : Run -> Text -> Round -> Action -> Action := fun (r : Run) (out : Text) (k : Round) (next : Action) => present "{roundDir out k}/again" (fun (gated : Bool) => withGateList r (fun (gs : List Gate) => (fun (go : Action) => boolIf (boolAnd gated (boolNot (isZero (listLen gs)))) (tell (stoppedText k gs) go) go) (clear (leftovers out k gated (map gateName gs)) next)))
+
+def afterEarlier : Text -> Round -> Action -> Action := fun (out : Text) (k : Round) (next : Action) => boolIf (isFirst k) next (peek "{roundDir out (before k)}/taken.txt" (fun (mark : Option Bytes) => boolIf (completedWith (exitCodeOf 3) mark) next (fault "round {number (before k)} did not request another answer")))
+
+def takeRound : Text -> Round -> Action := fun (out : Text) (k : Round) => loadRun out (fun (r : Run) => present "{roundDir out k}/taken.txt" (fun (taken : Bool) => boolIf taken (fault "round {number k} is already taken") (afterEarlier out k (present "{roundDir out k}/answer.txt" (fun (answered : Bool) => boolIf answered (atBase r out (clearRound r out k (bindAnswer r out k))) (fault "there is no {roundDir out k}/answer.txt"))))))
+
+-- ask
+def modelSpec : List Text -> Option CmdSpec := fun (model : List Text) => cmdSpec (map textToBytes model) (durationOf 1200000000000) 1048576 1048576
+
+def keepAnswer : Text -> Bytes -> Action := fun (file : Text) (answer : Bytes) => boolIf (isZero (bytesLen answer)) (fault "the model wrote nothing") (save file answer (say "{file}\n" (exitCodeOf 0)))
+
+def askModel : Text -> CmdSpec -> Bytes -> Action := fun (file : Text) (c : CmdSpec) (request : Bytes) => scriptBind ProcResult ExitCode (procRun c request) (fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => boolIf (isZero code) (keepAnswer file out) (fault "the model failed with exit {number code}: {firstLine (lossy err)}")) (fun (_ : Nat) (_ _ : Bytes) => fault "the model was stopped by a signal") (fun (_ : FsErr) => fault "the model did not start") (fun (_ _ : Bytes) => fault "the model took more than 1200 s") (fault "the model wrote more than 1 MiB") r)
+
+def askRound : Text -> List Text -> Round -> Action := fun (out : Text) (model : List Text) (k : Round) => (fun (file : Text) => present file (fun (old : Bool) => boolIf old (fault "{file} exists and is not replaced") (afterEarlier out k (load "{roundDir out k}/request.txt" (fun (request : Bytes) => option (fault "bad model command") (fun (c : CmdSpec) => askModel file c request) (modelSpec model)))))) "{roundDir out k}/answer.txt"
+
+-- solve
+def codeIs : Int -> ExitCode -> Bool := fun (n : Int) (code : ExitCode) => intEq (natToInt (exitCodeNat code)) n
+
+def onCode : Int -> Action -> Action -> Action := fun (n : Int) (step next : Action) => scriptBind ExitCode ExitCode step (fun (code : ExitCode) => boolIf (codeIs n code) next (scriptPure ExitCode code))
+
+def Rounds : Type 0 := Round -> Action
+
+def usedUp : Rounds := fun (_ : Round) => scriptPure ExitCode (exitCodeOf 1)
+
+def solveStep : Text -> List Text -> Rounds -> Rounds := fun (out : Text) (model : List Text) (rest : Rounds) (k : Round) => onCode 0 (askRound out model k) (onCode 3 (takeRound out k) (scriptBind Unit ExitCode (scriptPure Unit unit) (fun (_ : Unit) => rest (following k))))
+
+def solveRounds : Text -> List Text -> Rounds := fun (out : Text) (model : List Text) => fold (solveStep out model) usedUp maxRounds
+
+def solveRun : List Text -> Action := fun (a : List Text) => (fun (model : List Text) => boolIf (boolOr (isZero (listLen model)) (boolNot (goodStart a))) (fault "use: solve, the arguments of {startUse}, then MODEL [ARG...]") (onCode 3 (startRun a) (solveRounds (fieldAt a 4) model 1))) (dropText 7 a)
+
+-- replay
+def same : Text -> Text -> (Bool -> Action) -> Action := fun (a b : Text) (next : Bool -> Action) => present a (fun (hasA : Bool) => present b (fun (hasB : Bool) => boolIf (boolAnd hasA hasB) (load a (fun (x : Bytes) => load b (fun (y : Bytes) => next (bytesEq x y)))) (next false)))
+
+def differs : Text -> Action := fun (what : Text) => warn "replay: {what} is not equal" (exitCodeOf 1)
+
+def sameEnd : Text -> Text -> Text -> Action := fun (out new name : Text) => same "{out}/{name}" "{new}/{name}" (fun (equal : Bool) => boolIf equal (say "replay: every round, every plan, every gate verdict and {name} are equal\n" (exitCodeOf 0)) (differs name))
+
+-- The new run ended in round K, so the saved run must not have an answer for a later round.
+def lastRound : Text -> Text -> Round -> Text -> Action := fun (out new : Text) (k : Round) (name : Text) => present "{roundDir out (following k)}/answer.txt" (fun (more : Bool) => boolIf more (differs "the number of rounds") (sameEnd out new name))
+
+-- Even a final patch can be present before endRound has written the last file.
+def sameCompletion : Text -> Text -> Round -> ExitCode -> Action -> Action := fun (out new : Text) (k : Round) (code : ExitCode) (next : Action) => peek "{roundDir out k}/taken.txt" (fun (a : Option Bytes) => peek "{roundDir new k}/taken.txt" (fun (b : Option Bytes) => boolIf (boolAnd (completedWith code a) (completedWith code b)) next (differs "the end of round {number k}")))
+
+def sameUsedUp : Action := say "replay: every round, every plan and every gate verdict are equal, and both runs used up their rounds\n" (exitCodeOf 0)
+
+def replayCode : Text -> Text -> Rounds -> Round -> ExitCode -> Action := fun (out new : Text) (rest : Rounds) (k : Round) (code : ExitCode) => boolIf (codeIs 3 code) (rest (following k)) (boolIf (codeIs 0 code) (lastRound out new k "patch.diff") (boolIf (codeIs 4 code) (lastRound out new k "unverified.diff") (boolIf (codeIs 1 code) sameUsedUp (scriptPure ExitCode code))))
+
+def sameVerdicts : Text -> Text -> Round -> Action -> Action := fun (out new : Text) (k : Round) (next : Action) => peek "{roundDir out k}/verdicts.txt" (fun (a : Option Bytes) => peek "{roundDir new k}/verdicts.txt" (fun (b : Option Bytes) => boolIf (sameState a b) next (differs "a gate verdict of round {number k}")))
+
+def replayTaken : Text -> Text -> Rounds -> Round -> ExitCode -> Action := fun (out new : Text) (rest : Rounds) (k : Round) (code : ExitCode) => boolIf (codeIs 2 code) (scriptPure ExitCode code) (same "{roundDir out k}/plan.txt" "{roundDir new k}/plan.txt" (fun (equal : Bool) => boolIf equal (sameVerdicts out new k (sameCompletion out new k code (replayCode out new rest k code))) (differs "the plan of round {number k}")))
+
+def replayStep : Text -> Text -> Rounds -> Rounds := fun (out new : Text) (rest : Rounds) (k : Round) => present "{roundDir out k}/answer.txt" (fun (answered : Bool) => boolIf answered (load "{roundDir out k}/answer.txt" (fun (answer : Bytes) => save "{roundDir new k}/answer.txt" answer (scriptBind ExitCode ExitCode (takeRound new k) (replayTaken out new rest k)))) (differs "the number of rounds"))
+
+def replayRounds : Text -> Text -> Rounds := fun (out new : Text) => fold (replayStep out new) usedUp maxRounds
+
+def replayWords : Run -> Text -> Text -> List Text := fun (r : Run) (out new : Text) => cons (toolsOf r) (cons "{out}/base" (cons (baseOf r) (cons "{out}/issue.txt" (cons new (cons (gatesFile r) (cons (limitOf r) nil))))))
+
+def replayStart : Run -> List Text -> Action := fun (r : Run) (words : List Text) => boolIf (goodStart words) (startWith (storeOf r) words) (fault "use: {startUse}")
+
+-- start stamps the gate rows that it gets, so replay checks the rows of OUT before it gives them to a new start.
+def replayRun : Text -> Text -> Action := fun (out new : Text) => loadRun out (fun (r : Run) => withGateList r (fun (_ : List Gate) => onCode 3 (replayStart r (replayWords r out new)) (replayRounds out new 1)))
+
+-- Entries
+def addText : Bytes -> Option (List Text) -> Option (List Text) := fun (b : Bytes) (acc : Option (List Text)) => bind (bytesToText b) (fun (t : Text) => bind acc (fun (ts : List Text) => some (cons t ts)))
+
+def someNoText : Option (List Text) := some noText
+
+def withArgs : (List Text -> Action) -> Action := fun (next : List Text -> Action) => scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (fault "an argument is not UTF-8 text") next (fold addText someNoText args))
+
+def count : List Text -> Int := fun (a : List Text) => natToInt (listLen a)
+
+def startMain : List Text -> Action := fun (a : List Text) => boolIf (intEq (count a) 7) (startChecked a) (fault "use: {startUse}")
+
+-- The text for a round that is not one.
+def roundUse : Text := "a round is a number from 1 to {number maxRounds}"
+
+def lawRoundUse : Path Text roundUse "a round is a number from 1 to 12" := refl
+
+def takeMain : List Text -> Action := fun (a : List Text) => boolIf (boolAnd (intEq (count a) 2) (goodPath (fieldAt a 0))) (option (fault roundUse) (takeRound (fieldAt a 0)) (roundOf (fieldAt a 1))) (fault "use: take OUT K, with an absolute path")
+
+def askMain : List Text -> Action := fun (a : List Text) => boolIf (boolAnd (intLt 2 (count a)) (goodPath (fieldAt a 0))) (option (fault roundUse) (askRound (fieldAt a 0) (dropText 2 a)) (roundOf (fieldAt a 1))) (fault "use: ask OUT K MODEL [ARG...], with an absolute path")
+
+def replayMain : List Text -> Action := fun (a : List Text) => boolIf (boolAnd (intEq (count a) 2) (boolAnd (goodPath (fieldAt a 0)) (goodPath (fieldAt a 1)))) (replayRun (fieldAt a 0) (fieldAt a 1)) (fault "use: replay OUT NEW, with absolute paths")
+
+def start : Entry := entryOf 268435456 0 (withArgs startMain) onInt
+
+def take : Entry := entryOf 268435456 0 (withArgs takeMain) onInt
+
+def ask : Entry := entryOf 268435456 0 (withArgs askMain) onInt
+
+def solve : Entry := entryOf 268435456 0 (withArgs solveRun) onInt
+
+def replay : Entry := entryOf 268435456 0 (withArgs replayMain) onInt

@@ -1,0 +1,442 @@
+-- The whole fix command on a small crate, with saved answers in place of a model.
+-- langc run test/fix/e2e.lang main TOOLS WORK [LANGC], from the top directory of repair-lang. WORK must not exist.
+-- langc run test/fix/e2e.lang one TOOLS WORK CASE [LANGC] runs one case, and first the cases that it needs.
+-- Exit 0: all cases passed. Exit 1: the first case that failed is on standard error. Exit 2: bad use.
+def onInt : Interrupt -> Script ExitCode := fun (_ : Interrupt) => exit ExitCode (exitCodeOf 130)
+
+def Action : Type 0 := Script ExitCode
+
+def wordsOf : Text -> List Text := fun (t : Text) => textSplit " " t
+
+def number : Nat -> Text := fun (n : Nat) => intToText (natToInt n)
+
+def has : Text -> Text -> Bool := fun (needle t : Text) => option false (fun (_ : Nat) => true) (textFind needle t)
+
+def lossy : Bytes -> Text := fun (b : Bytes) => option "" (fun (t : Text) => t) (bytesToText b)
+
+def say : Text -> ExitCode -> Action := fun (t : Text) (code : ExitCode) => scriptBind (Result StdioErr Unit) ExitCode (writeStdout (textToBytes t)) (fun (_ : Result StdioErr Unit) => scriptPure ExitCode code)
+
+def stop : Text -> ExitCode -> Action := fun (t : Text) (code : ExitCode) => scriptBind (Result StdioErr Unit) ExitCode (writeStderr (textToBytes "e2e: {t}\n")) (fun (_ : Result StdioErr Unit) => scriptPure ExitCode code)
+
+def failed : Text -> Action := fun (why : Text) => stop why (exitCodeOf 1)
+
+def pass : Text -> Action -> Action := fun (tag : Text) (next : Action) => scriptBind (Result StdioErr Unit) ExitCode (writeStdout (textToBytes "pass {tag}\n")) (fun (_ : Result StdioErr Unit) => next)
+
+def loadText : Text -> (Text -> Action) -> Action := fun (name : Text) (next : Text -> Action) => option (failed "bad path {name}") (fun (p : FsPath) => scriptBind (Capped FsErr Bytes) ExitCode (fsRead p 16777216) (fun (c : Capped FsErr Bytes) => fold (fun (b : Bytes) => next (lossy b)) (failed "{name} is too large") (fun (_ : FsErr) => failed "cannot read {name}") c)) (fsPath (textToBytes name))
+
+def saveBytes : Text -> Bytes -> Action -> Action := fun (name : Text) (body : Bytes) (next : Action) => option (failed "bad path {name}") (fun (p : FsPath) => scriptBind (Result FsErr Unit) ExitCode (fsWrite p body) (fun (r : Result FsErr Unit) => resultCase FsErr Unit Action (fun (_ : FsErr) => failed "cannot write {name}") (fun (_ : Unit) => next) r)) (fsPath (textToBytes name))
+
+def save : Text -> Text -> Action -> Action := fun (name body : Text) (next : Action) => saveBytes name (textToBytes body) next
+
+-- Run a command and require one exit code. The next step gets standard output and standard error.
+def ended : Text -> Int -> List Text -> (Text -> Text -> Action) -> Action := fun (tag : Text) (want : Int) (words : List Text) (next : Text -> Text -> Action) => option (failed "{tag}: bad command") (fun (c : CmdSpec) => scriptBind ProcResult ExitCode (procRun c b"") (fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => boolIf (intEq (natToInt code) want) (next (lossy out) (lossy err)) (failed "{tag}: exit {number code}, not {intToText want}\n{lossy out}{lossy err}")) (fun (_ : Nat) (_ _ : Bytes) => failed "{tag}: stopped by a signal") (fun (_ : FsErr) => failed "{tag}: did not start") (fun (_ _ : Bytes) => failed "{tag}: took too long") (failed "{tag}: wrote too much") r)) (cmdSpec (map textToBytes words) (durationOf 1800000000000) 16777216 16777216)
+
+def expect : Text -> Int -> List Text -> (Text -> Action) -> Action := fun (tag : Text) (want : Int) (words : List Text) (next : Text -> Action) => ended tag want words (fun (out _ : Text) => next out)
+
+def quiet : Text -> List Text -> Action -> Action := fun (tag : Text) (words : List Text) (next : Action) => expect tag 0 words (fun (_ : Text) => next)
+
+def contains : Text -> Text -> Text -> Action -> Action := fun (tag file needle : Text) (next : Action) => loadText file (fun (t : Text) => boolIf (has needle t) next (failed "{tag}: {file} does not have {needle}"))
+
+def lacks : Text -> Text -> Text -> Action -> Action := fun (tag file needle : Text) (next : Action) => loadText file (fun (t : Text) => boolIf (has needle t) (failed "{tag}: {file} has {needle}") next)
+
+def absent : Text -> Text -> Action -> Action := fun (tag file : Text) (next : Action) => quiet "{tag}: {file} must not exist" (cons "/bin/test" (cons "!" (cons "-e" (cons file nil)))) next
+
+-- The run has no patch, verified or not.
+def noPatch : Text -> Text -> Action -> Action := fun (tag out : Text) (next : Action) => absent tag "{out}/patch.diff" (absent tag "{out}/unverified.diff" next)
+
+-- The text is in the file one time.
+def once : Text -> Text -> Text -> Action -> Action := fun (tag file needle : Text) (next : Action) => loadText file (fun (t : Text) => boolIf (intEq (natToInt (listLen (textSplit needle t))) 2) next (failed "{tag}: {file} does not have {needle} exactly one time"))
+
+-- The project root, tool directory, scratch directory and Errand compiler.
+def Place : Type 0 := Prod Text (Prod Text (Prod Text Text))
+
+def placeFor : Text -> Text -> Text -> Text -> Place := fun (root tools work compiler : Text) => pair root (pair tools (pair work compiler))
+
+def rootOf : Place -> Text := fun (p : Place) => first p
+
+def toolsOf : Place -> Text := fun (p : Place) => first (second p)
+
+def workOf : Place -> Text := fun (p : Place) => first (second (second p))
+
+def compilerOf : Place -> Text := fun (p : Place) => second (second (second p))
+
+def demoOf : Place -> Text := fun (p : Place) => "{rootOf p}/test/fix/demo"
+
+def answerOf : Place -> Text -> Text := fun (p : Place) (name : Text) => "{demoOf p}/answers/{name}.txt"
+
+def driver : Place -> Text -> List Text -> List Text := fun (p : Place) (entry : Text) (args : List Text) => listAppend (cons "/usr/bin/env" (cons (compilerOf p) (cons "run" nil))) (cons "{rootOf p}/fix/run.lang" (cons entry args))
+
+def limitArgs : Place -> Text -> Text -> Text -> List Text := fun (p : Place) (limit out gates : Text) => cons (toolsOf p) (cons "{workOf p}/repo" (cons "HEAD" (cons "{demoOf p}/issue.txt" (cons "{workOf p}/{out}" (cons gates (cons limit nil))))))
+
+def startArgs : Place -> Text -> Text -> List Text := fun (p : Place) => limitArgs p "60000"
+
+def solveArgs : Place -> Text -> Text -> Text -> List Text := fun (p : Place) (out gates answer : Text) => listAppend (startArgs p out gates) (cons "/bin/cat" (cons (answerOf p answer) nil))
+
+def samplePlace : Place := placeFor "/r" "/t" "/w" "langc"
+
+def lawDriver : Path (Prod (List Text) (List Text)) (pair (driver samplePlace "take" (cons "/w/b" (cons "1" nil))) (driver samplePlace "solve" (solveArgs samplePlace "a" "-" "good"))) (pair (wordsOf "/usr/bin/env langc run /r/fix/run.lang take /w/b 1") (wordsOf "/usr/bin/env langc run /r/fix/run.lang solve /t /w/repo HEAD /r/test/fix/demo/issue.txt /w/a - 60000 /bin/cat /r/test/fix/demo/answers/good.txt")) := refl
+
+def gitArgs : Text -> Text -> List Text := fun (dir verb : Text) => listAppend (wordsOf "/usr/bin/git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=demo -c user.email=demo@example.invalid -C") (cons dir (wordsOf verb))
+
+def mainGates : Place -> Text := fun (p : Place) => "{workOf p}/gates.txt"
+
+def issueGates : Place -> Text := fun (p : Place) => "{workOf p}/gates-issue.txt"
+
+-- The ignored test of the demo crate fails until the issue is fixed.
+-- An empty RUSTC_WRAPPER turns off a compiler cache of the user, which can need a server or a directory that the test may not use.
+def cargoGate : Text -> Text -> Text := fun (name args : Text) => "{name} 600 /usr/bin/env RUSTC_WRAPPER= cargo {args} --offline\n"
+
+def gateFile : Place -> Text -> Text := fun (p : Place) (name : Text) => "{workOf p}/gates-{name}.txt"
+
+-- One line of a gate file. The gates that test a repair have the whole path of OUT, so they do the same with a driver that does not fill \{out}.
+def GateLine : Type 0 := Text
+
+def sharedGate : Place -> GateLine := fun (p : Place) => "check 600 /usr/bin/env RUSTC_WRAPPER= CARGO_TARGET_DIR={workOf p}/shared-target cargo check --offline\n"
+
+def moveGate : Place -> GateLine := fun (p : Place) => "move 60 /bin/mv {workOf p}/repeat/bad {workOf p}/repeat/gates-base.txt\n"
+
+def baseGate : Place -> GateLine := fun (p : Place) => "base 60 /bin/cp \{tree}/Cargo.toml {workOf p}/base/base/src/lib.rs\n"
+
+-- The gate waits only if src/lib.rs is not equal to the file of the base, so only the patched tree reaches the limit of 5 seconds.
+def lateGate : Place -> GateLine := fun (p : Place) => "late 5 /usr/bin/find \{tree}/src/lib.rs ! -exec /usr/bin/cmp -s \{tree}/src/lib.rs {workOf p}/late/base/src/lib.rs ; -exec /bin/sleep 20 ;\n"
+
+-- The driver fills \{out}. Without that, no directory has this name.
+def placesGate : Place -> GateLine := fun (_ : Place) => "places 60 /bin/test -d \{out}/base\n"
+
+def lawStateGates : Path (List GateLine) (map (fun (g : Place -> GateLine) => g samplePlace) (cons sharedGate (cons moveGate (cons baseGate (cons lateGate (cons placesGate nil)))))) (cons "check 600 /usr/bin/env RUSTC_WRAPPER= CARGO_TARGET_DIR=/w/shared-target cargo check --offline\n" (cons "move 60 /bin/mv /w/repeat/bad /w/repeat/gates-base.txt\n" (cons "base 60 /bin/cp \{tree}/Cargo.toml /w/base/base/src/lib.rs\n" (cons "late 5 /usr/bin/find \{tree}/src/lib.rs ! -exec /usr/bin/cmp -s \{tree}/src/lib.rs /w/late/base/src/lib.rs ; -exec /bin/sleep 20 ;\n" (cons "places 60 /bin/test -d \{out}/base\n" nil))))) := refl
+
+def makeWork : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (work repo : Text) => quiet "mkdir" (cons "/bin/mkdir" (cons work nil)) (quiet "copy" (cons "/bin/cp" (cons "-R" (cons "{demoOf p}/crate" (cons repo nil)))) (quiet "git init" (gitArgs repo "init --quiet") (quiet "git add" (gitArgs repo "add -A") (quiet "git commit" (gitArgs repo "commit --quiet -m demo") (save (mainGates p) "{cargoGate "check" "check"}{cargoGate "test" "test"}" (save (issueGates p) "issue 600 /usr/bin/env RUSTC_WRAPPER= cargo test --offline -- --ignored\n" (save (gateFile p "shared") (sharedGate p) (save (gateFile p "move") "{cargoGate "check" "check"}{moveGate p}" (save (gateFile p "spoil") "spoil 60 /bin/cp \{tree}/Cargo.toml \{tree}/src/lib.rs\n{cargoGate "check" "check"}" (save (gateFile p "module") "module 60 /bin/test -f \{tree}/lib/sub/note.txt\n" (save (gateFile p "late") (lateGate p) (save (gateFile p "base") (baseGate p) (save (gateFile p "places") (placesGate p) next)))))))))))))) (workOf p) "{workOf p}/repo"
+
+-- Take round K and require one exit code.
+def takeOnly : Place -> Text -> Text -> Text -> Int -> Action -> Action := fun (p : Place) (tag out k : Text) (code : Int) (next : Action) => expect "{tag}: take {k}" code (driver p "take" (cons "{workOf p}/{out}" (cons k nil))) (fun (_ : Text) => next)
+
+-- Put a saved answer in round K and take it.
+def takeWith : Place -> Text -> Text -> Text -> Text -> Int -> Action -> Action := fun (p : Place) (tag out k answer : Text) (code : Int) (next : Action) => quiet "{tag}: copy" (cons "/bin/cp" (cons (answerOf p answer) (cons "{workOf p}/{out}/{k}/answer.txt" nil))) (takeOnly p tag out k code next)
+
+def startCase : Place -> Text -> Text -> Text -> Action -> Action := fun (p : Place) (tag out gates : Text) (next : Action) => expect "{tag}: start" 3 (driver p "start" (startArgs p out gates)) (fun (_ : Text) => next)
+
+def gateLine : Text -> Text -> Text -> Text := fun (name verdict ends : Text) => "gate\t{name}\t{verdict}\t{ends}\tgate-base-{name}.txt\t1/gate-{name}.txt\n"
+
+-- A bad repository variable must not matter, the parent directories are made, and an old OUT is refused.
+def caseStart : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (words : List Text) => expect "start: new" 3 words (fun (_ : Text) => expect "start: old" 2 words (fun (_ : Text) => pass "start: OUT with missing parents is made one time, and GIT_DIR is not used" next))) (listAppend (wordsOf "/usr/bin/env GIT_DIR=/nonexistent GIT_INDEX_FILE=/nonexistent/index") (driver p "start" (startArgs p "deep/a/b" "-")))
+
+def caseGood : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (work fresh patch : Text) => expect "good: solve" 0 (driver p "solve" (solveArgs p "good" (mainGates p) "good")) (fun (_ : Text) => contains "good" "{work}/good/evidence.txt" "{gateLine "check" "kept" "exit 0\texit 0"}{gateLine "test" "kept" "exit 0\texit 0"}origin\tmodel\nrequirement\tunresolved\n" (quiet "good: clone" (cons "/usr/bin/git" (cons "clone" (cons "--quiet" (cons "{work}/repo" (cons fresh nil))))) (quiet "good: check" (listAppend (gitArgs fresh "apply --check") (cons patch nil)) (quiet "good: apply" (listAppend (gitArgs fresh "apply --index") (cons patch nil)) (contains "good" "{fresh}/src/lib.rs" "div_ceil" (pass "good: a correct answer gives a patch that applies to a fresh clone" next))))))) (workOf p) "{workOf p}/good-fresh" "{workOf p}/good/patch.diff"
+
+def caseRounds : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out : Text) => startCase p "rounds" "rounds" (mainGates p) (takeWith p "rounds" "rounds" "1" "read" 3 (contains "rounds" "{out}/2/grants.txt" "read\ttests/pages.rs\t" (takeWith p "rounds" "rounds" "2" "wrong" 3 (contains "rounds" "{out}/3/request.txt" "SEARCH lines are not in the file" (contains "rounds" "{out}/3/grants.txt" "read\ttests/pages.rs\t" (takeWith p "rounds" "rounds" "3" "good" 0 (contains "rounds" "{out}/patch.diff" "div_ceil" (pass "rounds: read, wrong and correct answers give a patch in round 3" next))))))))) "{workOf p}/rounds"
+
+def caseBroken : Place -> Action -> Action := fun (p : Place) (next : Action) => startCase p "broken" "broken" (mainGates p) (takeWith p "broken" "broken" "1" "broken" 3 (contains "broken" "{workOf p}/broken/2/request.txt" "error[E0308]" (takeWith p "broken" "broken" "2" "good" 0 (pass "broken: the compiler error is in request 2 and round 2 gives a patch" next))))
+
+def caseNoGates : Place -> Action -> Action := fun (p : Place) (next : Action) => expect "open: solve" 4 (driver p "solve" (solveArgs p "open" "-" "good")) (fun (_ : Text) => contains "open" "{workOf p}/open/unverified.diff" "div_ceil" (pass "open: no gates leaves the patch unverified" next))
+
+def caseForbidden : Place -> Action -> Action := fun (p : Place) (next : Action) => startCase p "forbidden" "forbidden" "-" (takeWith p "forbidden" "forbidden" "1" "build" 3 (contains "forbidden" "{workOf p}/forbidden/1/plan.txt" "refuse\tforbidden\t" (pass "forbidden: an edit of build.rs is refused" next)))
+
+def caseReplay : Place -> Action -> Action := fun (p : Place) (next : Action) => expect "replay" 0 (driver p "replay" (cons "{workOf p}/rounds" (cons "{workOf p}/replay" nil))) (fun (_ : Text) => pass "replay: the saved rounds give equal plans and an equal patch" next)
+
+def caseFixed : Place -> Action -> Action := fun (p : Place) (next : Action) => expect "fixed: solve" 0 (driver p "solve" (solveArgs p "fixed" (issueGates p) "good")) (fun (_ : Text) => contains "fixed" "{workOf p}/fixed/gates-base.txt" "issue\tfail\texit 101\n" (contains "fixed" "{workOf p}/fixed/evidence.txt" (gateLine "issue" "fixed" "exit 101\texit 0") (pass "fixed: a gate that fails on the base and passes on the patch is fixed" next)))
+
+-- The gate has a place for the output directory in its command.
+def casePlaces : Place -> Action -> Action := fun (p : Place) (next : Action) => expect "places: solve" 0 (driver p "solve" (solveArgs p "places" (gateFile p "places") "good")) (fun (_ : Text) => contains "places" "{workOf p}/places/evidence.txt" (gateLine "places" "kept" "exit 0\texit 0") (pass "places: a gate command gets the path of OUT" next))
+
+-- The base and the patched tree share one target directory. A patched tree that is older than the base build looks fresh to cargo.
+def caseShared : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out : Text) => startCase p "shared" "shared" (gateFile p "shared") (takeWith p "shared" "shared" "1" "broken" 3 (contains "shared" "{out}/1/verdicts.txt" "check\tbroken\n" (contains "shared" "{out}/2/request.txt" "error[E0308]" (pass "shared: a broken answer is broken with one target directory for both trees" next))))) "{workOf p}/shared"
+
+-- The gate moves the file bad over the base results. That is a tool failure, and the round can run again.
+def caseRepeat : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out : Text) => startCase p "repeat" "repeat" (gateFile p "move") (takeWith p "repeat" "repeat" "1" "broken" 3 (save "{out}/bad" "check\tfail\texit 1\n" (takeWith p "repeat" "repeat" "2" "good" 2 (contains "repeat" "{out}/gates-base.txt" "check\tpass\texit 0\n" (takeOnly p "repeat: again" "repeat" "2" 4 (contains "repeat" "{out}/evidence.txt" "gate\tmove\tunresolved\texit 1\texit 1\t" (takeOnly p "repeat: ended" "repeat" "2" 2 (pass "repeat: a gate that writes the base results is a tool failure, and the round runs again one time" next))))))))) "{workOf p}/repeat"
+
+-- An interrupted round left a plan, a tree and the next round.
+def caseLeft : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out : Text) => startCase p "left" "left" "-" (quiet "left: mkdir" (cons "/bin/mkdir" (cons "{out}/1/tree" (cons "{out}/2" nil))) (save "{out}/1/plan.txt" "old\n" (save "{out}/2/grants.txt" "read\ttests/pages.rs\t1\t21\n" (takeWith p "left" "left" "1" "read" 3 (once "left" "{out}/2/grants.txt" "read\ttests/pages.rs\t" (takeOnly p "left: ended" "left" "1" 2 (pass "left: an interrupted round runs again and adds each grant one time" next)))))))) "{workOf p}/left"
+
+def caseSpoil : Place -> Action -> Action := fun (p : Place) (next : Action) => expect "spoil: solve" 4 (driver p "solve" (solveArgs p "spoil" (gateFile p "spoil") "good")) (fun (_ : Text) => contains "spoil" "{workOf p}/spoil/evidence.txt" "gate-changed\tspoil\tsrc/lib.rs\n" (contains "spoil" "{workOf p}/spoil/evidence.txt" "{gateLine "spoil" "unresolved" "exit 0\texit 0"}{gateLine "check" "kept" "exit 0\texit 0"}gate-changed\tspoil\tsrc/lib.rs\norigin\t" (pass "spoil: a file of the patch that a gate changed is named and put back, and the pass of this gate does not count" next)))
+
+-- One more saved round, or another saved verdict, is not an equal run.
+def caseDiffer : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (work : Text) => quiet "differ: copy" (cons "/bin/cp" (cons "-R" (cons "{work}/rounds" (cons "{work}/more" nil)))) (quiet "differ: mkdir" (cons "/bin/mkdir" (cons "{work}/more/4" nil)) (save "{work}/more/4/answer.txt" "x\n" (expect "differ: rounds" 1 (driver p "replay" (cons "{work}/more" (cons "{work}/more-new" nil))) (fun (_ : Text) => quiet "differ: copy" (cons "/bin/cp" (cons "-R" (cons "{work}/good" (cons "{work}/other" nil)))) (save "{work}/other/1/verdicts.txt" "check\tkept\ntest\tfixed\n" (expect "differ: verdicts" 1 (driver p "replay" (cons "{work}/other" (cons "{work}/other-new" nil))) (fun (_ : Text) => pass "differ: a replay with one more round or another verdict exits 1" next)))))))) (workOf p)
+
+-- The commit of the submodule, for the evidence row.
+def moduleCommit : Place -> (Text -> Action) -> Action := fun (p : Place) (next : Text -> Action) => expect "module: rev-parse" 0 (gitArgs "{workOf p}/sub" "rev-parse HEAD") (fun (t : Text) => next (textTrim t))
+
+-- Solve another repository than the demo with the good answer.
+def repoArgs : Place -> Text -> Text -> Text -> List Text := fun (p : Place) (repo out gates : Text) => cons (toolsOf p) (cons "{workOf p}/{repo}" (cons "HEAD" (cons "{demoOf p}/issue.txt" (cons "{workOf p}/{out}" (cons gates (cons "60000" (cons "/bin/cat" (cons (answerOf p "good") nil))))))))
+
+def moduleArgs : Place -> Text -> Text -> List Text := fun (p : Place) (repo out : Text) => repoArgs p repo out (gateFile p "module")
+
+def caseModule : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (work sub super : Text) => quiet "module: mkdir" (cons "/bin/mkdir" (cons sub nil)) (save "{sub}/note.txt" "note\n" (quiet "module: init" (gitArgs sub "init --quiet") (quiet "module: add" (gitArgs sub "add -A") (quiet "module: commit" (gitArgs sub "commit --quiet -m sub") (quiet "module: clone" (cons "/usr/bin/git" (cons "clone" (cons "--quiet" (cons "{work}/repo" (cons super nil))))) (quiet "module: submodule" (gitArgs super "-c protocol.file.allow=always submodule --quiet add {sub} lib/sub") (quiet "module: commit" (gitArgs super "commit --quiet -m super") (moduleCommit p (fun (commit : Text) => expect "module: solve" 0 (driver p "solve" (moduleArgs p "super" "module")) (fun (_ : Text) => contains "module" "{work}/module/evidence.txt" "submodule\tlib/sub\t{commit}\tfilled\n{gateLine "module" "kept" "exit 0\texit 0"}" (pass "module: a submodule of the local store is in both gate trees" next)))))))))))) (workOf p) "{workOf p}/sub" "{workOf p}/super"
+
+-- A plain clone of the repository has no store for the submodule. The evidence says so, and no gate tree has its file.
+def caseUnfilled : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (work : Text) => quiet "unfilled: clone" (cons "/usr/bin/git" (cons "clone" (cons "--quiet" (cons "{work}/super" (cons "{work}/plain" nil))))) (moduleCommit p (fun (commit : Text) => expect "unfilled: solve" 4 (driver p "solve" (moduleArgs p "plain" "unfilled")) (fun (_ : Text) => contains "unfilled" "{work}/unfilled/evidence.txt" "submodule\tlib/sub\t{commit}\tmissing\n{gateLine "module" "unresolved" "exit 1\texit 1"}" (pass "unfilled: a submodule that the local store does not have is missing in the evidence" next))))) (workOf p)
+
+def noFile : Text -> Text -> Action -> Action := fun (tag file : Text) (next : Action) => expect "{tag}: no {file}" 1 (cons "/bin/test" (cons "-e" (cons file nil))) (fun (_ : Text) => next)
+
+-- A time limit that only the patched tree reaches gives no result, so the model gets no request about it.
+def caseLate : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out : Text) => startCase p "late" "late" (gateFile p "late") (takeWith p "late" "late" "1" "good" 4 (contains "late" "{out}/gates-base.txt" "late\tpass\texit 0\n" (contains "late" "{out}/1/verdicts.txt" "late\tunresolved\n" (contains "late" "{out}/evidence.txt" (gateLine "late" "unresolved" "exit 0\ttime limit") (noFile "late" "{out}/2" (noFile "late" "{out}/patch.diff" (pass "late: a gate that reaches its time limit only with the edits is unresolved, and there is no new request" next)))))))) "{workOf p}/late"
+
+-- The base is the source of each request, so a gate must not change it.
+def caseBase : Place -> Action -> Action := fun (p : Place) (next : Action) => ended "base: solve" 2 (driver p "solve" (solveArgs p "base" (gateFile p "base") "good")) (fun (_ err : Text) => boolIf (has "changed src/lib.rs" err) (noPatch "base" "{workOf p}/base" (pass "base: a gate that changes a file of the base is a tool failure that names the file" next)) (failed "base: the message does not name src/lib.rs: {err}"))
+
+-- The answer deletes the test that fails, so the gate passes. A person must compare the tests.
+def caseTests : Place -> Action -> Action := fun (p : Place) (next : Action) => expect "tests: solve" 4 (driver p "solve" (solveArgs p "tests" (issueGates p) "delete")) (fun (out : Text) => boolIf (has "a person must compare these tests: tests/pages.rs\n" out) (contains "tests" "{workOf p}/tests/evidence.txt" "testchange\ttests/pages.rs\n" (contains "tests" "{workOf p}/tests/unverified.diff" "the_last_partial_page_is_counted" (pass "tests: an answer that deletes the failing test is not verified" next))) (failed "tests: the driver does not name the changed test"))
+
+-- The second byte of a character of two bytes. Alone it is not UTF-8.
+def strayByte : Bytes := bytesSlice (textToBytes "é") 1 2
+
+def strayAnswer : Text -> Bytes := fun (answer : Text) => bytesConcat (textToBytes "{answer}WHY The test isn") (bytesConcat strayByte b"t needed.\n")
+
+def lawStrayAnswer : Path (Prod (Option Text) Nat) (pair (bytesToText (strayAnswer "x\n")) (bytesLen (strayAnswer "x\n"))) (pair none 29) := refl
+
+-- The answer deletes the test that fails, and its WHY line has a byte that is not UTF-8. The list of changed tests must not get lost.
+def caseUnread : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out : Text) => startCase p "unread" "unread" (issueGates p) (loadText (answerOf p "delete") (fun (answer : Text) => saveBytes "{out}/1/answer.txt" (strayAnswer answer) (takeOnly p "unread" "unread" "1" 4 (contains "unread" "{out}/evidence.txt" "testchange\ttests/pages.rs\n" (contains "unread" "{out}/unverified.diff" "the_last_partial_page_is_counted" (pass "unread: a byte that is not UTF-8 in a WHY line does not hide a changed test" next))))))) "{workOf p}/unread"
+
+-- The attributes of the repository turn off the text diff of the file that the answer changes.
+def caseAttributes : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (repo : Text) => quiet "attributes: clone" (cons "/usr/bin/git" (cons "clone" (cons "--quiet" (cons "{workOf p}/repo" (cons repo nil))))) (save "{repo}/.gitattributes" "src/lib.rs -diff\n" (quiet "attributes: add" (gitArgs repo "add -A") (quiet "attributes: commit" (gitArgs repo "commit --quiet -m attributes") (expect "attributes: solve" 0 (driver p "solve" (repoArgs p "marked" "attributes" (gateFile p "places"))) (fun (_ : Text) => contains "attributes" "{workOf p}/attributes/patch.diff" "+    items.div_ceil(size.0.get())\n" (pass "attributes: a file with the attribute -diff gives a patch with its lines" next))))))) "{workOf p}/marked"
+
+-- The reason of fix-bind for a SEARCH part that the file does not have.
+def refusedSearch : Text := "SEARCH lines are not in the file"
+
+def shownAgain : Text := "You already asked for these lines or matches. If any are missing, narrow the range or search. Otherwise, give the edits now."
+
+-- The refusal of round 1 stays in each request until an answer has edits. The remark of round 3 is only in the next request.
+def caseOnce : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out : Text) => startCase p "once" "once" "-" (takeWith p "once" "once" "1" "wrong" 3 (takeWith p "once" "once" "2" "read" 3 (contains "once" "{out}/3/request.txt" refusedSearch (takeWith p "once" "once" "3" "read" 3 (contains "once" "{out}/4/request.txt" refusedSearch (contains "once" "{out}/4/request.txt" shownAgain (takeWith p "once" "once" "4" "read-other" 3 (lacks "once" "{out}/5/request.txt" shownAgain (contains "once" "{out}/5/request.txt" refusedSearch (pass "once: a refused edit stays in the later requests, and a remark about a repeated question does not" next))))))))))) "{workOf p}/once"
+
+-- An answer that is always wrong uses all rounds, and there is no round after round 12. A replay of these rounds is equal, until a saved plan changes.
+def caseLast : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out : Text) => expect "last: solve" 1 (driver p "solve" (solveArgs p "last" "-" "wrong")) (fun (_ : Text) => contains "last" "{out}/12/taken.txt" "exit\t1\n" (absent "last" "{out}/13" (noPatch "last" out (expect "last: replay" 0 (driver p "replay" (cons out (cons "{out}-new" nil))) (fun (_ : Text) => save "{out}/12/plan.txt" "x\n" (expect "last: another plan" 1 (driver p "replay" (cons out (cons "{out}-other" nil))) (fun (_ : Text) => pass "last: round 12 is the last round, and an equal replay of all rounds exits 0" next)))))))) "{workOf p}/last"
+
+-- The first name of the answer is in the source and the second is not.
+def caseFind : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out : Text) => startCase p "find" "find" "-" (takeWith p "find" "find" "1" "find" 3 (contains "find" "{out}/2/grants.txt" "find\tpage_count(\n" (contains "find" "{out}/2/request.txt" "BEGIN FOUND page_count(" (contains "find" "{out}/2/request.txt" "src/lib.rs:17: pub fn page_count(" (contains "find" "{out}/2/request.txt" "no place" (takeWith p "find" "find" "2" "good" 4 (contains "find" "{out}/unverified.diff" "div_ceil" (pass "find: the places of a text are in the next request" next))))))))) "{workOf p}/find"
+
+-- A new plan takes the place of the old one, and an answer without a plan keeps it.
+def casePlan : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out : Text) => startCase p "plan" "plan" "-" (takeWith p "plan" "plan" "1" "plan-first" 3 (contains "plan" "{out}/2/request.txt" "your plan in round 1: Look at the tests" (takeWith p "plan" "plan" "2" "plan-second" 3 (contains "plan" "{out}/3/request.txt" "your plan in round 2: Round the count up" (lacks "plan" "{out}/3/request.txt" "your plan in round 1" (takeWith p "plan" "plan" "3" "read" 3 (contains "plan" "{out}/4/request.txt" "your plan in round 2: Round the count up" (pass "plan: the newest plan is in each later request" next))))))))) "{workOf p}/plan"
+
+-- A case has its name, then the names of the later cases that use its files.
+def CaseName : Type 0 := Text
+
+-- A gate that ends with exit SAME if two files are equal, else with exit OTHER. ROW is NAME SECONDS [fail=CODES].
+def endsGate : Place -> Text -> Text -> Text -> Text -> GateLine := fun (p : Place) (row left right codes : Text) => "{row} /usr/bin/env {compilerOf p} run {demoOf p}/gate.lang ends {left} {right} {codes}\n"
+
+-- In the clone of the base the two files are equal, so SAME is the base run and OTHER is the run with the good answer.
+-- The row names only the folder of src/lib.rs. langc runs scripts, the answer changes this file, and the last part of a path is enough to name it.
+def treeGate : Place -> Text -> Text -> Text -> GateLine := fun (p : Place) (out row codes : Text) => "{row} /usr/bin/env {compilerOf p} run {demoOf p}/gate.lang source {workOf p}/{out}/base {codes}\n"
+
+def lawTreeGate : Path GateLine (treeGate samplePlace "killed" "limit 120 fail=2" "2 0") "limit 120 fail=2 /usr/bin/env langc run {demoOf samplePlace}/gate.lang source /w/killed/base 2 0\n" := refl
+
+def lawSelectedCompiler : Path (Prod (List Text) GateLine) ((fun (p : Place) => pair (driver p "take" (wordsOf "/w/o 1")) (treeGate p "killed" "limit 120 fail=2" "2 0")) (placeFor "/r" "/t" "/w" "/chosen/langc")) (pair (wordsOf "/usr/bin/env /chosen/langc run /r/fix/run.lang take /w/o 1") "limit 120 fail=2 /usr/bin/env /chosen/langc run /r/test/fix/demo/gate.lang source /w/killed/base 2 0\n") := refl
+
+-- Solve with the good answer and one gate file, and require one exit code and one text in the evidence.
+def endsCase : Place -> Text -> GateLine -> Int -> Text -> Action -> Action := fun (p : Place) (name : Text) (rows : GateLine) (code : Int) (row : Text) (next : Action) => save (gateFile p name) rows (expect "{name}: solve" code (driver p "solve" (solveArgs p name (gateFile p name) "good")) (fun (_ : Text) => contains name "{workOf p}/{name}/evidence.txt" row (noFile name "{workOf p}/{name}/2" next)))
+
+-- Exit 97 is a failure of the gate and not of the source, so a pass after it shows no repair.
+def caseKilled : Place -> Action -> Action := fun (p : Place) (next : Action) => endsCase p "killed" (treeGate p "killed" "limit 120" "97 0") 4 (gateLine "limit" "unresolved" "exit 97\texit 0") (noFile "killed" "{workOf p}/killed/patch.diff" (contains "killed" "{workOf p}/killed/unverified.diff" "div_ceil" (pass "killed: a base run without a result leaves the patch unverified" next)))
+
+def caseStopped : Place -> Action -> Action := fun (p : Place) (next : Action) => endsCase p "stopped" (treeGate p "stopped" "limit 120" "0 97") 4 (gateLine "limit" "unresolved" "exit 0\texit 97") (pass "stopped: a patched run without a result leaves the patch unverified, and there is no new request" next)
+
+def caseCodes : Place -> Action -> Action := fun (p : Place) (next : Action) => endsCase p "codes" (treeGate p "codes" "own 120 fail=2" "2 0") 0 (gateLine "own" "fixed" "exit 2\texit 0") (pass "codes: a gate can name the exit codes that mean a failure" next)
+
+def caseBeside : Place -> Action -> Action := fun (p : Place) (next : Action) => endsCase p "beside" "{treeGate p "beside" "good 120" "0 0"}{treeGate p "beside" "bad 120" "1 1"}" 4 "{gateLine "good" "kept" "exit 0\texit 0"}{gateLine "bad" "unresolved" "exit 1\texit 1"}" (pass "beside: a kept gate does not hide a gate that still fails" next)
+
+def caseField : Place -> Action -> Action := fun (p : Place) (next : Action) => save (gateFile p "field") (treeGate p "field" "own 120 fail=0,2" "2 0") (expect "field: start" 2 (driver p "start" (startArgs p "field" (gateFile p "field"))) (fun (_ : Text) => noFile "field" "{workOf p}/field" (pass "field: a bad list of exit codes is refused before any work" next)))
+
+-- The two files are equal in round 1, so the gate has no result. They differ in round 2, and the gate runs again on the base.
+-- The row of round 2 is read first, so a driver that reuses the row of round 1 fails there.
+def caseRerun : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (left right : Text) => save left "a\n" (save right "a\n" (save (gateFile p "rerun") "{cargoGate "check" "check"}{endsGate p "limit 120" left right "97 0"}" (startCase p "rerun" "rerun" (gateFile p "rerun") (takeWith p "rerun" "rerun" "1" "broken" 3 (quiet "rerun: copy" (cons "/bin/cp" (cons "{workOf p}/rerun/gates-base.txt" (cons "{workOf p}/rerun-base-1.txt" nil))) (save right "b\n" (takeWith p "rerun" "rerun" "2" "good" 0 (contains "rerun: round 2" "{workOf p}/rerun/gates-base.txt" "check\tpass\texit 0\nlimit\tpass\texit 0\n" (contains "rerun: round 1" "{workOf p}/rerun-base-1.txt" "check\tpass\texit 0\nlimit\tnone\texit 97\n" (pass "rerun: a base run without a result is not reused" next))))))))))) "{workOf p}/rerun-left" "{workOf p}/rerun-right"
+
+-- The gate "after" needs the file that the gate "mark" makes. In order, it has no result on the base (exit 97). Without "mark" it exits 3.
+def markGate : GateLine := "mark 60 /bin/cp \{tree}/src/lib.rs \{tree}/built\n"
+
+-- A gate that compares FILE with src/lib.rs of FOLDER. As in treeGate, the row names only the folder.
+def againstGate : Place -> Text -> Text -> Text -> Text -> GateLine := fun (p : Place) (row file folder codes : Text) => "{row} /usr/bin/env {compilerOf p} run {demoOf p}/gate.lang against {file} {folder} {codes}\n"
+
+def afterGate : Place -> GateLine := fun (p : Place) => againstGate p "after 120 fail=3" "\{tree}/built" "{workOf p}/order/base" "97 0"
+
+-- One gate hides src/lib.rs from the index, then changes it. LAST is one more action of find. The next gate passes only if the change is still there.
+def hideGate : Text -> Text -> GateLine := fun (flag last : Text) => "hide 60 /usr/bin/find \{tree}/src/lib.rs -exec /usr/bin/git -C \{tree} update-index {flag} src/lib.rs ; -exec /bin/cp \{tree}/Cargo.toml \{tree}/src/lib.rs ;{last}\n"
+
+def seenGate : Place -> GateLine := fun (p : Place) => againstGate p "seen 120" "\{tree}/Cargo.toml" "\{tree}" "0 1"
+
+def lockAction : Text := " -exec /usr/bin/touch \{tree}/.git/index.lock ;"
+
+def lawOrderGates : Path (List GateLine) (cons markGate (cons (afterGate samplePlace) (cons (hideGate "--skip-worktree" lockAction) (cons (seenGate samplePlace) nil)))) (cons "mark 60 /bin/cp \{tree}/src/lib.rs \{tree}/built\n" (cons "after 120 fail=3 /usr/bin/env langc run {demoOf samplePlace}/gate.lang against \{tree}/built /w/order/base 97 0\n" (cons "hide 60 /usr/bin/find \{tree}/src/lib.rs -exec /usr/bin/git -C \{tree} update-index --skip-worktree src/lib.rs ; -exec /bin/cp \{tree}/Cargo.toml \{tree}/src/lib.rs ; -exec /usr/bin/touch \{tree}/.git/index.lock ;\n" (cons "seen 120 /usr/bin/env langc run {demoOf samplePlace}/gate.lang against \{tree}/Cargo.toml \{tree} 0 1\n" nil)))) := refl
+
+-- A later round runs the gates of the base in the same order as the gates of the patch. One gate alone gives another result.
+def caseOrder : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out : Text) => save (gateFile p "order") "{cargoGate "check" "check"}{markGate}{afterGate p}" (startCase p "order" "order" (gateFile p "order") (takeWith p "order" "order" "1" "broken" 3 (takeWith p "order" "order" "2" "good" 4 (contains "order" "{out}/gates-base.txt" "check\tpass\texit 0\nmark\tpass\texit 0\nafter\tnone\texit 97\n" (contains "order" "{out}/evidence.txt" "gate\tafter\tunresolved\texit 97\texit 0\tgate-base-after.txt\t2/gate-after.txt\n" (noFile "order" "{out}/patch.diff" (pass "order: a base gate that needs an earlier gate runs after it in each round" next)))))))) "{workOf p}/order"
+
+def swapGates : Place -> Text -> GateLine := fun (p : Place) (row : Text) => "{cargoGate "check" "check"}{treeGate p "swap" row "2 0"}"
+
+-- The base row of round 1 is for exit 2 as a failure. After the edit of OUT/gates.txt, exit 2 is no result, so the row is not for this gate.
+def caseSwap : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out : Text) => save (gateFile p "swap") (swapGates p "own 120 fail=2") (startCase p "swap" "swap" (gateFile p "swap") (takeWith p "swap" "swap" "1" "broken" 3 (save "{out}/gates.txt" (swapGates p "own 120") (takeWith p "swap" "swap" "2" "good" 2 (noPatch "swap" out (save "{out}/gates.txt" (swapGates p "own 120 fail=2") (takeOnly p "swap" "swap" "2" 0 (contains "swap" "{out}/evidence.txt" "gate\town\tfixed\texit 2\texit 0\tgate-base-own.txt\t2/gate-own.txt\n" (pass "swap: a gates file that is not the one of start is refused, and the old content goes on" next)))))))))) "{workOf p}/swap"
+
+def hiddenCase : Place -> Text -> Text -> Text -> Action -> Action := fun (p : Place) (name flag last : Text) (next : Action) => endsCase p name "{hideGate flag last}{seenGate p}" 4 "gate-changed\thide\tsrc/lib.rs\n" (contains name "{workOf p}/{name}/evidence.txt" (gateLine "seen" "unresolved" "exit 1\texit 1") (noFile name "{workOf p}/{name}/patch.diff" next))
+
+def caseHidden : Place -> Action -> Action := fun (p : Place) (next : Action) => hiddenCase p "hidden-skip" "--skip-worktree" "" (hiddenCase p "hidden-assume" "--assume-unchanged" lockAction (pass "hidden: a gate cannot hide its change of the source from the driver with the index" next))
+
+-- A repository with two tracked scripts that fail, and for each one an answer that edits only this script. The binder refuses each name that ends with .sh, so the scripts have no such end.
+def ScriptPath : Type 0 := Text
+
+def topScript : ScriptPath := "check"
+
+def toolScript : ScriptPath := "tools/check"
+
+def answerFile : Place -> ScriptPath -> Text := fun (p : Place) (path : ScriptPath) => "{workOf p}/answer-{textJoin "-" (textSplit "/" path)}.txt"
+
+def scriptAnswer : ScriptPath -> Text := fun (path : ScriptPath) => "The check fails.\n\nEDIT {path}\n<<<<<<< SEARCH\nexit 1\n=======\nexit 0\n>>>>>>> REPLACE\nWHY The check must pass.\n"
+
+def makeScript : Text -> ScriptPath -> Action -> Action := fun (repo : Text) (path : ScriptPath) (next : Action) => save "{repo}/{path}" "#!/bin/sh\nexit 1\n" (quiet "script: chmod {path}" (cons "/bin/chmod" (cons "755" (cons "{repo}/{path}" nil))) next)
+
+def saveAnswer : Place -> ScriptPath -> Action -> Action := fun (p : Place) (path : ScriptPath) => save (answerFile p path) (scriptAnswer path)
+
+def makeScripted : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (work repo : Text) => saveAnswer p topScript (saveAnswer p toolScript (quiet "script: clone" (cons "/usr/bin/git" (cons "clone" (cons "--quiet" (cons "{work}/repo" (cons repo nil))))) (quiet "script: mkdir" (cons "/bin/mkdir" (cons "{repo}/tools" nil)) (makeScript repo topScript (makeScript repo toolScript (quiet "script: add" (gitArgs repo "add -A") (quiet "script: commit" (gitArgs repo "commit --quiet -m check") next)))))))) (workOf p) "{workOf p}/scripted"
+
+def ownGate : Text -> GateLine := fun (command : Text) => "own 60 {command}\n"
+
+-- The words of this row have tabs between them, so a word can have a blank.
+def ownRow : List Text -> GateLine := fun (words : List Text) => "{textJoin "\t" (cons "own" (cons "60" words))}\n"
+
+def cdGate : GateLine := ownRow (cons "/bin/sh" (cons "-c" (cons "cd tools && ./check" nil)))
+
+def lawScriptFiles : Path (Prod (List Text) GateLine) (pair (map (answerFile samplePlace) (cons topScript (cons toolScript nil))) cdGate) (pair (cons "/w/answer-check.txt" (cons "/w/answer-tools-check.txt" nil)) "own\t60\t/bin/sh\t-c\tcd tools && ./check\n") := refl
+
+-- This gate passes only on the base. The command cmp is no interpreter, so the file check is not its script.
+def sameGate : Place -> GateLine := fun (p : Place) => "same 60 /usr/bin/cmp -s check {workOf p}/script-broken/base/check\n"
+
+def lawScriptGates : Path (List GateLine) (cons (ownGate "\{tree}/check") (cons (sameGate samplePlace) nil)) (cons "own 60 \{tree}/check\n" (cons "same 60 /usr/bin/cmp -s check /w/script-broken/base/check\n" nil)) := refl
+
+-- The line of this shell has a pattern in place of the name of the script.
+def globGate : GateLine := ownRow (cons "/bin/sh" (cons "-c" (cons "for t in tools/c*; do sh \"$t\" || exit 1; done" nil)))
+
+def lawGlobGate : Path GateLine globGate "own\t60\t/bin/sh\t-c\tfor t in tools/c*; do sh \"$t\" || exit 1; done\n" := refl
+
+-- replay uses only the gates of start, as take does. The other gate has the same result, so only the check of the file can refuse it.
+def caseEdited : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out new : Text) => endsCase p "edited" (ownGate "/usr/bin/true") 0 (gateLine "own" "kept" "exit 0\texit 0") (save "{out}/gates.txt" (ownGate "/bin/cat Cargo.toml") (expect "edited: replay" 2 (driver p "replay" (cons out (cons new nil))) (fun (_ : Text) => noFile "edited" new (pass "edited: replay refuses other gates than the gates of start" next))))) "{workOf p}/edited" "{workOf p}/edited-new"
+
+def scriptCase : Place -> Text -> ScriptPath -> GateLine -> Int -> Action -> Action := fun (p : Place) (name : Text) (path : ScriptPath) (rows : GateLine) (code : Int) (next : Action) => (fun (out : Text) => save (gateFile p name) rows (expect "{name}: start" 3 (driver p "start" (cons (toolsOf p) (cons "{workOf p}/scripted" (cons "HEAD" (cons "{demoOf p}/issue.txt" (cons out (cons (gateFile p name) (cons "60000" nil)))))))) (fun (_ : Text) => quiet "{name}: copy" (cons "/bin/cp" (cons (answerFile p path) (cons "{out}/1/answer.txt" nil))) (takeOnly p name name "1" code next)))) "{workOf p}/{name}"
+
+-- ROW is the row of the gate in the evidence. The row of the script comes after it.
+def ownCase : Place -> Text -> ScriptPath -> GateLine -> Text -> Action -> Action := fun (p : Place) (name : Text) (path : ScriptPath) (rows : GateLine) (row : Text) (next : Action) => (fun (out : Text) => scriptCase p name path rows 4 (contains name "{out}/evidence.txt" "{row}gate-script\town\t{path}\n" (contains name "{out}/unverified.diff" "+exit 0" (noFile name "{out}/patch.diff" (noFile name "{out}/2" next))))) "{workOf p}/{name}"
+
+-- The command only reads the script check, so the answer to this script is verified.
+def readCase : Place -> Text -> Text -> Action -> Action := fun (p : Place) (name command : Text) (next : Action) => (fun (evidence : Text) => scriptCase p name topScript (ownGate command) 0 (contains name evidence (gateLine "own" "kept" "exit 0\texit 0") (lacks name evidence "gate-script" next))) "{workOf p}/{name}/evidence.txt"
+
+-- A gate that runs a file of the patch says nothing about the patch. A program that only reads the file is not such a gate, and a broken gate still gives the next request.
+def caseScript : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (fixed kept : Text) => makeScripted p (ownCase p "script-arg" topScript (ownGate "/bin/sh check") fixed (ownCase p "script-self" topScript (ownGate "\{tree}/check") fixed (ownCase p "script-word" topScript (ownGate "/bin/sh -c ./check;true") kept (ownCase p "script-env" topScript (ownGate "/usr/bin/env X=1 /bin/sh check") fixed (ownCase p "script-cd" toolScript cdGate fixed (ownCase p "script-up" topScript (ownGate "\{tree}/tools/../check") fixed (ownCase p "script-nice" topScript (ownGate "/usr/bin/nice -n 5 /bin/sh check") fixed (ownCase p "script-glob" toolScript globGate fixed (readCase p "script-other" "/bin/cat check" (readCase p "script-wrap" "/usr/bin/env X=1 /bin/cat check" (scriptCase p "script-broken" topScript "{ownGate "/bin/sh check"}{sameGate p}" 3 (noPatch "script-broken" "{workOf p}/script-broken" (contains "script-broken" "{workOf p}/script-broken/2/request.txt" "The gate same passed before the edits, but it fails with exit 1 with them." (pass "script: a gate whose own script the answer changes is not evidence" next))))))))))))))) (gateLine "own" "fixed" "exit 1\texit 0") (gateLine "own" "kept" "exit 0\texit 0")
+
+def times : Nat -> Text -> Text := fun (n : Nat) (t : Text) => fold (fun (rest : Text) => "{t}{rest}") "" n
+
+-- 60 PLAN lines of 133 bytes with the line end, from note 00 to note 59. fix-bind keeps at most 60 rows and 8000 bytes, so it keeps all of them.
+def manyNotes : Text := (fun (filler : Text) => textJoin "" (map (fun (tens : Text) => textJoin "" (map (fun (ones : Text) => "PLAN note {tens}{ones} {filler}\n") (wordsOf "0 1 2 3 4 5 6 7 8 9"))) (wordsOf "0 1 2 3 4 5"))) "{times 11 "and so on."}and so on"
+
+-- 8 KiB of other lines, then the failure.
+def longLog : Text -> Text := fun (name : Text) => "{times 128 "This line of the log says nothing about the failure of the gate\n"}only this line names the failure of {name}\n"
+
+-- A gate that fails with the text of a log if the answer changes the source.
+def logGate : Place -> Text -> GateLine := fun (p : Place) (name : Text) => "{name} 120 /usr/bin/env {compilerOf p} run {demoOf p}/gate.lang tells \{tree}/src/lib.rs {workOf p}/repo/src/lib.rs {workOf p}/crowd-{name}.txt\n"
+
+-- The next request names both broken gates, and it has the end of each log and the newest notes. It leaves no line of the feedback out.
+def crowdAt : Place -> Text -> Action -> Action := fun (p : Place) (limit : Text) (next : Action) => (fun (dir : Text) => (fun (out request : Text) => expect "crowd: start" 3 (driver p "start" (limitArgs p limit dir (gateFile p "crowd"))) (fun (_ : Text) => loadText (answerOf p "good") (fun (answer : Text) => save "{out}/1/answer.txt" "{answer}{manyNotes}" (takeOnly p "crowd" dir "1" 3 (contains "crowd" request "The gate one passed before the edits" (contains "crowd" request "only this line names the failure of one\n" (contains "crowd" request "The gate two passed before the edits" (contains "crowd" request "only this line names the failure of two\n" (contains "crowd" request "your plan in round 1: note 50 " (contains "crowd" request "your plan in round 1: note 59 " (lacks "crowd" request "feedback lines" next))))))))))) "{workOf p}/{dir}" "{workOf p}/{dir}/2/request.txt") "crowd-{limit}"
+
+def caseCrowd : Place -> Action -> Action := fun (p : Place) (next : Action) => save "{workOf p}/crowd-one.txt" (longLog "one") (save "{workOf p}/crowd-two.txt" (longLog "two") (save (gateFile p "crowd") "{logGate p "one"}{logGate p "two"}" (crowdAt p "36000" (crowdAt p "60000" (pass "crowd: a long plan does not hide why the gates broke" next)))))
+
+-- Two rows of 16 bytes. Each row of the second kind has a byte that is not UTF-8.
+def clearRow : Bytes := b"a line of text.\n"
+
+def strayRow : Bytes := bytesConcat b"a line of text" (bytesConcat strayByte b"\n")
+
+def lawRows : Path (List (Prod Nat Bool)) (map (fun (row : Bytes) => pair (bytesLen row) (option false (fun (_ : Text) => true) (bytesToText row))) (cons clearRow (cons strayRow nil))) (cons (pair 16 true) (cons (pair 16 false) nil)) := refl
+
+-- Rows up to 64 bytes below 1 MiB, the limit of fix-bind, then one more stray byte, and in the last line a wrong READ.
+def hugeAnswer : Bytes -> Bytes := fun (row : Bytes) => bytesConcat (bytesSlice (fold (fun (b : Bytes) => bytesConcat b b) row 16) 0 1048512) (bytesConcat strayByte b"\nREAD src/none.rs\n")
+
+-- Round 1 breaks a gate. Round 2 only asks, so the results of the gate stay in the request of round 3.
+def caseHuge : Text -> Bytes -> Text -> Place -> Action -> Action := fun (name : Text) (row : Bytes) (tells : Text) (p : Place) (next : Action) => (fun (out : Text) => save "{workOf p}/crowd-{name}.txt" "the end of the log\n" (save (gateFile p name) (logGate p name) (startCase p name name (gateFile p name) (takeWith p name name "1" "good" 3 (saveBytes "{out}/2/answer.txt" (hugeAnswer row) (takeOnly p name name "2" 3 (contains name "{out}/3/request.txt" "The gate {name} passed before the edits" (contains name "{out}/3/request.txt" "names a file that is not in the repository" (pass "{name}: {tells}" next))))))))) "{workOf p}/{name}"
+
+-- The sandbox can refuse such files on disk, so git gets them as index rows only, and the commit is made without a look at the disk.
+def secretRepo : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (repo note : Text) => quiet "secret: clone" (wordsOf "/usr/bin/git clone --quiet {workOf p}/repo {repo}") (save note "HARMLESS=marker\n" (expect "secret: blob" 0 (gitArgs repo "hash-object -w {note}") (fun (blob : Text) => (fun (row : Text) => quiet "secret: index" (gitArgs repo "update-index --add --cacheinfo {row},.env.example --cacheinfo {row},sub/.env.test --cacheinfo {row},sub/plain.txt") (expect "secret: tree" 0 (gitArgs repo "write-tree") (fun (tree : Text) => expect "secret: commit" 0 (gitArgs repo "commit-tree {textTrim tree} -p HEAD -m secret") (fun (commit : Text) => quiet "secret: move" (gitArgs repo "update-ref HEAD {textTrim commit}") next)))) "100644,{textTrim blob}")))) "{workOf p}/secret-repo" "{workOf p}/secret-note.txt"
+
+def secretArgs : Place -> Text -> Text -> List Text := fun (p : Place) (out gates : Text) => wordsOf "{toolsOf p} {workOf p}/secret-repo HEAD {demoOf p}/issue.txt {workOf p}/{out} {gates} 60000"
+
+-- With left out files in the repository, a gate can still not hide its change of another file, and no left out file is named as changed.
+def secretVeil : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (gates evidence : Text) => save gates "{hideGate "--skip-worktree" ""}{seenGate p}" (expect "secret: veil" 4 (driver p "solve" (listAppend (secretArgs p "secret-veil" gates) (wordsOf "/bin/cat {answerOf p "good"}"))) (fun (_ : Text) => contains "secret" evidence "gate-changed\thide\tsrc/lib.rs\n" (lacks "secret" evidence "gate-changed\thide\t.env" (lacks "secret" evidence "gate-changed\thide\tsub/" next))))) "{workOf p}/secret-veil-gates.txt" "{workOf p}/secret-veil/evidence.txt"
+
+-- A gate of the round was stopped: the next take names the gates that run now, and does not trust the old base results.
+def caseHalted : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (gates out : Text) => save gates "source 60 /bin/test -f \{tree}/src/lib.rs\n" (startCase p "halted" "halted" gates (quiet "halted: mkdir" (cons "/bin/mkdir" (cons "{out}/1/again" nil)) (save "{out}/gates-base.txt" "source\tfail\texit 1\n" (quiet "halted: answer" (cons "/bin/cp" (cons (answerOf p "good") (cons "{out}/1/answer.txt" nil))) (expect "halted: take 1" 0 (driver p "take" (cons out (cons "1" nil))) (fun (shown : Text) => boolIf (has "A gate of round 1 was stopped. These gates run now:\nsource 60 fail=1,101 /bin/test -f \{tree}/src/lib.rs\n" shown) (contains "halted" "{out}/evidence.txt" (gateLine "source" "kept" "exit 0\texit 0") (pass "halted: after a stop in the gates the user sees which gates run, and the base gates run again" next)) (failed "halted: the user does not see the gates: {shown}")))))))) (gateFile p "halted") "{workOf p}/halted"
+
+def secretAnswer : Text := "CREATE sub/.env.local\n<<<<<<< CONTENT\nA=1\n>>>>>>> END\n\nEDIT .env.example\n<<<<<<< SEARCH\nHARMLESS=marker\n=======\nHARMLESS=other\n>>>>>>> REPLACE\n"
+
+-- A READ of such a file is refused, and a FIND goes past it to the file with the same text.
+def secretReads : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out : Text) => expect "secret: start to read" 3 (driver p "start" (secretArgs p "secret-read" "-")) (fun (_ : Text) => save "{out}/1/answer.txt" "READ .env.example\n" (takeOnly p "secret" "secret-read" "1" 3 (contains "secret" "{out}/1/plan.txt" "refuse\tsecret\t1\t.env.example\n" (contains "secret" "{out}/2/request.txt" "the checkout does not have this file" (lacks "secret" "{out}/2/request.txt" "HARMLESS" (save "{out}/2/answer.txt" "FIND HARMLESS=marker\n" (takeOnly p "secret" "secret-read" "2" 3 (contains "secret" "{out}/3/request.txt" "BEGIN FOUND" (contains "secret" "{out}/3/request.txt" "sub/plain.txt" next)))))))))) "{workOf p}/secret-read"
+
+-- The gates need the normal files. The patch must not show a file that was left out as deleted.
+def caseSecret : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (work gates : Text) => secretRepo p (save gates "plain 60 /bin/test -f \{tree}/sub/plain.txt\nsource 60 /bin/test -f \{tree}/src/lib.rs\n" (expect "secret: solve" 0 (driver p "solve" (listAppend (secretArgs p "secret" gates) (wordsOf "/bin/cat {answerOf p "good"}"))) (fun (shown : Text) => boolIf (has "The gates ran without these files: .env.example, sub/.env.test\n" shown) (contains "secret" "{work}/secret/evidence.txt" "leftout\t.env.example\nleftout\tsub/.env.test\n" (contains "secret" "{work}/secret/patch.diff" "div_ceil" (lacks "secret" "{work}/secret/patch.diff" ".env" (lacks "secret" "{work}/secret/1/request.txt" "HARMLESS" (expect "secret: diff" 0 (gitArgs "{work}/secret/1/tree" "diff --cached --name-status HEAD") (fun (names : Text) => boolIf (textEq names "M\tsrc/lib.rs\n") (expect "secret: open" 4 (driver p "solve" (listAppend (secretArgs p "secret-open" "-") (wordsOf "/bin/cat {answerOf p "good"}"))) (fun (_ : Text) => lacks "secret" "{work}/secret-open/unverified.diff" ".env" (expect "secret: start" 3 (driver p "start" (secretArgs p "secret-edit" "-")) (fun (_ : Text) => save "{work}/secret-edit/1/answer.txt" secretAnswer (takeOnly p "secret" "secret-edit" "1" 3 (contains "secret" "{work}/secret-edit/1/plan.txt" "refuse\tforbidden\t" (lacks "secret" "{work}/secret-edit/1/plan.txt" "refuse\tmissing" (contains "secret" "{work}/secret-edit/2/request.txt" "sub/.env.local" (secretReads p (secretVeil p (pass "secret: files with secret names are left out, named, and never shown or changed" next))))))))))) (failed "secret: the tree differs in {names}"))))))) (failed "secret: the user does not see the files: {shown}"))))) (workOf p) "{workOf p}/secret-gates.txt"
+
+def Case : Type 0 := Prod (List CaseName) (Place -> Action -> Action)
+
+def named : Text -> (Place -> Action -> Action) -> Case := fun (names : Text) (body : Place -> Action -> Action) => pair (wordsOf names) body
+
+def nameOf : Case -> CaseName := fun (c : Case) => option "" (fun (t : CaseName) => t) (listGet (first c) 0)
+
+def resultCases : List Case := cons (named "killed" caseKilled) (cons (named "stopped" caseStopped) (cons (named "codes" caseCodes) (cons (named "beside" caseBeside) (cons (named "field" caseField) (cons (named "rerun" caseRerun) (cons (named "crowd" caseCrowd) (cons (named "huge" (caseHuge "huge" clearRow "a refused answer of 1 MiB with one bad byte keeps the gate results")) (cons (named "stray" (caseHuge "stray" strayRow "a refused answer of 1 MiB with many bad bytes keeps the gate results")) (cons (named "order" caseOrder) (cons (named "swap" caseSwap) (cons (named "hidden" caseHidden) (cons (named "script" caseScript) (cons (named "edited" caseEdited) (cons (named "halted" caseHalted) nil))))))))))))))
+
+-- One shell command with one path as its $0. A row names only folders of the source, because a file of the patch in a shell row counts as a script.
+def shellGate : Text -> Text -> GateLine := fun (command place : Text) => ownRow (cons "/bin/sh" (cons "-c" (cons command (cons place nil))))
+
+def resetGate : GateLine := shellGate "git reset --hard -q && diff -r src $0" "\{out}/base/src"
+
+def cleanGate : GateLine := shellGate "test -z \"$(git status --porcelain)\"" "\{tree}"
+
+def olderGate : GateLine := shellGate "git checkout -q $(git rev-list --max-parents=0 HEAD) -- src" "\{tree}"
+
+def scratchGate : GateLine := shellGate "echo stray-mark >> $0/issue.txt && echo stray-mark >> $0/paths.txt" "\{out}"
+
+def lawShellGates : Path (List GateLine) (cons resetGate (cons cleanGate nil)) (cons "own\t60\t/bin/sh\t-c\tgit reset --hard -q && diff -r src $0\t\{out}/base/src\n" (cons "own\t60\t/bin/sh\t-c\ttest -z \"$(git status --porcelain)\"\t\{tree}\n" nil)) := refl
+
+-- The gate passes only on the source of the base, so the good answer breaks it, also after a reset.
+def caseReset : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out : Text) => save (gateFile p "reset") resetGate (startCase p "reset" "reset" (gateFile p "reset") (takeWith p "reset" "reset" "1" "good" 3 (contains "reset" "{out}/2/request.txt" "The gate own passed before the edits" (noFile "reset" "{out}/patch.diff" (pass "reset: a gate that resets the tree to HEAD tests the patch and not the base" next)))))) "{workOf p}/reset"
+
+def caseClean : Place -> Action -> Action := fun (p : Place) (next : Action) => endsCase p "clean" cleanGate 0 (gateLine "own" "kept" "exit 0\texit 0") (pass "clean: a gate that needs a clean work tree passes with the patch" next)
+
+def caseOlder : Place -> Action -> Action := fun (p : Place) (next : Action) => endsCase p "older" olderGate 4 (gateLine "own" "unresolved" "exit 0\texit 0") (contains "older" "{workOf p}/older/evidence.txt" "gate-changed\town\tsrc/lib.rs\n" (noFile "older" "{workOf p}/older/patch.diff" (pass "older: a pass on source that the gate took from the base does not count" next)))
+
+def caseScratch : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out : Text) => save (gateFile p "scratch") scratchGate (startCase p "scratch" "scratch" (gateFile p "scratch") (takeWith p "scratch" "scratch" "1" "good" 2 (lacks "scratch" "{out}/issue.txt" "stray-mark" (lacks "scratch" "{out}/paths.txt" "stray-mark" (pass "scratch: each file of OUT that a gate changed is put back" next)))))) "{workOf p}/scratch"
+
+-- Enough room for part of a grant but not both files.
+def caseTight : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out : Text) => expect "tight: start" 3 (driver p "start" (limitArgs p "7100" "tight" "-")) (fun (_ : Text) => takeWith p "tight" "tight" "1" "read" 3 (contains "tight" "{out}/2/request.txt" "BEGIN NOTSHOWN list" (takeWith p "tight" "tight" "2" "read" 3 (contains "tight" "{out}/3/request.txt" shownAgain (lacks "tight" "{out}/3/request.txt" "already shows all lines" (pass "tight: a repeat after a cut asks for a narrower range" next))))))) "{workOf p}/tight"
+
+def replayAt : Place -> Text -> Text -> Int -> Action -> Action := fun (p : Place) (out name : Text) (code : Int) (next : Action) => expect "replay {name}" code (driver p "replay" (cons out (cons "{out}-{name}" nil))) (fun (_ : Text) => next)
+
+-- No later answer can reopen a completed run, even if the caller adds a directory.
+def afterFinal : Place -> Text -> Action -> Action := fun (p : Place) (out : Text) (next : Action) => quiet "extra round" (cons "/bin/mkdir" (cons "{out}/3" nil)) (takeWith p "incomplete" "incomplete" "3" "good" 2 (contains "incomplete" "{out}/unverified.diff" "div_ceil" (noFile "incomplete" "{out}/3/plan.txt" next)))
+
+def checkMarkers : Place -> Text -> Action -> Action := fun (p : Place) (out : Text) (next : Action) => replayAt p out "complete" 0 (save "{out}/1/taken.txt" "exit\t0\n" (replayAt p out "earlier" 1 (save "{out}/1/taken.txt" "exit\t3\n" (quiet "interrupt" (cons "/bin/mv" (cons "{out}/2/taken.txt" (cons "{out}/2/saved" nil))) (replayAt p out "missing" 1 (save "{out}/2/taken.txt" "exit\t4\n" (afterFinal p out next)))))))
+
+def caseIncomplete : Place -> Action -> Action := fun (p : Place) (next : Action) => startCase p "incomplete" "incomplete" "-" (takeWith p "incomplete" "incomplete" "1" "read" 3 (takeWith p "incomplete" "incomplete" "2" "good" 4 (checkMarkers p "{workOf p}/incomplete" (pass "incomplete: every replayed exit must match, and a final patch stays final" next))))
+
+-- The base gates create a final result and overwrite the round patch.
+def baseWrites : GateLine := "publish 60 /bin/cp \{tree}/Cargo.toml \{out}/patch.diff\nreplace 60 /bin/cp \{tree}/Cargo.toml \{out}/1/patch.diff\n"
+
+def caseGuardBase : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out file : Text) => save file baseWrites (startCase p "guard-base" "guard-base" file (takeWith p "guard-base" "guard-base" "1" "good" 2 (noPatch "guard-base" out (contains "guard-base" "{out}/1/patch.diff" "div_ceil" (noFile "guard-base" "{out}/1/taken.txt" (noFile "guard-base" "{out}/gates-base.txt" (pass "guard-base: a gate cannot publish or overwrite a patch" next)))))))) "{workOf p}/guard-base" (gateFile p "guard-base")
+
+-- Only the patched gates have the second clone. A previous marker must be restored too.
+def patchedWrites : GateLine := "early 60 /bin/cp \{out}/2/again/Cargo.toml \{out}/2/taken.txt\nold 60 /bin/cp \{out}/2/again/Cargo.toml \{out}/1/taken.txt\n"
+
+def caseGuardPatched : Place -> Action -> Action := fun (p : Place) (next : Action) => (fun (out file : Text) => save file patchedWrites (startCase p "guard-patched" "guard-patched" file (takeWith p "guard-patched" "guard-patched" "1" "read" 3 (takeWith p "guard-patched" "guard-patched" "2" "good" 2 (noPatch "guard-patched" out (contains "guard-patched" "{out}/1/taken.txt" "exit\t3\n" (noFile "guard-patched" "{out}/2/taken.txt" (noFile "guard-patched" "{out}/2/verdicts.txt" (pass "guard-patched: a gate cannot change a completed round or complete the current one" next))))))))) "{workOf p}/guard-patched" (gateFile p "guard-patched")
+
+def savedCases : List Case := cons (named "tight" caseTight) (cons (named "incomplete" caseIncomplete) (cons (named "guard-base" caseGuardBase) (cons (named "guard-patched" caseGuardPatched) nil)))
+
+def treeCases : List Case := cons (named "reset" caseReset) (cons (named "clean" caseClean) (cons (named "older" caseOlder) (cons (named "scratch" caseScratch) nil)))
+
+def cases : List Case := cons (named "start" caseStart) (cons (named "good differ" caseGood) (cons (named "rounds replay differ" caseRounds) (cons (named "broken" caseBroken) (cons (named "open" caseNoGates) (cons (named "forbidden" caseForbidden) (cons (named "replay" caseReplay) (cons (named "fixed" caseFixed) (cons (named "shared" caseShared) (cons (named "repeat" caseRepeat) (cons (named "left" caseLeft) (cons (named "spoil" caseSpoil) (cons (named "differ" caseDiffer) (cons (named "module unfilled" caseModule) (cons (named "unfilled" caseUnfilled) (cons (named "tests" caseTests) (cons (named "late" caseLate) (cons (named "base" caseBase) (cons (named "places" casePlaces) (cons (named "unread" caseUnread) (cons (named "attributes" caseAttributes) (cons (named "once" caseOnce) (cons (named "last" caseLast) (cons (named "find" caseFind) (cons (named "plan" casePlan) (cons (named "secret" caseSecret) (listAppend treeCases (listAppend savedCases resultCases)))))))))))))))))))))))))))
+
+-- One case and the cases that it needs.
+def picked : CaseName -> List Case := fun (name : CaseName) => filter (fun (c : Case) => fold (fun (t : CaseName) (rest : Bool) => boolOr (textEq t name) rest) false (first c)) cases
+
+def noNames : List CaseName := nil
+
+def lawPicked : Path (List (List CaseName)) (map (fun (name : CaseName) => map nameOf (picked name)) (wordsOf "late replay differ unfilled once last find plan tight incomplete guard-base guard-patched none")) (cons (wordsOf "late") (cons (wordsOf "rounds replay") (cons (wordsOf "good rounds differ") (cons (wordsOf "module unfilled") (cons (wordsOf "once") (cons (wordsOf "last") (cons (wordsOf "find") (cons (wordsOf "plan") (cons (wordsOf "tight") (cons (wordsOf "incomplete") (cons (wordsOf "guard-base") (cons (wordsOf "guard-patched") (cons noNames nil))))))))))))) := refl
+
+def runCases : Place -> List Case -> Action := fun (p : Place) (cs : List Case) => makeWork p (fold (fun (c : Case) (rest : Action) => second c p rest) (say "e2e: {number (listLen cs)} cases passed\n" (exitCodeOf 0)) cs)
+
+def isAbsolute : Text -> Bool := fun (t : Text) => textStartsWith "/" t
+
+def argOf : List Bytes -> Nat -> Text := fun (args : List Bytes) (n : Nat) => option "" lossy (listGet args n)
+
+def withRoot : Nat -> (List Bytes -> List Case) -> List Bytes -> Action := fun (compilerAt : Nat) (choose : List Bytes -> List Case) (args : List Bytes) => (fun (tools work : Text) (cs : List Case) => boolIf (boolAnd (boolAnd (isAbsolute tools) (isAbsolute work)) (intLt 0 (natToInt (listLen cs)))) (expect "pwd" 0 (cons "/bin/pwd" nil) (fun (root : Text) => runCases (placeFor (textTrim root) tools work (option "langc" lossy (listGet args compilerAt))) cs)) (stop "use: main TOOLS WORK [LANGC], or one TOOLS WORK CASE [LANGC], with absolute paths" (exitCodeOf 2))) (argOf args 0) (argOf args 1) (choose args)
+
+def main : Entry := entryOf 134217728 0 (scriptBind (List Bytes) ExitCode argv (withRoot 2 (fun (_ : List Bytes) => cases))) onInt
+
+def one : Entry := entryOf 134217728 0 (scriptBind (List Bytes) ExitCode argv (withRoot 3 (fun (args : List Bytes) => picked (argOf args 2)))) onInt

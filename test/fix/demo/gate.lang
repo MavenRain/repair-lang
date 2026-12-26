@@ -1,0 +1,40 @@
+-- A gate with a known exit code. langc run gate.lang ends LEFT RIGHT SAME OTHER : exit SAME if the two files are equal, else exit OTHER.
+-- Exit 3: a code that is not in the list, or a file that cannot be read.
+def bad : Script ExitCode := exit ExitCode (exitCodeOf 3)
+
+def onInt : Interrupt -> Script ExitCode := fun (_ : Interrupt) => exit ExitCode (exitCodeOf 130)
+
+def codeRows : List (Prod Text ExitCode) := cons (pair "0" (exitCodeOf 0)) (cons (pair "1" (exitCodeOf 1)) (cons (pair "2" (exitCodeOf 2)) (cons (pair "97" (exitCodeOf 97)) nil)))
+
+def codeNamed : Text -> ExitCode := fun (t : Text) => fold (fun (row : Prod Text ExitCode) (rest : ExitCode) => boolIf (textEq (first row) t) (second row) rest) (exitCodeOf 3) codeRows
+
+def lawCodeNamed : Path (List ExitCode) (map codeNamed (cons "0" (cons "1" (cons "2" (cons "97" (cons "x" nil)))))) (cons (exitCodeOf 0) (cons (exitCodeOf 1) (cons (exitCodeOf 2) (cons (exitCodeOf 97) (cons (exitCodeOf 3) nil))))) := refl
+
+def argOf : List Bytes -> Nat -> Bytes := fun (args : List Bytes) (n : Nat) => option b"" (fun (b : Bytes) => b) (listGet args n)
+
+def codeAt : List Bytes -> Nat -> ExitCode := fun (args : List Bytes) (n : Nat) => codeNamed (option "" (fun (t : Text) => t) (bytesToText (argOf args n)))
+
+def withFile : Bytes -> (Bytes -> Script ExitCode) -> Script ExitCode := fun (name : Bytes) (next : Bytes -> Script ExitCode) => option bad (fun (p : FsPath) => scriptBind (Capped FsErr Bytes) ExitCode (fsRead p 1048576) (fun (c : Capped FsErr Bytes) => fold next bad (fun (_ : FsErr) => bad) c)) (fsPath name)
+
+def compare : Bytes -> Bytes -> ExitCode -> ExitCode -> Script ExitCode := fun (one two : Bytes) (same other : ExitCode) => withFile one (fun (left : Bytes) => withFile two (fun (right : Bytes) => scriptPure ExitCode (boolIf (bytesEq left right) same other)))
+
+def ends : Entry := entryOf 16777216 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => compare (argOf args 0) (argOf args 1) (codeAt args 2) (codeAt args 3))) onInt
+
+-- langc run gate.lang tells LEFT RIGHT LOG : exit 0 if the two files are equal, else the text of LOG and exit 1.
+def tells : Entry := entryOf 16777216 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => withFile (argOf args 0) (fun (left : Bytes) => withFile (argOf args 1) (fun (right : Bytes) => withFile (argOf args 2) (fun (log : Bytes) => boolIf (bytesEq left right) (scriptPure ExitCode (exitCodeOf 0)) (scriptBind (Result StdioErr Unit) ExitCode (writeStdout log) (fun (_ : Result StdioErr Unit) => scriptPure ExitCode (exitCodeOf 1)))))))) onInt
+
+-- A folder that has the source file src/lib.rs, and the path of a file.
+def Folder : Type 0 := Bytes
+
+def FilePath : Type 0 := Bytes
+
+def sourceIn : Folder -> FilePath := fun (folder : Folder) => bytesConcat folder b"/src/lib.rs"
+
+def lawSourceIn : Path (List FilePath) (map sourceIn (cons b"/w/base" (cons b"." nil))) (cons b"/w/base/src/lib.rs" (cons b"./src/lib.rs" nil)) := refl
+
+-- langc run gate.lang source FOLDER SAME OTHER : the same for src/lib.rs of the working directory and src/lib.rs of FOLDER.
+-- A gate row names only the folder, because langc runs scripts: a word of the row with the last part lib.rs counts as a script of the gate.
+def source : Entry := entryOf 16777216 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => compare (sourceIn b".") (sourceIn (argOf args 0)) (codeAt args 1) (codeAt args 2))) onInt
+
+-- langc run gate.lang against FILE FOLDER SAME OTHER : the same for FILE and src/lib.rs of FOLDER.
+def against : Entry := entryOf 16777216 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => compare (argOf args 0) (sourceIn (argOf args 1)) (codeAt args 2) (codeAt args 3))) onInt

@@ -1,0 +1,7 @@
+EDIT src/lib.rs
+<<<<<<< SEARCH
+    items / size.get()
+=======
+    items.div_ceil(size.0.get())
+>>>>>>> REPLACE
+WHY The count must round up to hold the last partial page.

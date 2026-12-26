@@ -1,3 +1,7 @@
 # Preserve the verbatim design files. Check trailing whitespace everywhere else.
 design/DESIGN.md whitespace=-blank-at-eol
 design/ADOPTION.md whitespace=-blank-at-eol
+
+# The answer format uses seven characters for SEARCH and REPLACE.
+# Use longer markers for real merge conflicts in these fixtures.
+test/fix/demo/answers/*.txt conflict-marker-size=9

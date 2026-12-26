@@ -408,3 +408,4 @@ include src/m3/build.mk
 include src/m4/build.mk
 include src/m5/build.mk
 include src/m6/build.mk
+include src/fix/build.mk

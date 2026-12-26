@@ -1,0 +1,7 @@
+EDIT build.rs
+<<<<<<< SEARCH
+    println!("cargo:rerun-if-changed=build.rs");
+=======
+    println!("cargo:rerun-if-changed=src/lib.rs");
+>>>>>>> REPLACE
+WHY The build script must watch the library.
